@@ -4,7 +4,7 @@
 // A mutation test changes one operator in the code and runs the tests. When
 // they still pass, nothing guards that operator. The tool is gremlins
 // (https://github.com/go-gremlins/gremlins), pinned with its
-// hashes in gremlins/go.mod.
+// hashes in gremlins/go.mod and go.sum.
 //
 // # What counts as unguarded
 //
@@ -16,8 +16,9 @@
 //
 // baseline.json holds the unguarded mutants that were there before. It is a
 // backlog, not a list of approved gaps, and a sweep reports only what is not in
-// it. Add a test and run `just mutation-sweep-update` to shrink it. A mutant
-// that does not change behavior stays in it.
+// it. Add a test and run `just mutation-sweep-update` to shrink it. The
+// update accepts every current finding, so check the added lines in the diff. A
+// mutant that does not change behavior stays in it.
 //
 // An entry names the file, the function, the operator and the text of the
 // source line, with a counter for equal lines. The gremlins id has only a
@@ -29,6 +30,11 @@
 // same mutant once the sweep shows that the tests miss it.
 //
 // # Limits
+//
+// A package with up to 5% of mutants that do not compile still gets a verdict;
+// only their count shows. An entry for a mutant that lives also covers it when it
+// is no longer covered. Renaming a file or function changes its keys, so a large
+// rename needs an update with -allow-shrink.
 //
 // Only the tests of the package itself run, so a test in another package may
 // guard a finding. Code behind the postgres and sqlite build tags is not

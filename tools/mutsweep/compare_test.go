@@ -218,7 +218,7 @@ func TestBaselineFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pkg := range Packages {
-		if len(b[pkg]) == 0 {
+		if _, ok := b[pkg]; !ok {
 			t.Errorf("no baseline for %s: run `just mutation-sweep-update %s`", pkg, pkg)
 		}
 	}

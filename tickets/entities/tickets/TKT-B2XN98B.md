@@ -70,11 +70,11 @@ the same function.
 | Asset or path | Threat | Measure |
 |---|---|---|
 | `GITHUB_TOKEN` with `issues: write` | Mutated code, a test or a dependency reads the token | Separate jobs. The sweep job has a read-only job token, `persist-credentials: false` and no token in the environment of the step that runs mutated code. The filing job runs no Go code |
-| Third-party tool | A changed or malicious gremlins release | Version and hashes in `tools/mutsweep/gremlins/go.mod`, and no write token |
-| Go build cache | The sweep plants entries that the release job restores | The sweep job writes no cache |
-| Report content | A compromised sweep forges a report | It can still give a false verdict or issue text. It cannot run commands, notify people, or touch the issue of another package |
+| Third-party tool | A changed or malicious gremlins release | Version and hashes in `go.mod` and `go.sum` of `tools/mutsweep/gremlins`, and no write token |
+| Go build cache | The sweep plants entries that the release job restores | No step of the sweep job writes a cache. A tool that takes over the runner might still reach the cache service; accepted |
+| Report content | A compromised sweep forges a report | The filing job strips control characters, breaks mentions, and reads a report only from the artifact named after its package. A tool that takes over the runner could still forge a verdict or an artifact. Accepted: the result is a wrong issue text or a wrongly closed issue |
 | Report text into the issue | Shell injection | Text goes through files and `--body-file`. Package names come from the workflow, not from the artifact |
 | Real issues | A manual run on another branch rewrites or closes them | The filing job requires the default branch |
-| Public repository | An issue shows where access rules lack tests | Accepted. Code, tests and tool are public, so anyone can make the same list. A finding is a missing test, not a vulnerability. The issue points to the private route in `docs/server-security.md` |
+| Public repository | An issue shows where access rules lack tests | Accepted. Code, tests and tool are public, so anyone can make the same list. A finding is a missing test, not a vulnerability. The issue asks to contact the maintainers privately |
 | Silent failure | A broken sweep looks clean | `no-verdict` fails the run and leaves issues as they are. A missing report counts as `no-verdict` |
 | Runner time | A mutant loops forever | Timeout per mutant and per job |

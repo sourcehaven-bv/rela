@@ -46,7 +46,8 @@ func (r Report) Markdown() string {
 	b.WriteString("| Where | Change | Result | Source |\n|---|---|---|---|\n")
 	for _, m := range r.New[:min(len(r.New), maxListed)] {
 		op := m.ID[strings.LastIndex(m.ID, ":")+1:]
-		fmt.Fprintf(&b, "| `%s:%d` | `%s` | %s | %s |\n", m.File, m.Line, op, m.Status, codeCell(m.Source))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n",
+			codeCell(fmt.Sprintf("%s:%d", m.File, m.Line)), codeCell(op), codeCell(m.Status), codeCell(m.Source))
 	}
 	if more := len(r.New) - maxListed; more > 0 {
 		fmt.Fprintf(&b, "\n%d more are in the report attached to the run.\n", more)
@@ -56,12 +57,12 @@ What to do with each row:
 
 - **The change matters:** add a test that fails with it.
 - **The change makes no difference**, or a test in another package guards it:
-  accept it with %[1]sjust mutation-sweep-update %[2]s%[1]s.
+  accept it with %[1]sjust mutation-sweep-update %[2]s%[1]s. That accepts every
+  current finding of the package, so check the added lines in the diff.
 - **The result is not LIVED or NOT COVERED:** the tests gave no verdict, for
   example because they timed out. Run the sweep again before you act on it.
 - **The code itself is wrong** and that weakens security: do not discuss it here.
-  Contact the maintainers privately, see "Reporting vulnerabilities" in
-  `+"`docs/server-security.md`"+`.
+  Contact the maintainers privately.
 
 Reproduce with %[1]sjust mutation-sweep %[2]s%[1]s. A later sweep updates this issue,
 and closes it when nothing is left.

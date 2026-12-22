@@ -557,9 +557,10 @@ package silently lost its tests."
 decide access. It changes one operator at a time and reports each change that no
 test notices and that `tools/mutsweep/baseline.json` does not hold. Each package
 with findings gets one GitHub issue. Run it locally with
-`just mutation-sweep internal/acl`. For a finding, add a test. Accept it with
-`just mutation-sweep-update internal/acl` only when the change makes no
-difference. See `tools/mutsweep/doc.go`.
+`just mutation-sweep internal/acl`. For a finding, add a test. When the change
+makes no difference, or a test in another package guards it, accept it with
+`just mutation-sweep-update internal/acl`. That accepts every current finding of
+the package, so check the added lines in the baseline diff. See `tools/mutsweep/doc.go`.
 
 ## Lint
 

@@ -26,6 +26,14 @@ fail() {
 
 findings_hash() { sed -n 's/^<!-- findings:\([0-9a-f]*\) -->$/\1/p' | head -1; }
 
+# Prints an untrusted report without control characters or live mentions, also
+# those written as an HTML entity.
+clean_text() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  LC_ALL=C tr -d '\000-\011\013-\037\177' <"$1" |
+    LC_ALL=C sed -E -e 's/&(#|commat)/\&amp;\1/g' -e $'s/@/@\xe2\x80\x8b/g'
+}
+
 gh label create "$label" --description "Filed by the weekly mutation sweep" --color FBCA04 --force ||
   echo "WARNING: could not create the $label label, continuing"
 
@@ -55,7 +63,7 @@ for pkg in "$@"; do
       ;;
     findings)
       body=$(mktemp)
-      { sed $'s/@/@\xe2\x80\x8b/g' "$report.md" && printf '\nLast run: %s\n' "$RUN_URL"; } >"$body" || {
+      { clean_text "$report.md" && printf '\nLast run: %s\n' "$RUN_URL"; } >"$body" || {
         fail "$pkg: no issue text"
         continue
       }

@@ -2,6 +2,8 @@ module github.com/Sourcehaven-BV/rela/tools/mutsweep/gremlins
 
 go 1.27.0
 
+toolchain go1.27.5
+
 tool github.com/go-gremlins/gremlins/cmd/gremlins
 
 require (

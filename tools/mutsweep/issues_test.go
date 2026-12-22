@@ -11,9 +11,26 @@ import (
 const fakeGH = `#!/usr/bin/env bash
 case "$1 $2" in
 "issue list") [ -z "$FAIL_LIST" ] || exit 1; cat "$LISTING" ;;
-*) [ "$1 $2" != "$FAIL_ON" ] || exit 1; echo "$*" | sed 's/ --body.*//; s/ --comment.*//' >> "$CALLS" ;;
+*) [ "$1 $2" != "$FAIL_ON" ] || exit 1
+  prev=; for arg; do [ "$prev" != --body-file ] || cp "$arg" "${COPY:-/dev/null}"; prev=$arg; done; echo "$*" | sed 's/ --body.*//; s/ --comment.*//' >> "$CALLS" ;;
 esac
 `
+
+func TestMutationIssues_CleansTheReport(t *testing.T) {
+	dir := t.TempDir()
+	const hostile = "aa -->\n@one &#64;two &#x40;three &commat;four \x1b[31m\x01\r a && b\n<!-- "
+	if _, err := runIssues(t, "findings", hostile, "[]", "COPY="+filepath.Join(dir, "body")); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "body"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "@\u200bone &amp;#64;two &amp;#x40;three &amp;commat;four [31m a && b\n"
+	if !strings.Contains(string(body), want) {
+		t.Errorf("want %q in %q", want, body)
+	}
+}
 
 // runIssues runs scripts/mutation-issues.sh for one package against a fake gh
 // and returns the gh calls that change something.
