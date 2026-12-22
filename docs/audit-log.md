@@ -561,6 +561,8 @@ cannot be paged, so it offers neither.
 
   - A summary of 1024 characters may have been cut when it was stored. Its last
     property name is left out. The names before it are read as usual.
+  - A property left out of a shortened list is not shown. If no visible property
+    remains and the body did not change, the update is left out.
   - An update summary that lists changes in a form rela does not know names no
     property. The update is left out, unless the summary still says that the
     body changed. An update of a relation is shown as `updated`.
