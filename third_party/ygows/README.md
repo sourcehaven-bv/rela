@@ -1,7 +1,7 @@
 # ygows
 
 A fork of the WebSocket relay in
-[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.62.0, with
+[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.63.0, with
 the internal packages it needs (`relaylane`, `roomname`, `updatecheck`). The
 upstream `crdt`, `sync`, `awareness`, `encoding`, `persistence` and `cluster`
 packages are still imported from `github.com/reearth/ygo`. The code is under
@@ -11,7 +11,19 @@ rela forked the relay because the relay owns the WebSocket, and the host
 needs to decide what each connection may put in its awareness state
 (TKT-6NPNITP).
 
+## Hocuspocus sync status
+
+With `Server.HocuspocusFraming` set, the server answers every SyncStep2 or Update the client sends under Sync (tag 0) or SyncReply (tag 4) with one SyncStatus (tag 8) frame, in the order the frames arrived, so the `@hocuspocus/provider` unsynced-changes count drops for each update the room applied:
+
+- **1** when the room fully applied the update.
+- **0** when it did not. An update that overflows `MaxPendingItems` is refused before it changes the room. An update that fails to decode partway still sends the part that integrated to the other peers.
+- **Read-only connection:** an Update gets 0, and a SyncStep2 gets 1 only when the room already holds everything in it.
+- **A sync frame that does not decode** gets no SyncStatus: the server closes the connection with 1002 (protocol error) and handles no later frame from it.
+
 ## Changes from upstream
+
+- The embedded `roomRegistry` groups the room maps, their lock and retirement
+  methods so the server stays within rela’s existing lint limits.
 
 - `ConnectionConfig.StampAwareness` rewrites every non-null awareness state
   a connection sends, before the room applies or forwards it
