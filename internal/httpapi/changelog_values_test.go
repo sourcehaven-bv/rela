@@ -14,6 +14,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 
@@ -177,4 +178,22 @@ func jsonEqual(t *testing.T, a, b any) bool {
 		t.Fatal(err)
 	}
 	return bytes.Equal(ja, jb)
+}
+
+// TestChangeLog_DeclaredNameWithComma: the change log knows the declared
+// names of the type, so the entries of one such name are judged as that name.
+func TestChangeLog_DeclaredNameWithComma(t *testing.T) {
+	app := changeLogApp(t)
+	def := app.Meta().Entities["ticket"]
+	def.Properties["ref,code"] = metamodel.PropertyDef{Type: "string"}
+	upd := entityEntry(2, audit.OpUpdateEntity, "ticket", "TKT-001")
+	upd.Record.Summary = "updated: ref,code,status"
+	log := &fakeAuditLog{entries: []audit.Entry{upd, entityEntry(1, audit.OpCreateEntity, "ticket", "TKT-001")}}
+	if err := SetAuditLog(app, log); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := changesAs(t, app, "alice")
+	if len(body.Changes) == 0 || body.Changes[0].Summary != "updated: status" {
+		t.Errorf("changes = %+v, want the update with status only", body.Changes)
+	}
 }

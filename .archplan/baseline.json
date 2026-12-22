@@ -3446,6 +3446,12 @@
       "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields from, op, prev_from, prev_to, principal_tool, … and triggered_by appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-58753352a6f8": {
+      "state": "accepted",
+      "reason": "Design: config shapes mirror app.yaml on purpose. TKT-ROK3IMR added direction to relation fields in all three types, which renamed this clump.",
+      "at": "2026-12-22T18:15:00Z",
+      "title": "The fields direction, property, relation, render, span, … and widget appear together in 3 types across 3 components."
     }
   },
   "labels": {},

@@ -23,10 +23,16 @@ type changeMember struct {
 	seq   int64
 	time  time.Time
 	names []string
+	// content reports that the record changed the body.
+	content bool
+}
+
+func memberOf(rec ChangeRecord, names []string) changeMember {
+	return changeMember{seq: rec.Seq, time: rec.Time, names: names, content: rec.ContentChanged}
 }
 
 func newEntry(rec ChangeRecord, names []string) *changeEntry {
-	return &changeEntry{rec: rec, members: []changeMember{{seq: rec.Seq, time: rec.Time, names: names}}}
+	return &changeEntry{rec: rec, members: []changeMember{memberOf(rec, names)}}
 }
 
 // joins reports whether rec, older than every record of c, may be combined
@@ -44,7 +50,7 @@ func (c *changeEntry) joins(rec ChangeRecord, within time.Duration) bool {
 
 // add combines rec, the next older record, into c.
 func (c *changeEntry) add(rec ChangeRecord, names []string) {
-	c.members = append(c.members, changeMember{seq: rec.Seq, time: rec.Time, names: names})
+	c.members = append(c.members, memberOf(rec, names))
 }
 
 // oldestSeq is the seq of the oldest record c stands for, the cursor of the
@@ -90,6 +96,7 @@ func finishEntries(
 			if len(names) > 0 {
 				rec.Summary = updatedPrefix + strings.Join(names, ",")
 			}
+			rec.ContentChanged = slices.ContainsFunc(c.members, func(m changeMember) bool { return m.content })
 		}
 		if q.Present.IncludeValues && len(names) > 0 {
 			rec.Fields = c.fields(ctx, fields, rec.Subject, names, values)

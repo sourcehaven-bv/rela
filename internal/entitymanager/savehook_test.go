@@ -250,3 +250,27 @@ func TestSaveHook_ConflictRerunsOnce(t *testing.T) {
 		})
 	}
 }
+
+// TestSaveHook_BodyChangeSummary: the body change is named between the
+// caller's properties and the hook's.
+func TestSaveHook_BodyChangeSummary(t *testing.T) {
+	mgr, _, sink := newHookedManager(t, &fakeSaveHooks{})
+	created := createHookedReq(t, mgr, "first")
+	body := "new text"
+	for _, tc := range []struct {
+		props map[string]any
+		want  string
+	}{
+		{map[string]any{"title": "second"}, "updated: title; content; hook:hooks/req.lua: title"},
+		{nil, "updated; content"},
+	} {
+		if _, err := mgr.PatchEntity(context.Background(), created.ID,
+			entity.Patch{Properties: tc.props, Content: &body}); err != nil {
+			t.Fatal(err)
+		}
+		if got := lastSummary(sink); got != tc.want {
+			t.Errorf("summary = %q, want %q", got, tc.want)
+		}
+		body += " again"
+	}
+}

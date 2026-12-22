@@ -211,11 +211,15 @@ func ensureDirSafe(dir string) error {
 	}
 }
 
-// fieldLimit caps each string field at 1024 chars to keep JSONL
+// FieldLimit caps each string field at 1024 chars to keep JSONL
 // lines bounded. 1024 is generous for entity IDs, automation names,
 // and summaries while still preventing pathological inputs from
-// blowing up the log.
-const fieldLimit = 1024
+// blowing up the log. A stored field of this length may have been cut.
+const FieldLimit = 1024
+
+// MoreNames ends a list of property names in a summary when the writer left
+// names out to stay under [FieldLimit].
+const MoreNames = "…"
 
 // dirMode / fileMode are the security-relevant filesystem modes the
 // audit backend uses. Owner-only (0o700 / 0o600) — audit content is
@@ -270,13 +274,13 @@ func sanitizeSubject(s *Subject) *Subject {
 	return &cleaned
 }
 
-// clean truncates s to fieldLimit (UTF-8 safe) and replaces control
+// clean truncates s to FieldLimit (UTF-8 safe) and replaces control
 // chars with a regular space (U+0020).
 func clean(s string) string {
 	if s == "" {
 		return s
 	}
-	s = truncateRunes(s, fieldLimit)
+	s = truncateRunes(s, FieldLimit)
 	if !needsControlCharReplace(s) {
 		return s
 	}

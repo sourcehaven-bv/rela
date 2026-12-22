@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -158,7 +160,7 @@ func handleV1Changes(a *App, w http.ResponseWriter, r *http.Request) {
 	page, next, err := visibility.EntityChanges(r.Context(), h.log, readable, a.fieldResolver,
 		visibility.ChangesQuery{
 			Ref: subject.ref, Type: typeName, Before: before, Limit: limit, Live: subject.live != nil,
-			Present: changesPresentation(a.Cfg(), typeName),
+			Present: changesPresentation(a.Cfg(), typeName), Properties: declaredProperties(a, typeName),
 		})
 	if err != nil {
 		writeGateError(w, r, err)
@@ -170,6 +172,15 @@ func handleV1Changes(a *App, w http.ResponseWriter, r *http.Request) {
 	writeV1JSON(w, http.StatusOK, changesResponse{
 		Changes: page, NextBefore: next, Titles: changeTitles(r.Context(), a, subject.ref.ID, page),
 	})
+}
+
+// declaredProperties returns the property names typeName declares.
+func declaredProperties(a *App, typeName string) []string {
+	def, ok := a.Meta().GetEntityDef(typeName)
+	if !ok {
+		return nil
+	}
+	return slices.Collect(maps.Keys(def.Properties))
 }
 
 // changesPresentation returns how typeName's change log is shaped: its

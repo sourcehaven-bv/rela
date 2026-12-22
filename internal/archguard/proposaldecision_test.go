@@ -21,6 +21,8 @@ var proposalDecisionAllowlist = map[string]allowed{
 	"internal/aclmap/capabilities.go": {1, "describes what a principal may do; writes nothing"},
 	"internal/entitymanager/manager.go": {1, "authorizeAndAudit on the handle of Changesets.Plan, whose " +
 		"store refuses writes"},
+	"internal/httpapi/incoming_field.go": {1, "narrows a hint that ACL.AuthorizeWrite already allowed; " +
+		"writes nothing"},
 }
 
 // proposalDecisionFuncs are the functions of package acl that leave the write

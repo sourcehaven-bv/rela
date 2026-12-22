@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"strings"
+	"unicode/utf8"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -69,12 +69,20 @@ type hookApplied struct {
 
 func (h hookApplied) ran() bool { return h.name != "" }
 
-// label is the audit summary part of the hook, empty when it changed nothing.
+// hookNameLimit is the longest hook name an audit summary holds in full.
+const hookNameLimit = 200
+
+// label starts the audit summary part of the hook, before the names of the
+// properties it changed. It is empty when the hook changed nothing.
 func (h hookApplied) label() string {
 	if !h.ran() || len(h.changed) == 0 {
 		return ""
 	}
-	return "hook:" + h.name + ": " + strings.Join(h.changed, ",")
+	name := []rune(h.name)
+	if len(name) > hookNameLimit {
+		name = append(name[:hookNameLimit:hookNameLimit], []rune("….lua")...)
+	}
+	return "hook:" + string(name) + ": "
 }
 
 // runSaveHook runs the hook of e's type on e, against old (nil on create),
@@ -127,21 +135,31 @@ func updateSummary(old, e *entity.Entity, pre map[string]any, h hookApplied) str
 	if old != nil {
 		oldProps = old.Properties
 	}
-	callerNames := changedPropertyNames(oldProps, pre)
-	callerSet := map[string]bool{}
-	for n := range strings.SplitSeq(callerNames, ",") {
-		callerSet[n] = n != ""
-	}
+	callerNames := changedNames(oldProps, pre)
 	var own []string
-	for n := range strings.SplitSeq(changedPropertyNames(oldProps, e.Properties), ",") {
-		if n != "" && (callerSet[n] || !slices.Contains(h.changed, n)) {
+	for _, n := range changedNames(oldProps, e.Properties) {
+		if slices.Contains(callerNames, n) || !slices.Contains(h.changed, n) {
 			own = append(own, n)
 		}
 	}
-	if len(own) == 0 {
-		return "updated; " + h.label()
-	}
-	return "updated: " + strings.Join(own, ",") + "; " + h.label()
+	return hookedSummary(own, contentPart(old, e), h)
+}
+
+// hookedSummary is the summary of an update whose hook changed properties.
+// When the names do not all fit, each of the two lists gets at least half of
+// the room.
+func hookedSummary(own []string, content string, h hookApplied) string {
+	tail := content + "; " + h.label()
+	room := summaryLimit - utf8.RuneCountInString(updatedPrefix+tail)
+	free := room - utf8.RuneCountInString(joinNames(own, room))
+	hookNames := joinNames(h.changed, max(room/2, free))
+	return updatedNames(own, summaryLimit-utf8.RuneCountInString(tail+hookNames)) + tail + hookNames
+}
+
+// createdByHook is the summary of a create whose hook changed properties.
+func createdByHook(h hookApplied) string {
+	head := "created; " + h.label()
+	return head + joinNames(h.changed, summaryLimit-utf8.RuneCountInString(head))
 }
 
 // hookCreate runs the hook on the values a create of opts would store, and
@@ -165,8 +183,8 @@ func hookCreate(ctx context.Context, m *Manager, entityType string, opts *create
 		return err
 	}
 	opts.hookPatch = &h.patch
-	if label := h.label(); label != "" {
-		opts.record = auditCreateSummary(m, "created; "+label)
+	if h.label() != "" {
+		opts.record = auditCreateSummary(m, createdByHook(h))
 	}
 	return nil
 }

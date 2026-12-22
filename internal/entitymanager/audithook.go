@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -161,30 +162,79 @@ func recordMentionRewriteAudit(
 	}))
 }
 
+// contentChanged is the part of an update summary that says the body changed.
+// The change list of package visibility reads it. [joinNames] escapes a
+// semicolon in a property name, so a name does not read as this part.
+const contentChanged = "; content"
+
+const (
+	updatedPrefix = "updated: "
+	// summaryLimit is the longest summary written here. It stays below
+	// [audit.FieldLimit], so a reader can tell a whole summary from a cut one.
+	summaryLimit = audit.FieldLimit - 1
+)
+
 // updateEntitySummary builds an update-entity record's Summary
-// from the old / new entity state. Returns "updated" if no
-// property names changed (content-only edit or no diff at all);
-// otherwise "updated: prop1,prop2,...".
+// from the old / new entity state: "updated: prop1,prop2" with the
+// properties that changed, or "updated" when none did, then
+// [contentChanged] when the body changed.
 func updateEntitySummary(oldE, newE *entity.Entity) string {
 	if oldE == nil || newE == nil { // coverage-ignore: defensive: only caller UpdateEntity passes the fetched oldEntity
 		// and the non-nil update target, both non-nil
 		return "updated"
 	}
-	names := changedPropertyNames(oldE.Properties, newE.Properties)
-	if names == "" {
+	content := contentPart(oldE, newE)
+	return updatedNames(changedNames(oldE.Properties, newE.Properties), summaryLimit-len(content)) + content
+}
+
+// updatedNames is "updated: " with names, or "updated" without any, in at
+// most limit characters.
+func updatedNames(names []string, limit int) string {
+	if len(names) == 0 {
 		return "updated"
 	}
-	return "updated: " + names
+	return updatedPrefix + joinNames(names, limit-len(updatedPrefix))
+}
+
+// nameEscaper escapes what separates the parts of a summary, and the escape
+// character itself.
+var nameEscaper = strings.NewReplacer(`\`, `\\`, ",", `\,`, ";", `\;`)
+
+// joinNames joins property names with commas for a summary, so that a reader
+// can split them again whatever they hold. A name that does not fit in limit
+// characters is left out whole, and [audit.MoreNames] then ends the list.
+func joinNames(names []string, limit int) string {
+	escaped := make([]string, len(names))
+	for i, n := range names {
+		escaped[i] = nameEscaper.Replace(n)
+	}
+	if all := strings.Join(escaped, ","); utf8.RuneCountInString(all) <= limit {
+		return all
+	}
+	left := limit - utf8.RuneCountInString(audit.MoreNames)
+	kept := make([]string, 0, len(names)+1)
+	for _, n := range escaped {
+		if size := utf8.RuneCountInString(n) + 1; size <= left {
+			kept = append(kept, n)
+			left -= size
+		}
+	}
+	return strings.Join(append(kept, audit.MoreNames), ",")
+}
+
+// contentPart is [contentChanged] when the body differs between old and e.
+// Nil: accepted for old, an unknown state that claims no change.
+func contentPart(old, e *entity.Entity) string {
+	if old == nil || old.Content == e.Content {
+		return ""
+	}
+	return contentChanged
 }
 
 // updateRelationSummary builds an update-relation record's Summary
 // from the pre- / post-update relation meta maps.
 func updateRelationSummary(oldProps, newProps map[string]any) string {
-	names := changedPropertyNames(oldProps, newProps)
-	if names == "" {
-		return "updated"
-	}
-	return "updated: " + names
+	return updatedNames(changedNames(oldProps, newProps), summaryLimit)
 }
 
 // cloneProperties returns a shallow copy of props. Used to snapshot
@@ -198,20 +248,13 @@ func cloneProperties(props map[string]any) map[string]any {
 	return out
 }
 
-// changedPropertyNames returns the sorted, comma-joined names of
-// properties that changed between old and new. Used to construct the
-// summary for update-entity / update-relation records. Property
-// VALUES are never included — keys only.
+// changedNames returns the sorted names of the properties that changed
+// between old and new. Used to construct the summary for update-entity /
+// update-relation records. Property VALUES are never included — keys only.
 //
 // "Changed" means: the stringified values differ. fmt.Sprint
 // stringification is good enough for change detection in summaries —
 // we're not relying on this for correctness elsewhere.
-func changedPropertyNames(oldProps, newProps map[string]any) string {
-	return strings.Join(changedNames(oldProps, newProps), ",")
-}
-
-// changedNames returns the sorted names of the properties that changed
-// between old and new, as [changedPropertyNames] judges them.
 func changedNames(oldProps, newProps map[string]any) []string {
 	seen := make(map[string]bool, len(oldProps)+len(newProps))
 	for k := range oldProps {

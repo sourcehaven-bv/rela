@@ -201,7 +201,7 @@ Every record is one line of JSON:
 | `principal.org_id` / `principal.org_slug` | Optional. The tenant from a verified identity assertion. **Attribution only — see the warning below** |
 | `principal.roles` | Optional. The `roles` claim from a verified identity assertion |
 | `triggered_by` | Optional. Engine-initiated writes carry `automation:<name>`, `schedule:<task-name>`, `session:<channel>/<from>-><to>#<generation>/<index>`, or `cascade:delete-entity:<id>` |
-| `summary`     | One-line human-readable summary; for updates names *which* properties changed but never their values (secret-leak defense) |
+| `summary`     | One-line human-readable summary; for updates names *which* properties changed but never their values (secret-leak defense). `; content` after the properties, or after `updated` when none changed, means the body changed: `updated: status; content`. In a property name, a comma, semicolon or backslash is written with a backslash before it. A long list of names is shortened and then ends with `…`, so a summary stays below the 1024 characters a stored field may have |
 | `flow` / `run` / `step` | Optional. The flow, the run's id and the step, for a write a flow step made. See "`source` and flow steps" below |
 | `by`          | Optional. The user who started or cancelled the run by hand, for a write a flow step made on that request |
 | `proposed_by` | Optional. The proposal a write comes from. See "`proposed_by`: accepted proposals" below |
@@ -553,9 +553,31 @@ cannot be paged, so it offers neither.
   The record's summary is kept only when it names no entity, and names only
   the properties the reader sees on every row of the type. An update that
   changed only properties the reader does not see on every row is left out,
-  so the list does not tell when a hidden value changed. Records of
-  relations rela manages itself (types starting with `_`), changes to `_`
-  properties, and the renumbering of siblings after a drag are left out too.
+  so the list does not tell when a hidden value changed. The properties a
+  save hook changed count too.
+
+  An update of the entity that changed the body has `content_changed: true`.
+  It is shown also when the list names none of its properties. The other
+  rules still apply to it: `hide_system` in the
+  [change log settings](data-entry.md) leaves it out when a system actor made
+  it. An update recorded by an older version does not tell whether the body
+  changed, so it has no such mark.
+
+  Some summaries can be read only in part:
+
+  - A summary of 1024 characters may have been cut when it was stored. Its last
+    property name is left out. The names before it are read as usual.
+  - A property left out of a shortened list is not shown. If no visible property
+    remains and the body did not change, the update is left out.
+  - An update summary that lists changes in a form rela does not know names no
+    property. The update is left out, unless the summary still says that the
+    body changed. An update of a relation is shown as `updated`.
+  - Older versions wrote property names without a backslash. When such a name
+    itself holds text like `; content`, that text is read as the mark.
+
+  Records of relations rela manages itself (types starting with `_`), changes
+  to `_` properties, and the renumbering of siblings after a drag are left out
+  too.
   Only the kind of `triggered_by` is shown, plus the automation or schedule
   name.
 

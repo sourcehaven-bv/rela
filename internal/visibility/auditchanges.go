@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +79,10 @@ type ChangeRecord struct {
 	Tool    string         `json:"tool,omitempty"`
 	Summary string         `json:"summary,omitempty"`
 	Trigger string         `json:"trigger,omitempty"`
+	// ContentChanged reports that an update changed the body. Summary does
+	// not say it. Absent when the record does not tell: updates recorded
+	// before TKT-HRNROME do not.
+	ContentChanged bool `json:"content_changed,omitempty"`
 	// Count is the number of records a combined entry stands for; absent
 	// for a single record. Seq and Time are then the newest record's, and
 	// FirstSeq and FirstTime the oldest's.
@@ -141,6 +144,9 @@ type ChangesQuery struct {
 	// Present shapes the list; the zero value shows every record the
 	// reader may see, one entry each, without values.
 	Present ChangesPresentation
+	// Properties are the declared property names of q.Type. A list entry that
+	// belongs to one of them the reader may not see is left out of a summary.
+	Properties []string
 }
 
 // SystemActor reports whether user is a system actor rather than a person:
@@ -171,7 +177,8 @@ const changeScanRounds = 4
 // flow run's `_carries`) is left out: it is bookkeeping, not a change the
 // reader made or can act on. So is a renumber of the siblings of a moved
 // relation (trigger `renumber:`), and an update whose changed properties the
-// reader does not see on every row of the type, or that are managed: even a
+// reader does not see on every row of the type, or that are managed, unless it
+// also changed the body: even a
 // bare "updated" would tell when a hidden value changed (BUG-XR1DUQA).
 //
 // A record is shown only when every other entity it names (a relation's far
@@ -201,6 +208,7 @@ func EntityChanges(
 	if ok, err := startedAs(ctx, src, eq, q); err != nil || !ok {
 		return nil, 0, err
 	}
+	gate := newNameGate(ctx, fields, q)
 	var out []*changeEntry
 	before := q.Before
 	for range changeScanRounds {
@@ -213,7 +221,7 @@ func EntityChanges(
 			return nil, 0, err
 		}
 		for _, e := range shown {
-			rec, names, ok := changeRecord(ctx, fields, e, q.Present)
+			rec, names, ok := changeRecord(ctx, gate, e, q.Present)
 			if !ok {
 				continue
 			}
@@ -390,9 +398,10 @@ func isLineage(rec audit.Record, s *audit.Subject, id string) bool {
 // or reports false when the reader may not see it at all: a renumber of
 // siblings, or an update of properties all hidden or managed. The
 // presentation then leaves out a system actor's record or an update of
-// hidden properties only.
+// hidden properties only. An update that also changed the body is kept for
+// that: the body is served with the entity.
 func changeRecord(
-	ctx context.Context, fields FieldVisibility, e audit.Entry, present ChangesPresentation,
+	ctx context.Context, gate nameGate, e audit.Entry, present ChangesPresentation,
 ) (ChangeRecord, []string, bool) {
 	r := e.Record
 	if strings.HasPrefix(r.TriggeredBy, renumberTrigger) {
@@ -402,10 +411,12 @@ func changeRecord(
 		return ChangeRecord{}, nil, false
 	}
 	summary := ChangeSummary(r.Summary)
+	content := strings.HasPrefix(r.Summary, mentionRewritePrefix)
 	var names []string
-	if props, found := strings.CutPrefix(summary, updatedPrefix); found {
+	if upd, found := parseUpdate(r.Summary); found {
+		content = upd.content
 		var ok bool
-		if names, ok = visibleUpdate(ctx, fields, r.Subject, props, present.HideProperties); !ok {
+		if names, ok = gate.visible(ctx, r.Subject, upd); !ok && !content {
 			return ChangeRecord{}, nil, false
 		}
 		summary = "updated"
@@ -428,6 +439,8 @@ func changeRecord(
 		Tool:    r.Principal.Tool,
 		Summary: summary,
 		Trigger: TriggerKind(r.TriggeredBy),
+
+		ContentChanged: content && r.Op == audit.OpUpdateEntity,
 	}, names, true
 }
 
@@ -441,33 +454,16 @@ func copySubject(s *audit.Subject) *audit.Subject {
 	}
 }
 
-// updatedPrefix starts the summary of an update that lists its properties.
-const updatedPrefix = "updated: "
-
-// visibleUpdate returns the properties of an update that changed props
-// that the principal sees on every row of the subject's type, that rela does
-// not manage and that the presentation does not hide. It reports false when
-// that leaves none: the record then tells only when a value the reader may
-// not see changed, or only a hidden property changed. A relation's
-// properties are never named: their visibility is judged per relation,
-// which this list does not do, so a relation update names none.
-func visibleUpdate(
-	ctx context.Context, fields FieldVisibility, subject *audit.Subject, props string, hidden []string,
-) ([]string, bool) {
-	if subject == nil || !subject.IsEntity() {
-		return nil, true
-	}
-	var shown []string
-	for p := range strings.SplitSeq(props, ",") {
-		if entity.IsManagedName(p) || slices.Contains(hidden, p) {
-			continue
-		}
-		if fields.FieldVisibleOnEveryRow(ctx, subject.Type, p) {
-			shown = append(shown, p)
-		}
-	}
-	return shown, len(shown) > 0
-}
+const (
+	// updatedPrefix starts the summary of an update that lists its properties.
+	updatedPrefix = "updated: "
+	// contentSuffix ends the summary of an update that changed the body
+	// (entitymanager's contentChanged).
+	contentSuffix = "; content"
+	// mentionRewritePrefix starts the summary of a body edit a rename made
+	// (entitymanager's recordMentionRewriteAudit). The rest names entities.
+	mentionRewritePrefix = "rewrote mentions of "
+)
 
 // name is a configuration name: a property, type, face, conversion or
 // automation name. An entity id would also match, so a summary shape below
@@ -480,7 +476,6 @@ const name = `[A-Za-z0-9_.-]+`
 // not here or has the count cut first.
 var summaryShapes = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	`(?:created|deleted|restored|renamed|updated)(?: \(undoable\))?(?: face ` + name + `)?`,
-	`updated: ` + name + `(?:,` + name + `)*`,
 	`(?:renumbered|moved) ` + name,
 	`(?:created|removed) by conversion to ` + name,
 	`converted from ` + name + ` by ` + name + `(?: face ` + name + `)?`,
@@ -491,7 +486,8 @@ var summaryShapes = regexp.MustCompile(`^(?:` + strings.Join([]string{
 var countSuffix = regexp.MustCompile(` \((?:cascade: )?\d+ relations\)$`)
 
 // ChangeSummary returns summary when it has a shape that names no entity,
-// with any relation count cut, and "" otherwise.
+// with any relation count cut, and "" otherwise. The summary of an update that
+// says what changed is not one of them: its properties are judged one by one.
 func ChangeSummary(summary string) string {
 	s := countSuffix.ReplaceAllString(summary, "")
 	if summaryShapes.MatchString(s) {

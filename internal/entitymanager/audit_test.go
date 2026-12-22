@@ -1401,3 +1401,38 @@ func TestAudit_RenameRecordsEachRewrittenMention(t *testing.T) {
 		t.Errorf("rewrite records = %+v", rewrites)
 	}
 }
+
+// TestAudit_UpdateSummaryNamesBodyChange: the summary says when an update
+// changed the body, alone or with properties, and a save without changes stays
+// "updated". The text itself is never recorded.
+func TestAudit_UpdateSummaryNamesBodyChange(t *testing.T) {
+	t.Parallel()
+	mem := audit.NewMemory()
+	mgr := newManagerWithAudit(t, mem, nil)
+	e := entity.New("", "requirement")
+	e.SetString("title", "First")
+	res, err := mgr.CreateEntity(context.Background(), e, entity.CreateOptions{})
+	if err != nil {
+		t.Fatalf("CreateEntity: %v", err)
+	}
+	cur := res.Entity
+	for _, tc := range []struct{ title, content, want string }{
+		{"First", "SECRET text", "updated; content"},
+		{"Second", "SECRET other", "updated: title; content"},
+		{"Third", "SECRET other", "updated: title"},
+		{"Third", "SECRET other", "updated"},
+	} {
+		upd := cur.Clone()
+		upd.SetString("title", tc.title)
+		upd.Content = tc.content
+		updated, err := mgr.UpdateEntity(context.Background(), upd)
+		if err != nil {
+			t.Fatalf("UpdateEntity: %v", err)
+		}
+		cur = updated.Entity
+		recs := mem.Records()
+		if got := recs[len(recs)-1].Summary; got != tc.want {
+			t.Errorf("summary = %q, want %q", got, tc.want)
+		}
+	}
+}
