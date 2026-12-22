@@ -108,6 +108,7 @@ func TestRefusals_Complete(t *testing.T) {
 	causes := maps.Clone(refusalErrors)
 	causes["guard of a transition"] = transitions.ErrGuardDenied
 	causes["conflict block"] = store.ErrConflictBlock
+	causes["invalid text"] = &store.InvalidTextError{Where: `property "title"`, Problem: "contains NUL"}
 	for name, cause := range causes {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)

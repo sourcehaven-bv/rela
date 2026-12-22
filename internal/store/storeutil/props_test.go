@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // The \xc8 byte starts a two-byte UTF-8 sequence and '0' is not a valid
@@ -36,6 +38,8 @@ func TestValidateProperties_RejectsInvalidUTF8AtEveryNesting(t *testing.T) {
 			err := ValidateProperties(tc.props)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "invalid UTF-8")
+			var invalid *store.InvalidTextError
+			require.ErrorAs(t, err, &invalid)
 			assert.Contains(t, err.Error(), tc.want)
 		})
 	}
@@ -55,6 +59,8 @@ func TestValidateProperties_RejectsNUL(t *testing.T) {
 			err := ValidateProperties(props)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "contains NUL")
+			var invalid *store.InvalidTextError
+			assert.ErrorAs(t, err, &invalid)
 		})
 	}
 }

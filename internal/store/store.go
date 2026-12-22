@@ -52,6 +52,20 @@ var (
 		"would read back as an unresolved merge; indent the marker lines of an example inside its code fence")
 )
 
+// InvalidTextError refuses a write whose property text no backend can hold:
+// it is not valid UTF-8 or it contains a NUL (BUG-X7ICNM). The write stores
+// nothing. The message names the property and the problem, never the value.
+type InvalidTextError struct {
+	// Where names the property or key, quoted.
+	Where string
+	// Problem says what is wrong with its text.
+	Problem string
+}
+
+func (e *InvalidTextError) Error() string {
+	return "store: " + e.Where + ": " + e.Problem
+}
+
 // MaxAttachmentBytes is the backstop cap every store backend enforces on
 // a single attachment's bytes. It is a defense-in-depth guard, not the
 // product policy limit — the API layer caps uploads at its own (usually

@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // ValidateProperties is the store-boundary gate for property text. It
@@ -54,13 +56,14 @@ func ValidateProperties(props map[string]any) error {
 }
 
 // checkText is the one rule, applied to every key and string value: valid
-// UTF-8 and no NUL. what names the offending location in the error.
+// UTF-8 and no NUL. what names the offending location in the
+// [store.InvalidTextError].
 func checkText(what, s string) error {
 	if !utf8.ValidString(s) {
-		return fmt.Errorf("store: %s: invalid UTF-8", what)
+		return &store.InvalidTextError{Where: what, Problem: "invalid UTF-8"}
 	}
 	if strings.IndexByte(s, 0) >= 0 {
-		return fmt.Errorf("store: %s: contains NUL", what)
+		return &store.InvalidTextError{Where: what, Problem: "contains NUL"}
 	}
 	return nil
 }

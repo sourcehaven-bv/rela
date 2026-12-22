@@ -10,6 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // TestClassifyCreateError pins the class of each refusal a create returns,
@@ -39,6 +40,7 @@ func TestClassifyCreateError(t *testing.T) {
 		{"custom id", customIDNotAllowedError("doc", def, "DOC-9"), CreateErrInvalid},
 		{"invalid id", invalidIDError{err: errors.New("invalid characters in entity ID: A B")}, CreateErrInvalid},
 		{"cardinality", fmt.Errorf("%w: max 1", ErrCardinalityExceeded), CreateErrInvalid},
+		{"invalid text", &store.InvalidTextError{Where: `property "title"`, Problem: "contains NUL"}, CreateErrInvalid},
 		{"missing target", fmt.Errorf("%w: DOC-9", ErrEntityNotFound), CreateErrInvalid},
 	}
 	for _, tc := range cases {
