@@ -676,6 +676,12 @@ type room struct {
 	// #182 (G3).
 	ready chan struct{}
 
+	// retired is closed once the room, removed from s.rooms, stores nothing
+	// more; after is its predecessor's, which the load waits on, so a reload
+	// reads every update the previous instance stored.
+	retired chan struct{}
+	after   chan struct{}
+
 	// loadErr holds the load failure, if any. Written exactly once by the creating
 	// goroutine BEFORE close(ready), and read only AFTER a receive on ready — the
 	// channel close is the happens-before that publishes it, so no mutex is
@@ -791,6 +797,10 @@ type room struct {
 	// evictPending, guarded by mu, asks in eager-evict mode that the room be
 	// evicted once it is empty, by the last caller out; a peer's join clears it.
 	evictPending bool
+	// applying counts peer updates being applied, and closed refuses them once
+	// CloseRoom removed the room; both guarded by mu.
+	applying int
+	closed   bool
 	// reaping, guarded by mu, is set while a reap goroutine owns the room, so
 	// callers leaving meanwhile do not start more.
 	reaping bool
@@ -869,18 +879,23 @@ type ConnectionConfig struct {
 	Owner string
 }
 
+// roomRegistry keeps live and retiring rooms under one lock (rela fork).
+type roomRegistry struct {
+	rmu      sync.RWMutex
+	rooms    map[string]*room
+	retiring map[string]*room // removed from rooms, still storing; guarded by rmu
+}
+
 // Server is a net/http-compatible WebSocket handler.
 // Each distinct room name maps to an independent Yjs document.
 //
-// rela fork: upstream's size, pinned so rela's god-object lint passes on
-// third-party code without a split that would diverge from upstream.
+// rela fork: retain the existing Server limits across upstream syncs.
 //
 //plimsoll:max-methods=63
 //plimsoll:max-fields=38
 type Server struct {
-	upgrader    gws.Upgrader
-	rmu         sync.RWMutex
-	rooms       map[string]*room
+	upgrader gws.Upgrader
+	roomRegistry
 	persistence PersistenceAdapter
 
 	// relayAttach, when non-nil, holds the attached relay plus the echo
@@ -1348,10 +1363,8 @@ type Server struct {
 	// crdt.MergeUpdatesV1). Tests inject a failing merge to exercise fallback.
 	mergeFn func(...[]byte) ([]byte, error)
 
-	// MaxPendingItems caps the per-document pending-items queue depth. The
-	// queue holds items whose dependencies have not yet arrived, waiting for
-	// out-of-order delivery to resolve. Zero or negative uses the crdt default
-	// (100,000). See crdt.WithMaxPendingItems and issue #46.
+	// MaxPendingItems caps each document's parked items and, separately, parked
+	// delete ranges (crdt.WithMaxPendingItems).
 	MaxPendingItems int
 
 	// HandshakeTimeout caps how long a peer may stay connected without sending
@@ -1596,11 +1609,11 @@ func (s *Server) newPeerLimiter() *rate.Limiter {
 // NewServer returns a new Server with an empty room store and no persistence.
 func NewServer() *Server {
 	s := &Server{
-		rooms:       make(map[string]*room),
-		shutdownCh:  make(chan struct{}),
-		sweeperDone: make(chan struct{}),
-		stranded:    newInFlight(),
-		serving:     newInFlight(),
+		roomRegistry: roomRegistry{rooms: make(map[string]*room)},
+		shutdownCh:   make(chan struct{}),
+		sweeperDone:  make(chan struct{}),
+		stranded:     newInFlight(),
+		serving:      newInFlight(),
 	}
 	s.upgrader = gws.Upgrader{CheckOrigin: s.checkOrigin}
 	return s
@@ -1956,10 +1969,8 @@ func (s *Server) createRoomPlaceholder(name string, join bool) (*room, bool, err
 	if s.MaxRooms > 0 && len(s.rooms) >= s.MaxRooms {
 		return nil, false, ErrTooManyRooms
 	}
-	docOpts := []crdt.DocOption{}
-	if s.MaxPendingItems > 0 {
-		docOpts = append(docOpts, crdt.WithMaxPendingItems(s.MaxPendingItems))
-	}
+	// The pending cap stays lifted until loadRoom has loaded the stored state.
+	docOpts := []crdt.DocOption{crdt.WithMaxPendingItems(math.MaxInt)}
 	aw := awareness.New(0)
 	if s.MaxAwarenessBytesPerRoom > 0 {
 		aw.SetMaxBytes(s.MaxAwarenessBytesPerRoom)
@@ -1983,6 +1994,9 @@ func (s *Server) createRoomPlaceholder(name string, join bool) (*room, bool, err
 	}
 	if s.MaxPeersPerRoom > 0 {
 		r.peerSem = semaphore.NewWeighted(int64(s.MaxPeersPerRoom))
+	}
+	if old := s.retiring[name]; old != nil {
+		r.after = old.retired
 	}
 	// Increment inflight before publishing, under s.rmu (uniform with the
 	// existing-room path above, even though no other caller can hold a
@@ -2082,6 +2096,34 @@ func (s *Server) endReap(rm *room, done bool) (again bool) {
 	return again
 }
 
+// retireLocked holds back loads of name until retireDone, for rm just removed
+// from s.rooms with updates its worker stores only on exit (other evictions
+// keep a room their flush failed for); s.rmu must be held.
+func (s *roomRegistry) retireLocked(name string, rm *room) {
+	if rm.persistDone == nil {
+		return
+	}
+	if s.retiring == nil {
+		s.retiring = make(map[string]*room)
+	}
+	rm.retired = make(chan struct{})
+	s.retiring[name] = rm
+}
+
+// retireDone releases the loads retireLocked held back, once rm's worker has
+// exited.
+func (s *roomRegistry) retireDone(name string, rm *room) {
+	if rm.retired == nil {
+		return
+	}
+	s.rmu.Lock()
+	if s.retiring[name] == rm {
+		delete(s.retiring, name)
+	}
+	s.rmu.Unlock()
+	close(rm.retired)
+}
+
 // loadRoom performs the off-lock room load for a freshly created placeholder:
 // LoadDoc + full-state decode + the OnLoadDocument hook. s.rmu is NOT held here.
 //
@@ -2104,6 +2146,9 @@ func (s *Server) endReap(rm *room, done bool) (again bool) {
 // room parks on <-r.ready forever — a permanent goroutine/connection/MaxRooms
 // leak that administrative CloseRoom cannot even clear (#182 follow-up).
 func (s *Server) loadRoom(ctx context.Context, r *room, name string) {
+	if r.after != nil {
+		<-r.after // the old worker's exit; no peer's apply is in flight by then
+	}
 	loadErr := s.loadRoomDoc(r, name)
 	// #60 — fire OnLoadDocument AFTER persistence bootstrap but BEFORE the
 	// persistence worker starts, so a hook returning an error fails room creation
@@ -2121,6 +2166,9 @@ func (s *Server) loadRoom(ctx context.Context, r *room, name string) {
 			}
 		}
 	}
+	// Cap only once the stored state is in, from the store or from
+	// OnLoadDocument, since it can hold more than the cap.
+	r.doc.SetMaxPendingItems(s.MaxPendingItems)
 
 	if loadErr != nil {
 		s.failRoomLoad(r, name, loadErr)
@@ -2360,6 +2408,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		roomName:          name,
 		server:            s,
 		done:              make(chan struct{}),
+		left:              make(chan struct{}),
 		clientIDs:         make(map[uint64]struct{}),
 		writeCh:           make(chan []byte, s.peerWriteQueueSize()),
 		writerDone:        make(chan struct{}),
