@@ -1347,8 +1347,9 @@ func (h *writeHandler) writeRelationsValidationError(w http.ResponseWriter, r *h
 // the structured 403 path; a dangling-peer structuralError maps to 422
 // (the reference did not resolve, so the edge was not stored —
 // BUG-K6FEVB); an edge that concurrent requests kept creating and deleting
-// under this one maps to 409; everything else is a 500 whose detail names
-// the relation, op and target, with the cause in the server log.
+// under this one maps to 409; content or text the store cannot hold maps to
+// 422; everything else is a 500 whose detail names the relation, op and
+// target, with the cause in the server log.
 func (h *writeHandler) writeRelationsApplyError(w http.ResponseWriter, r *http.Request, err error) {
 	if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) || writeRuleRefusal(w, r, err) {
 		return

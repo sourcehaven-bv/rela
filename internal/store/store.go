@@ -54,8 +54,8 @@ var (
 
 // InvalidTextError refuses a write whose property text no backend can hold:
 // it is not valid UTF-8 or it contains a NUL (BUG-X7ICNM). The write stores
-// nothing. The message names the property and the problem, never the value;
-// inside a map value it also names the key.
+// nothing. The message names the property and the problem, never the value
+// or a key inside it.
 type InvalidTextError struct {
 	// Where names the property or key, quoted.
 	Where string

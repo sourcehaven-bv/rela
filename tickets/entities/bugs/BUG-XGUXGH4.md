@@ -33,5 +33,4 @@ problem. `ClassifyCreateError` puts it in the class of refused values.
 relation meta. The entity may have been saved by then, and the title says so.
 - The unique check skips a value that no store can hold. Postgres failed on it
 as a query argument, before the store could refuse it.
-- A remote sync counts such a row as rejected, so it is not tried again until
-the source row changes.
+- A remote sync counts such a row as rejected instead of failed.

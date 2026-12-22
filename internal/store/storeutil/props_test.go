@@ -24,11 +24,11 @@ func TestValidateProperties_RejectsInvalidUTF8AtEveryNesting(t *testing.T) {
 		{"top-level string", map[string]any{"p": bad}, `property "p"`},
 		{"string slice", map[string]any{"p": []string{"ok", bad}}, `property "p[1]"`},
 		{"any slice", map[string]any{"p": []any{1, bad}}, `property "p[1]"`},
-		{"nested map", map[string]any{"p": map[string]any{"v": bad}}, `property "p.v"`},
-		{"string map", map[string]any{"p": map[string]string{"v": bad}}, `property "p.v"`},
-		{"map in slice", map[string]any{"p": []any{map[string]any{"v": bad}}}, `property "p[0].v"`},
-		{"slice in map", map[string]any{"p": map[string]any{"v": []any{bad}}}, `property "p.v[0]"`},
-		{"any-keyed map", map[string]any{"p": map[any]any{80: bad}}, `property "p.80"`},
+		{"nested map", map[string]any{"p": map[string]any{"v": bad}}, `property "p.*"`},
+		{"string map", map[string]any{"p": map[string]string{"v": bad}}, `property "p.*"`},
+		{"map in slice", map[string]any{"p": []any{map[string]any{"v": bad}}}, `property "p[0].*"`},
+		{"slice in map", map[string]any{"p": map[string]any{"v": []any{bad}}}, `property "p.*[0]"`},
+		{"any-keyed map", map[string]any{"p": map[any]any{80: bad}}, `property "p.*"`},
 		{"any-keyed map key", map[string]any{"p": map[any]any{bad: "ok"}}, `key`},
 		{"property key", map[string]any{bad: "ok"}, `property key`},
 		{"nested key", map[string]any{"p": map[string]any{bad: "ok"}}, `key`},
@@ -84,4 +84,20 @@ func TestValidateProperties_AcceptsValidText(t *testing.T) {
 	}
 	assert.NoError(t, ValidateProperties(props))
 	assert.NoError(t, ValidateProperties(nil))
+}
+
+// A map key is part of the value, and a refusal reaches the client.
+func TestValidateProperties_NamesNoMapKey(t *testing.T) {
+	for name, val := range map[string]any{
+		"bad key":           map[string]any{"private\x00": "x"},
+		"bad value":         map[string]any{"private": "\x00"},
+		"bad string value":  map[string]string{"private": "\x00"},
+		"bad any-key value": map[any]any{"private": "\x00"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := ValidateProperties(map[string]any{"p": val})
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "private")
+		})
+	}
 }

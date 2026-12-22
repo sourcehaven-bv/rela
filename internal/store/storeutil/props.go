@@ -68,6 +68,10 @@ func checkText(what, s string) error {
 	return nil
 }
 
+// anyKey stands for a map key in an error. The key is part of the value, and
+// a refusal reaches the client, so the error does not repeat it.
+const anyKey = ".*"
+
 // validatePropertyValue walks the container shapes a property value can take:
 // the ones yaml.v3, encoding/json and the importer produce. Anything that is
 // not a string or a container of them (numbers, bools, nil, times) carries no
@@ -95,7 +99,7 @@ func validatePropertyValue(path string, val any) error {
 			if err := checkKey(path, k); err != nil {
 				return err
 			}
-			if err := checkText("property "+strconv.Quote(path+"."+k), s); err != nil {
+			if err := checkText("property "+strconv.Quote(path+anyKey), s); err != nil {
 				return err
 			}
 		}
@@ -104,7 +108,7 @@ func validatePropertyValue(path string, val any) error {
 			if err := checkKey(path, k); err != nil {
 				return err
 			}
-			if err := validatePropertyValue(path+"."+k, item); err != nil {
+			if err := validatePropertyValue(path+anyKey, item); err != nil {
 				return err
 			}
 		}
@@ -124,7 +128,7 @@ func validateAnyKeyedMap(path string, m map[any]any) error {
 				return err
 			}
 		}
-		if err := validatePropertyValue(path+"."+fmt.Sprint(k), item); err != nil {
+		if err := validatePropertyValue(path+anyKey, item); err != nil {
 			return err
 		}
 	}
@@ -132,7 +136,7 @@ func validateAnyKeyedMap(path string, m map[any]any) error {
 }
 
 func checkKey(path, key string) error {
-	return checkText(fmt.Sprintf("property %q: key %q", path, key), key)
+	return checkText(fmt.Sprintf("property %q: a key", path), key)
 }
 
 func indexed(path string, i int) string {
