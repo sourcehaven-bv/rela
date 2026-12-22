@@ -193,6 +193,9 @@ func newRowWorld(t *testing.T, src string) (*Declarative, *countingFaceMatcher) 
 	} {
 		require.NoError(t, st.CreateEntity(ctx, &entity.Entity{ID: id, Type: "doc", Properties: props}))
 	}
+	team := map[string]any{"privacy": "team"}
+	require.NoError(t, st.CreateEntity(ctx, &entity.Entity{ID: "N-team", Type: "note", Properties: team}))
+	require.NoError(t, st.CreateEntity(ctx, &entity.Entity{ID: "P-team", Type: "page", Face: "draft", Properties: team}))
 	for _, id := range []string{"mia", "olga"} {
 		require.NoError(t, st.CreateEntity(ctx, &entity.Entity{ID: id, Type: "user"}))
 	}
@@ -267,6 +270,54 @@ func TestRowGrants_ReadAndWrite(t *testing.T) {
 				require.Equal(t, want.rename, allows(OpRename, NewFamilySubject("doc", want.id)), "rename")
 			})
 		}
+	}
+}
+
+// TestRowGrants_EntryGrantsOnlyWhatItNames pins that an entry of a role that
+// reads under a condition grants its own verb, type and face only. The
+// condition holds on every row the cases address, so a refusal can only come
+// from the verb, the type or the face.
+func TestRowGrants_EntryGrantsOnlyWhatItNames(t *testing.T) {
+	const conditional = `{type: doc, when: "entity.privacy == 'team'"}, ` +
+		`{type: note, when: "entity.privacy == 'team'"}, {type: page, when: "entity.privacy == 'team'"}`
+	doc := NewEntitySubject("doc", "D-draft", "")
+	note := NewEntitySubject("note", "N-team", "")
+	pageDraft := NewEntitySubject("page", "P-team", "draft")
+	pageFamily := NewFamilySubject("page", "P-team")
+	tests := []struct {
+		name, read, entry string
+		op                Op
+		subject           Subject
+		want              bool
+	}{
+		{"update on its own type", conditional, `update: [doc]`, OpUpdate, doc, true},
+		{"update on another type", conditional, `update: [doc]`, OpUpdate, note, false},
+		{"update on the other type by its own entry", conditional, `update: [note]`, OpUpdate, note, true},
+		{"bare update on a named face", conditional, `update: [page]`, OpUpdate, pageDraft, false},
+		{"bare conditional update on a named face", conditional,
+			`update: [{type: page, when: "entity.privacy == 'team'"}]`, OpUpdate, pageDraft, false},
+		{"bare conditional update on a named face under a plain read", `page`,
+			`update: [{type: page, when: "entity.privacy == 'team'"}]`, OpUpdate, pageDraft, false},
+		{"update on the face it names", conditional, `update: [page@draft]`, OpUpdate, pageDraft, true},
+		{"update on another face than it names", conditional, `update: [page@published]`, OpUpdate, pageDraft, false},
+		{"rename by a rename entry", conditional, `rename: [page]`, OpRename, pageFamily, true},
+		{"rename by a rename entry of another type", conditional, `rename: [note]`, OpRename, pageFamily, false},
+		{"rename by a read entry", conditional, `create: [page@draft]`, OpRename, pageFamily, false},
+		{"rename by an update entry on the face", conditional, `update: [page@draft]`, OpRename, pageFamily, false},
+		{"rename by a delete entry on the face", conditional, `delete: [page@draft]`, OpRename, pageFamily, false},
+		{"rename without a face by an update entry", conditional, `update: [doc]`, OpRename, doc, true},
+		{"convert by a convert entry", conditional, `convert: [page]`, OpConvert, pageFamily, true},
+		{"convert by an update entry on the face", conditional, `update: [page@draft]`, OpConvert, pageFamily, false},
+		{"convert by a rename entry", conditional, `rename: [page]`, OpConvert, pageFamily, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			role := "read: [" + tc.read + "], " + tc.entry
+			d, _ := newRowWorld(t, "roles:\n  member: {"+role+"}\nassignments: {mia: member}\n")
+			ctx, r := rowRequest(t, d, "mia")
+			got := r.AuthorizeWrite(ctx, WriteRequest{Op: tc.op, Subject: tc.subject})
+			require.Equal(t, tc.want, got.Allow, got.Reason)
+		})
 	}
 }
 

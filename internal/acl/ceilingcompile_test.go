@@ -484,6 +484,36 @@ client_baselines:
 	}
 }
 
+// TestPermissions_AllowlistNeverGrants pins that a permission allowlist only
+// removes: a role gets no permission from it that the role does not hold.
+func TestPermissions_AllowlistNeverGrants(t *testing.T) {
+	t.Parallel()
+	p := mustPolicy(t, `
+client_baselines:
+  apps:
+    applies_to: [app]
+    permissions: [history:read, export:bulk]
+`)
+	tests := []struct {
+		name       string
+		held, want []string
+	}{
+		{"keeps what both hold", []string{"history:read", "tag:docs"}, []string{"history:read"}},
+		{"nothing in common", []string{"tag:docs"}, nil},
+		{"holds nothing", nil, nil},
+		{"wildcard becomes the allowlist", []string{"*"}, []string{"history:read", "export:bulk"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := p.ceilingFor("app", nil).clamp(RoleDef{Permissions: tc.held}).Permissions
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("Permissions = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestCeiling_DisjointnessMakesSelectionDeterministic: load-time validation
 // guarantees one baseline per principal_type, so selection cannot depend on map
 // iteration order. Exercised repeatedly because a map-order bug is flaky by
