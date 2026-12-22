@@ -555,7 +555,8 @@ cannot be paged, so it offers neither.
   rules still apply to it: `hide_system` in the
   [change log settings](data-entry.md) leaves it out when a system actor made
   it. An update recorded by an older version does not tell whether the body
-  changed, so it has no such mark.
+  changed, so it has no such mark, except a body rewrite made by a rename,
+  which is always marked.
 
   Some summaries can be read only in part:
 

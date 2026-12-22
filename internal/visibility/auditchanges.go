@@ -81,7 +81,8 @@ type ChangeRecord struct {
 	Trigger string         `json:"trigger,omitempty"`
 	// ContentChanged reports that an update changed the body. Summary does
 	// not say it. Absent when the record does not tell: updates recorded
-	// before TKT-HRNROME do not.
+	// before TKT-HRNROME do not, except a body rewrite made by a rename,
+	// which is always marked.
 	ContentChanged bool `json:"content_changed,omitempty"`
 	// Count is the number of records a combined entry stands for; absent
 	// for a single record. Seq and Time are then the newest record's, and

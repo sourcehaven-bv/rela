@@ -2641,7 +2641,8 @@ wrong type, or a deleted entity without `history:read`. Each entry is
 `{seq, time, op, subject?, before?, after?, user?, tool?, summary?, trigger?, content_changed?}`.
 `content_changed` is `true` on an update whose record says that the body
 changed, and absent otherwise. An update recorded before this field existed
-never has it; its `summary` is then `updated` when it changed no property. A
+never has it, except a body rewrite made by a rename, which always has it. The
+`summary` of such an older update is `updated` when it changed no property. A
 `summary` does not name the body change. It names no property that the record
 holds only in part (see the audit log guide). Records that name another entity
 the caller cannot read are left out, and so are records of `_` relation types
