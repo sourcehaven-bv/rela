@@ -33,7 +33,7 @@ const migrationAdvisoryLockKey int64 = 0x52_45_4c_4d // "RELM"
 // This is an optional store capability discovered by type-assert
 // (internal/datamigration's consumer-side interface), like Formatter and the
 // version capabilities — not part of store.Store.
-func (s *Store) TryMigrationLock(ctx context.Context) (release func(), ok bool, err error) {
+func (s advisoryLocks) TryMigrationLock(ctx context.Context) (release func(), ok bool, err error) {
 	pool, isPool := unwrapDB(s.db).(*pgxpool.Pool)
 	if !isPool {
 		// A bare handle (unit-test store) has no pool to pin a session lock

@@ -46,9 +46,9 @@ func listenerOf(st store.Store) (*listener, error) {
 	if !ok {
 		return nil, errors.New("pgstore: not a pgstore")
 	}
-	s.changeFeedMu.Lock()
+	s.lifecycleMu.Lock()
 	l := s.listener
-	s.changeFeedMu.Unlock()
+	s.lifecycleMu.Unlock()
 	if l == nil {
 		return nil, ErrListenerUnavailable
 	}

@@ -31,8 +31,8 @@ import (
 // from its earliest arrival, by level and then segment. The reference is
 // [store.RollupGeneric].
 
-// rollupAlong is [Store.Rollup] for an along query.
-func rollupAlong(ctx context.Context, s *Store, q store.RollupQuery) (map[string]store.RollupResult, error) {
+// rollupAlong is [graphReader.Rollup] for an along query.
+func rollupAlong(ctx context.Context, s *session, q store.RollupQuery) (map[string]store.RollupResult, error) {
 	out := map[string]store.RollupResult{}
 	levels := store.AlongLevels(q.Along)
 	if len(q.Sources) == 0 || len(levels) == 0 {
@@ -43,7 +43,7 @@ func rollupAlong(ctx context.Context, s *Store, q store.RollupQuery) (map[string
 		return nil, err
 	}
 	visits := map[string][]store.EntityHeader{}
-	err = boundedDB{s: s}.query(ctx, sqlText, args, func(rows pgx.Rows) error {
+	err = boundedDB{s}.query(ctx, sqlText, args, func(rows pgx.Rows) error {
 		var r alongRow
 		if serr := rows.Scan(&r.overCap, &r.src, &r.id, &r.typ, &r.face, &r.count, &r.value); serr != nil {
 			return fmt.Errorf("pgstore: rollup scan: %w", serr)

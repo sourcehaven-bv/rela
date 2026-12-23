@@ -2,7 +2,6 @@ package pgstore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -11,22 +10,15 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
 
-var _ store.FamilyReplacer = (*Store)(nil)
-
 // ReplaceEntityFamily implements store.FamilyReplacer. The temporary face
 // coordinates allow swaps such as draft→approved and approved→draft without
 // violating the family primary key halfway through the transaction.
-func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements []store.FamilyReplacement) error {
-	if s.txPending == nil {
-		return s.Tx(ctx, func(tx store.Store) error {
-			txCtx := store.ContextInTx(ctx)
-			replacer, ok := tx.(store.FamilyReplacer)
-			if !ok {
-				return errors.New("pgstore: transaction cannot replace entity families")
-			}
-			return replacer.ReplaceEntityFamily(
-				txCtx, id, replacements,
-			)
+func (s entityWriter) ReplaceEntityFamily(
+	ctx context.Context, id string, replacements []store.FamilyReplacement,
+) error {
+	if !s.inTransaction() {
+		return s.inTx(ctx, func(ctx context.Context, view *session) error {
+			return newEntityWriter(view).ReplaceEntityFamily(ctx, id, replacements)
 		})
 	}
 
@@ -80,7 +72,7 @@ func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements
 			e.Content, entitySearchText(e), editorUser, editorTool,
 			origin.kind, origin.source, origin.sourceFace, origin.sourceType, origin.definition,
 			mentionTargets, mentionHash, origin.proposal).Scan(&updatedAt); err != nil {
-			return s.mapConflict(err)
+			return s.uniqueSpecs.mapConflict(err)
 		}
 		row := e.Clone()
 		row.UpdatedAt = updatedAt
@@ -101,18 +93,18 @@ func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements
 			Op: store.EventEntityDeleted, EntityType: oldType, EntityID: id, Face: face,
 		})
 	}
-	if err := s.writeTombstonesForEvents(ctx, s.db, events); err != nil {
+	if err := writeTombstonesForEvents(ctx, s.db, events); err != nil {
 		return err
 	}
 	for _, ev := range events {
 		s.notify(ctx, s.db, ev)
 	}
 	for _, face := range current {
-		notifyFaceDelete(s, id, face)
+		s.notifyFaceDelete(id, face)
 	}
 	// Bare-id observers index the family under one id; drop it before the
 	// rows come back under the new type.
-	notifyLastFaceDelete(s, id)
+	s.notifyLastFaceDelete(id)
 	for _, row := range stored {
 		s.notifyPut(row)
 	}

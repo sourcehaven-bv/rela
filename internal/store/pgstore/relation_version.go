@@ -491,9 +491,8 @@ func (v *VersionStore) ListRelationLifetimes(
 // previous, deleted life. A caller holding a live relation needs the id of the
 // lineage it is actually in, which only the row knows.
 //
-// Lives on VersionStore rather than on Store deliberately: Store carries a
-// pinned plimsoll line whose doc warns that a further capability accessor must
-// not raise it, and lineage is this type's concern anyway.
+// Lives on VersionStore rather than on Store because lineage is this type's
+// concern.
 //
 // sqlitestore.Store exposes the same method under the same name; the two are
 // discovered together by internal/store/storetest.

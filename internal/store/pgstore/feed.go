@@ -235,7 +235,7 @@ func feedOp(kind, op string) (store.EventOp, bool) {
 // conformance tests) makes this a no-op. Errors are intentionally ignored: the
 // notification is a best-effort hint and the seq catch-up recovers anything
 // lost — a failed NOTIFY must never fail the write.
-func (s *Store) notify(ctx context.Context, q DBTX, ev store.Event) {
+func (s *session) notify(ctx context.Context, q DBTX, ev store.Event) {
 	if s.schema == "" {
 		return
 	}

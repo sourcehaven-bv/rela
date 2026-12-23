@@ -41,14 +41,15 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
+	"github.com/Sourcehaven-BV/rela/internal/userstate"
 )
 
 // DBTX is the subset of the pgx API pgstore needs. It is satisfied by
@@ -63,131 +64,127 @@ type DBTX interface {
 
 // Store is a PostgreSQL-backed store.Store.
 //
-// The exported surface is the mandated store.Store interface (a Required-interface
-// exception, so its count tracks the interface size) plus VersionStore, a
-// one-line accessor handing out the versioning service over this store's shared
-// pool. The reconciliation sweep is not on the store: it is [VersionSweep],
-// built and owned by the wiring site, because it needs nothing from the store
-// but the pool (TKT-IPXEZQ, -1 exported / -1 method).
-// Content VERSIONING itself (entity + relation history reads, version writes,
-// purge) is NOT here: it lives in [VersionStore], a separate service injected by
-// the composition root, because a store "just stores" and versioning is a distinct
-// concern that merely shares the same database (TKT-N0IKN9). That extraction
-// dropped this struct from 40→33 exported / 53→41 total.
+// It is a composition: each embedded part holds one group of the store.Store
+// methods and optional capabilities, and all of them run on the one [session]
+// of this handle. A capability a caller finds by type assertion is promoted
+// from its part or declared on Store; the checks below pin them, and
+// visiblesearch.go pins the search one.
 //
-// Do NOT add version/history/purge methods back to *Store: they belong on
-// [VersionStore], and re-adding one here would resurrect the type-assert-off-the-
-// store pattern this refactor removed. Consumers reach versioning through the
+// Content versioning (entity + relation history reads, version writes, purge)
+// is NOT here: it lives in [VersionStore], a separate service injected by the
+// composition root, because a store "just stores" and versioning is a distinct
+// concern that merely shares the same database. Consumers reach it through the
 // injected store.VersionService, never by asserting a capability on the store.
-//
-// +1 for ListEntityHeaders (TKT-1ESTYJ): the store.HeaderReader capability,
-// which omits the content column from the SELECT so entity bodies never
-// leave the database on scans that only read ids and properties. It belongs
-// on *Store — unlike versioning, it is a plain read of the entities table,
-// not a separate service — and the whole point is the backend-native
-// projection, which cannot be delegated elsewhere.
-//
-// [Store.UserState] (TKT-CXD0A4) is +1 again, and is deliberately the SAME
-// shape as [Store.VersionStore]: a one-line factory handing the shared pool to
-// a separate type, called once by the composition root. The subsystem's API
-// lives on [UserStateStore]; only the factory is here, so the count grows by
-// one per subsystem rather than by its surface. Adding UserStateStore's nine
-// methods to *Store is what the paragraph above forbids.
-//
-// EntityTypeWatermark ([store.TypeWatermark]) is +1 for the row-property
-// reason, not the factory one: it reads `max(seq)` over this store's OWN
-// entities and deletions rows — the same tables every other method here touches
-// — so hoisting it into a service would mean a second handle over those two
-// tables for a single index lookup.
-//
-// That makes TWO capabilities admitted as row-properties (ListEntityHeaders and
-// EntityTypeWatermark). A THIRD should not raise these numbers again: extract
-// the row-property reads together, the way versioning and user-state were
-// extracted as subsystems.
-//
-// TryMigrationLock (TKT-CPCBR7) is +1 for the row-property reason too: it is
-// a session advisory lock that must be pinned to a connection from THIS
-// store's pool and schema-qualified with THIS store's schema — a lock handle
-// hoisted into a service would still need exactly this pool, gaining a type
-// but no separation.
-//
-// +1 (38→39, TKT-DOFYR1): a per-face read (GetEntity on a Ref since
-// TKT-KQXVF7) joined the mandated store.Store interface — the
-// required-interface exception, not internal sprawl.
-//
-// (+2 methods / +2 exported with per-face delete, TKT-C1XUA8:
-// DeleteFace and DeleteRelationState joined the mandated store.Store
-// interface. Required-interface exception, not accreted API — the counts
-// ratchet only if store.Store itself narrows.)
-//
-// (+1 exported, TKT-WRLDAPI: the world-scoped read surface joined the
-// mandated store.Store interface on the same terms. Required-interface
-// exception, not accreted API.)
-//
-// (+2 exported, TKT-1U8XYN: GraphQueryHeaders and CountMatched are OPTIONAL
-// store capabilities — store.GraphHeaderQueryer, store.MatchedCounter — that
-// consumers type-assert off the store handle, exactly as HeaderReader is.
-// They have to live on this type to be discoverable that way; a second
-// type would not be found by the assertion.)
-//
-// +1 exported / +2 methods (TKT-34XS2R): UpdateEntityIf joined the mandated
-// store.Store interface, and the conditional core it shares with the
-// unconditional path is the second. Required-interface exception again — the
-// CAS precondition has to be evaluated atomically with the write, so it
-// cannot live anywhere but on the type that owns the write.
-//
-// AcquireKeyedLock (TKT-1K47YD) is +1 for exactly the same reason: same pool,
-// same schema qualification, differing only in that the caller names the key
-// and the wait blocks. Consumers bind to the narrow lock.Locker seam rather
-// than to this type, so the public API this adds to is the store-capability
-// surface, not a new coupling point.
-//
-// GraphPosition (TKT-U9DYW4) is +1 as well: an optional store capability
-// (store.PositionQueryer) that must live on the type holding the graph SQL
-// builder, consumed through that one-method interface.
-//
-// +1 exported / +1 method (TKT-HH7PKJ): SwapRelationEndpoints is an OPTIONAL
-// store capability (store.BulkMigrator) on the same terms as HeaderReader and
-// the TKT-1U8XYN pair above — consumers reach it by type-asserting the store
-// handle, so it has to live on this type or the assertion would not find it.
-// The whole point of the capability is that the rewrite happens where the rows
-// are: endpoints are a relation's identity, so a loop above the store must be
-// create-then-delete, which forks version lineage and destroys a self-edge.
-//
-// -2 exported (TKT-KQXVF7): UpdateRelationState and
-// DeleteRelationState folded into UpdateRelation and DeleteRelation, which
-// now take an entity.RelationKey that carries the tail.
-// +1 exported / +1 method: SoftDelete, the optional store.SoftDeleteProvider
-// accessor. The work lives on softDeleter and free functions in softdelete.go.
-//
-// +1 exported / +1 method (TKT-Q6AKUN): MentionSources, the optional
-// store.MentionIndex capability. Its helpers are free functions in mentions.go.
-//
-// +1 exported / +1 method (TKT-J6GISC3): Successors, the optional
-// store.RetiredIDs capability. Its helpers are free functions in retired.go.
-//
-// +1 exported / +1 method: TxRollsBack, the optional store.TxRollback
-// capability (TKT-ZMPDZ3R).
-//
-// +1 exported / +1 method (TKT-GIAGLQ3): IDTakenFolded, required by
-// store.FoldedIDReader in store.Store.
-// +1 exported / +1 method (TKT-K5NDTA8): StoredSpellings, required by the same.
-// +1 exported / +1 method (TKT-Q918DFR): ListEntityHeadersPage, the optional
-// store.HeaderPager capability. It shares the free function queryEntityPage
-// with ListEntitiesPage.
-//
-// +1 exported / +1 method (TKT-6KLUT3U): ReadsAtInstant, the
-// store.InstantReader marker of point-in-time reads (instant.go).
-//
-// +1 exported / +1 method (TKT-DHT6IZS): GraphGroupHeaders, the optional
-// store.GroupPager capability.
-//
-//plimsoll:max-exported-methods=54
-//plimsoll:max-methods=64
+// [Store.UserState] has the same shape: a one-line factory handing the shared
+// pool to [UserStateStore]. The reconciliation sweep is [VersionSweep], built
+// and owned by the wiring site.
 type Store struct {
-	db           DBTX
+	*session
+
+	entityWriter
+	relationWriter
+	graphReader
+	attachments
+	derivedSchema
+	advisoryLocks
+
 	searchTitles SearchTitles
-	observers    []store.EntityObserver // notified synchronously after committed entity writes
+
+	// lifecycleMu guards the background work below and the closed flag. Open
+	// sets the listener before the store is shared, so only later readers
+	// take the lock.
+	lifecycleMu sync.Mutex
+	listener    *listener // nil unless a listener was started (see startListener)
+	closed      bool
+	// mentionReindex fills mention_targets for rows written without it (see
+	// mentions.go). Nil unless Open started it.
+	mentionReindex *mentionReindexer
+	// searchTitleHeal recomputes search_title where it is out of date (see
+	// searchtitle.go). Nil unless Open started it.
+	searchTitleHeal *searchTitleHealer
+}
+
+var (
+	_ store.Store                   = (*Store)(nil)
+	_ store.BulkMigrator            = (*Store)(nil)
+	_ store.DerivedSchemaReconciler = (*Store)(nil)
+	_ store.FamilyReplacer          = (*Store)(nil)
+	_ store.GraphHeaderQueryer      = (*Store)(nil)
+	_ store.GroupPager              = (*Store)(nil)
+	_ store.HeaderPager             = (*Store)(nil)
+	_ store.HeaderReader            = (*Store)(nil)
+	_ store.InstantReader           = (*Store)(nil)
+	_ store.MatchedCounter          = (*Store)(nil)
+	_ store.MentionIndex            = (*Store)(nil)
+	_ store.PositionQueryer         = (*Store)(nil)
+	_ store.RetiredIDs              = (*Store)(nil)
+	_ store.Rollupper               = (*Store)(nil)
+	_ store.SoftDeleteProvider      = (*Store)(nil)
+	_ store.TxRollback              = (*Store)(nil)
+	_ store.TypeWatermark           = (*Store)(nil)
+	_ store.VersionServiceProvider  = (*Store)(nil)
+
+	_ KeyedLocker = (*Store)(nil)
+
+	_ interface {
+		TryMigrationLock(ctx context.Context) (release func(), ok bool, err error)
+		SetUniqueSpecProvider(specs []store.DerivedObjectSpec)
+		UserState() (userstate.Store, error)
+	} = (*Store)(nil)
+)
+
+// newStore assembles the parts of a store handle over one session.
+func newStore(s *session) *Store {
+	return &Store{
+		session:        s,
+		entityWriter:   newEntityWriter(s),
+		relationWriter: relationWriter{relationReader{s}},
+		graphReader:    graphReader{s},
+		attachments:    attachments{s},
+		derivedSchema:  derivedSchema{s},
+		advisoryLocks:  advisoryLocks{session: s},
+	}
+}
+
+// entityReader reads entity rows and the ids they hold or have retired.
+type entityReader struct{ *session }
+
+// entityWriter writes entity rows, one face or a whole family at a time.
+type entityWriter struct{ entityReader }
+
+func newEntityWriter(s *session) entityWriter { return entityWriter{entityReader{s}} }
+
+// relationReader reads relation rows.
+type relationReader struct{ *session }
+
+// relationWriter writes relation rows.
+type relationWriter struct{ relationReader }
+
+// graphReader answers graph queries, their counts, groups, positions and
+// roll-ups.
+type graphReader struct{ *session }
+
+// attachments stores attachment bytes, in the row or in object storage.
+type attachments struct{ *session }
+
+// derivedSchema converges the indexes the metamodel asks for and names the
+// property behind a violation of one.
+type derivedSchema struct{ *session }
+
+// advisoryLocks hands out the session-scoped advisory locks of the store's
+// pool and schema. Each held lock pins one pool connection.
+type advisoryLocks struct {
+	*session
+
+	// keyedSlots caps concurrently held keyed locks; see keyedLockSlots.
+	keyedSlots chan struct{}
+}
+
+// session is what the parts of a [Store] run on: where statements go, and
+// what happens after a write commits. The root store has one over the pool;
+// each Tx makes one bound to the transaction.
+type session struct {
+	db DBTX
 
 	// Cross-process change feed (see feed.go / listener.go). Every process
 	// LISTENs on one constant channel (feedChannel); these two fields are what
@@ -198,49 +195,58 @@ type Store struct {
 	// no-ops, as for a New() store with no listener wiring.
 	originID string
 	schema   string
-	// mentionReindex fills mention_targets for rows written without it (see
-	// mentions.go). Nil unless Open started it. Close takes it under
-	// changeFeedMu, with the listener.
-	mentionReindex *mentionReindexer
-	// searchTitleHeal recomputes search_title where it is out of date (see
-	// searchtitle.go). Nil unless Open started it; Close takes it like
-	// mentionReindex.
-	searchTitleHeal *searchTitleHealer
 
-	// uniqueSpecs, when set (at wiring, via SetUniqueSpecProvider), yields the
-	// current metamodel's (type, property) unique pairs. The write path uses it
-	// to map a derived-unique-index violation (SQLSTATE 23505 on a
-	// rela_derived_uniq__* index) back to the property name — see
-	// mapUniqueViolation. nil on a New() store: violations then degrade to a
-	// property-less UniquePropertyError (still a conflict), never a panic. Stored
-	// as an atomic.Pointer so a metamodel reload can swap it without a lock and
-	// the concurrent write path never sees a torn value.
-	uniqueSpecs atomic.Pointer[[]store.DerivedObjectSpec]
+	hub         *hub
+	uniqueSpecs *uniqueSpecs
 
-	// changeFeedMu guards the change-feed state below: the in-process
-	// subscriber fan-out, the cross-process listener handle and the closed
-	// flag. Nothing else is behind it. Open sets listener before the store is
-	// shared, so only Close reads it under the lock.
-	changeFeedMu sync.Mutex
-	subscribers  map[int]chan store.Event
-	nextSubID    int
-	listener     *listener // nil unless a listener was started (see startListener)
-	closed       bool
-
-	// txPending is nil on a normal store. On the tx-bound view a Tx
-	// callback receives (tx.go), it buffers in-process observer and
-	// subscriber notifications so they are delivered against the parent
-	// store only after the outer transaction commits — a subscriber must
-	// never observe a write that later rolls back.
+	// txPending is nil outside a transaction. On the session a Tx callback
+	// runs on (tx.go), it buffers in-process observer and subscriber
+	// notifications so they are delivered on the parent's hub only after the
+	// outer transaction commits — a subscriber must never observe a write that
+	// later rolls back.
 	txPending *txPending
-
-	// keyedSlots caps concurrently held keyed locks; see keyedLockSlots.
-	keyedSlots chan struct{}
 
 	// blobs, when set by WithBlobStore, receives new attachment bytes. Nil
 	// keeps them in the attachments table. See blob.go.
 	blobs *blobBinding
 }
+
+// inTransaction reports whether s is bound to an open transaction.
+func (s *session) inTransaction() bool { return s.txPending != nil }
+
+// afterCommit runs note once the write that raised it is durable: when the
+// open transaction commits, or at once outside one, so there the
+// caller must have committed its write first.
+func (s *session) afterCommit(note func(*hub)) {
+	if s.inTransaction() {
+		s.txPending.add(note)
+		return
+	}
+	note(s.hub)
+}
+
+// emit announces ev to the in-process subscribers after the commit.
+func (s *session) emit(ev store.Event) {
+	s.afterCommit(func(h *hub) { h.fanOut(ev) })
+}
+
+// emitAll announces a batch of events in order (used by cascade delete and
+// rename, which produce several events per operation).
+func (s *session) emitAll(evs []store.Event) {
+	s.afterCommit(func(h *hub) { h.fanOut(evs...) })
+}
+
+// hub delivers committed writes in this process: events to subscribers, and
+// entity callbacks to observers.
+type hub struct {
+	observers []store.EntityObserver // notified synchronously after committed entity writes
+
+	mu          sync.Mutex
+	subscribers map[int]chan store.Event
+	nextSubID   int
+}
+
+func newHub() *hub { return &hub{subscribers: make(map[int]chan store.Event)} }
 
 // Option configures a Store.
 type Option func(*Store)
@@ -261,12 +267,9 @@ func WithObserver(o store.EntityObserver) Option {
 		if o == nil {
 			return
 		}
-		s.observers = append(s.observers, o)
+		s.hub.observers = append(s.hub.observers, o)
 	}
 }
-
-// compile-time interface check.
-var _ store.Store = (*Store)(nil)
 
 // Delegate ID/property validation to the shared helpers so pgstore behaves
 // identically to memstore/fsstore. (Relation matching is expressed directly in
@@ -283,12 +286,13 @@ func New(db DBTX, opts ...Option) (*Store, error) {
 	if db == nil {
 		return nil, errors.New("pgstore: nil DBTX")
 	}
-	s := &Store{
+	s := newStore(&session{
 		db:          newInstantDB(db),
 		originID:    newOriginID(),
-		subscribers: make(map[int]chan store.Event),
-		keyedSlots:  keyedLockSlots(db),
-	}
+		hub:         newHub(),
+		uniqueSpecs: &uniqueSpecs{},
+	})
+	s.keyedSlots = keyedLockSlots(db)
 	// The producer's schema is left empty here (producer no-ops) until a
 	// listener is started via Open, which resolves it via resolveSchema. A
 	// store built with New and no listener (e.g. the conformance harness)
@@ -327,62 +331,82 @@ func (s *Store) LastModified(ctx context.Context) (time.Time, error) {
 // non-blocking send (dropped when the buffer is full), matching the
 // store.Watcher contract.
 func (s *Store) Subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
-	s.changeFeedMu.Lock()
-	defer s.changeFeedMu.Unlock()
+	return s.hub.subscribe(bufSize)
+}
+
+func (h *hub) subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 
 	ch := make(chan store.Event, bufSize)
-	id := s.nextSubID
-	s.nextSubID++
-	s.subscribers[id] = ch
+	id := h.nextSubID
+	h.nextSubID++
+	h.subscribers[id] = ch
 
 	cancel = func() {
-		s.changeFeedMu.Lock()
-		defer s.changeFeedMu.Unlock()
-		if _, ok := s.subscribers[id]; ok {
-			delete(s.subscribers, id)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if _, ok := h.subscribers[id]; ok {
+			delete(h.subscribers, id)
 			close(ch)
 		}
 	}
 	return ch, cancel
 }
 
-// emit delivers an event to every subscriber via a non-blocking send. Delivery
-// is intentionally LOSSY and UNORDERED across subscribers — a full subscriber
-// buffer drops the event (matching the store.Watcher contract and memstore).
-// It is called AFTER a write transaction commits — never while holding a DB
-// transaction — so subscribers never observe uncommitted state.
-func (s *Store) emit(ev store.Event) {
-	if s.txPending != nil { // inside Tx: deliver after the outer commit (tx.go)
-		s.txPending.add(func(p *Store) { p.emit(ev) })
-		return
-	}
-	s.changeFeedMu.Lock()
-	defer s.changeFeedMu.Unlock()
-	for _, ch := range s.subscribers {
-		select {
-		case ch <- ev:
-		default:
-			// drop — subscriber is slow
-		}
-	}
-}
-
-// emitAll delivers a batch of events in order (used by cascade delete and
-// rename, which produce several events per operation).
-func (s *Store) emitAll(evs []store.Event) {
-	if s.txPending != nil { // inside Tx: deliver after the outer commit (tx.go)
-		s.txPending.add(func(p *Store) { p.emitAll(evs) })
-		return
-	}
-	s.changeFeedMu.Lock()
-	defer s.changeFeedMu.Unlock()
+// fanOut delivers events in order to every subscriber via a non-blocking
+// send. Delivery is intentionally LOSSY and UNORDERED across subscribers — a
+// full subscriber buffer drops the event (matching the store.Watcher contract
+// and memstore).
+func (h *hub) fanOut(evs ...store.Event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for _, ev := range evs {
-		for _, ch := range s.subscribers {
+		for _, ch := range h.subscribers {
 			select {
 			case ch <- ev:
 			default:
 			}
 		}
+	}
+}
+
+// closeSubscribers closes and forgets every subscriber channel.
+func (h *hub) closeSubscribers() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, ch := range h.subscribers {
+		close(ch)
+		delete(h.subscribers, id)
+	}
+}
+
+func (h *hub) entityPut(e *entity.Entity) {
+	for _, o := range h.observers {
+		_ = o.EntityPut(e)
+	}
+}
+
+func (h *hub) faceDeleted(id string, p entity.Face) {
+	for _, o := range h.observers {
+		if fo, ok := o.(store.FaceObserver); ok {
+			_ = fo.EntityFaceDelete(id, p)
+		}
+	}
+}
+
+func (h *hub) lastFaceDeleted(id string) {
+	for _, o := range h.observers {
+		if _, ok := o.(store.FaceObserver); ok {
+			continue
+		}
+		_ = o.EntityDelete(id)
+	}
+}
+
+func (h *hub) entityRenamed(oldID string, renamed *entity.Entity) {
+	for _, o := range h.observers {
+		_ = o.EntityRenamed(oldID, renamed)
 	}
 }
 
@@ -397,12 +421,13 @@ func (s *Store) emitAll(evs []store.Event) {
 // The listener is stopped FIRST (before subscriber channels close) so it can't
 // emit onto a closing channel; it uses its own connection, not the pool, so
 // closing it is independent of the pool's lifecycle.
+//
+// The background work is stopped outside lifecycleMu, because stop() blocks
+// until its goroutine exits.
 func (s *Store) Close() error {
-	// Stop the listener outside the lock — stop() blocks on the goroutine, which
-	// may call emit() (which takes s.changeFeedMu); holding the lock here would deadlock.
-	s.changeFeedMu.Lock()
+	s.lifecycleMu.Lock()
 	if s.closed {
-		s.changeFeedMu.Unlock()
+		s.lifecycleMu.Unlock()
 		return nil
 	}
 	s.closed = true
@@ -412,17 +437,11 @@ func (s *Store) Close() error {
 	s.mentionReindex = nil
 	th := s.searchTitleHeal
 	s.searchTitleHeal = nil
-	s.changeFeedMu.Unlock()
+	s.lifecycleMu.Unlock()
 
 	mr.stop() // nil-safe; blocks until the reindex goroutine exits
 	th.stop() // likewise
 	l.stop()  // nil-safe; blocks until the listener goroutine exits
-
-	s.changeFeedMu.Lock()
-	defer s.changeFeedMu.Unlock()
-	for id, ch := range s.subscribers {
-		close(ch)
-		delete(s.subscribers, id)
-	}
+	s.hub.closeSubscribers()
 	return nil
 }

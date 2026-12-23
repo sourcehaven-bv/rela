@@ -17,10 +17,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
-// The SQL roll-up is the point of this file: without it [store.Rollup]
-// falls back to the Go fold, which costs more queries per column.
-var _ store.Rollupper = (*Store)(nil)
-
 // Rollup implements [store.Rollupper] in one statement: the related rows
 // are the graph source of q.Related (the caller's gate), joined to the
 // identity-scoped edges of the sources (through the gated path, when q has
@@ -29,7 +25,7 @@ var _ store.Rollupper = (*Store)(nil)
 // An along query ([store.AlongWalk]) is the unrolled walk of
 // rollup_along.go. Every roll-up statement runs under
 // [RollupStatementTimeout].
-func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]store.RollupResult, error) {
+func (s graphReader) Rollup(ctx context.Context, q store.RollupQuery) (map[string]store.RollupResult, error) {
 	if err := store.ValidateRollupQuery(q); err != nil {
 		return nil, err
 	}
@@ -37,10 +33,10 @@ func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]sto
 		return nil, err
 	}
 	if q.Siblings != nil {
-		return rollupSiblings(ctx, s, q)
+		return rollupSiblings(ctx, s.session, q)
 	}
 	if q.Along != nil {
-		return rollupAlong(ctx, s, q)
+		return rollupAlong(ctx, s.session, q)
 	}
 	out := map[string]store.RollupResult{}
 	if len(q.Sources) == 0 {
@@ -50,7 +46,7 @@ func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]sto
 	if err != nil {
 		return nil, err
 	}
-	err = boundedDB{s: s}.query(ctx, sqlText, args, func(rows pgx.Rows) error {
+	err = boundedDB{s.session}.query(ctx, sqlText, args, func(rows pgx.Rows) error {
 		var (
 			src   string
 			count int
@@ -92,7 +88,7 @@ func init() { rollupStatementTimeout.Store(int64(RollupStatementTimeout)) }
 // A keyset scan reads every page into memory and closes it before it
 // yields, so it holds no transaction across a yield. Exec, QueryRow and
 // Begin pass through unbounded; [graphPages] uses only Query.
-type boundedDB struct{ s *Store }
+type boundedDB struct{ s *session }
 
 // begin opens a read transaction under [RollupStatementTimeout]
 // and returns the handle to query it through. SET LOCAL ends with the
@@ -181,9 +177,9 @@ func (r *boundedRows) Close() {
 // graphDB is the handle a graph query over q reads through: bounded by
 // [RollupStatementTimeout] when q's Where holds a roll-up leaf, whose walk
 // runs per candidate inside the scan.
-func graphDB(s *Store, q store.GraphQuery) DBTX {
+func graphDB(s *session, q store.GraphQuery) DBTX {
 	if store.HasRollupLeaf(q.Where) {
-		return boundedDB{s: s}
+		return boundedDB{s}
 	}
 	return s.db
 }

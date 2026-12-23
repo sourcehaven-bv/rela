@@ -63,7 +63,7 @@ func init() { catchUpInterval.Store(int64(defaultCatchUpInterval)) }
 // LISTEN never starves query traffic. Lifecycle is owned by the Store:
 // startListener spawns it, Store.Close stops it.
 type listener struct {
-	store    *Store
+	store    *session
 	connCfg  *pgx.ConnConfig // parsed once; pgx.ConnectConfig copies it per connect
 	schema   string
 	originID string
@@ -103,12 +103,12 @@ func startListener(ctx context.Context, s *Store, dsn, schema string) (*listener
 	if err != nil {
 		return nil, err
 	}
-	// Enabling the producer (see Store.notify, which no-ops on an empty schema).
+	// Enabling the producer (see session.notify, which no-ops on an empty schema).
 	s.schema = schema
 
 	lctx, cancel := context.WithCancel(context.Background())
 	l := &listener{
-		store:    s,
+		store:    s.session,
 		connCfg:  connCfg,
 		schema:   schema,
 		originID: s.originID,

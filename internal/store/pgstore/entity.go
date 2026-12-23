@@ -36,7 +36,7 @@ const getEntitySQL = `SELECT id, type, face, properties, content, updated_at
 // missing face is ErrNotFound even when sibling faces exist.
 //
 //archplan:sink=read
-func (s *Store) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, error) {
+func (s entityReader) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, store.ErrNotFound
 	}
@@ -53,7 +53,7 @@ func (s *Store) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, 
 // ListEntities iterates entities matching q in ascending-ID order, one
 // keyset page at a time (see defaultIteratorPageSize). Cursor and Limit
 // are ignored (per the EntityReader contract).
-func (s *Store) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
+func (s entityReader) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
 	if err := checkQueryScope(q); err != nil {
 		return func(yield func(*entity.Entity, error) bool) { yield(nil, err) }
 	}
@@ -73,7 +73,7 @@ func (s *Store) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2
 // This is the point of the capability — the generic fallback in
 // store.ListEntityHeaders bounds only retention, whereas here a 20k-row
 // scan over ~2 GB of markdown transfers a few MB of ids and properties.
-func (s *Store) ListEntityHeaders(
+func (s entityReader) ListEntityHeaders(
 	ctx context.Context, q store.EntityQuery,
 ) iter.Seq2[store.EntityHeader, error] {
 	if err := checkQueryScope(q); err != nil {
@@ -108,17 +108,15 @@ func parseStateCursor(cursor string) *entity.Ref {
 
 // ListEntitiesPage returns a page of entities. A keyset cursor on id keeps
 // pages stable; see store.ListEntitiesPage for the contract.
-func (s *Store) ListEntitiesPage(ctx context.Context, q store.EntityQuery) (store.Page[*entity.Entity], error) {
+func (s entityReader) ListEntitiesPage(ctx context.Context, q store.EntityQuery) (store.Page[*entity.Entity], error) {
 	return queryEntityPage(ctx, s.db, q, entityListColumns, scanEntity, func(e *entity.Entity) entity.Ref {
 		return entity.Ref{ID: e.ID, Face: e.Face}
 	})
 }
 
-var _ store.HeaderPager = (*Store)(nil)
-
 // ListEntityHeadersPage implements store.HeaderPager: the page
 // ListEntitiesPage reads, with the content column left out of the SELECT.
-func (s *Store) ListEntityHeadersPage(
+func (s entityReader) ListEntityHeadersPage(
 	ctx context.Context, q store.EntityQuery,
 ) (store.Page[store.EntityHeader], error) {
 	return queryEntityPage(ctx, s.db, q, entityHeaderColumns, scanEntityHeader, func(h store.EntityHeader) entity.Ref {
@@ -171,7 +169,7 @@ func queryEntityPage[T any](
 }
 
 // CountEntities counts entities matching q.
-func (s *Store) CountEntities(ctx context.Context, q store.EntityQuery) (int, error) {
+func (s entityReader) CountEntities(ctx context.Context, q store.EntityQuery) (int, error) {
 	if err := checkQueryScope(q); err != nil {
 		return 0, err
 	}
@@ -207,8 +205,8 @@ func buildEntityCountSQL(q store.EntityQuery) (sql string, args []any) {
 	return "SELECT count(DISTINCT id) FROM entities" + scope, args
 }
 
-// entityPageSQL is the query [Store.ListEntitiesPage] and
-// [Store.ListEntityHeadersPage] send for q, selecting columns: the cursor
+// entityPageSQL is the query [entityReader.ListEntitiesPage] and
+// [entityReader.ListEntityHeadersPage] send for q, selecting columns: the cursor
 // decoded and limit+1 rows fetched, the extra row telling whether a further
 // page exists.
 func entityPageSQL(q store.EntityQuery, columns string) (sql string, args []any, err error) {
@@ -258,7 +256,7 @@ func buildHighestIDSQL(prefix string) (sql string, args []any) {
 // IDTakenFolded implements store.FoldedIDReader as one indexed probe of
 // the live, the marked and the retired rows. A retired row counts unless its
 // successor is the except family, which retireID lets reclaim its own id.
-func (s *Store) IDTakenFolded(ctx context.Context, id, except string) (bool, error) {
+func (s entityReader) IDTakenFolded(ctx context.Context, id, except string) (bool, error) {
 	var taken bool
 	err := s.db.QueryRow(ctx, `SELECT
 		EXISTS (SELECT 1 FROM entities WHERE lower(id) = lower($1) AND lower(id) <> lower($2))
@@ -270,7 +268,7 @@ func (s *Store) IDTakenFolded(ctx context.Context, id, except string) (bool, err
 }
 
 // StoredSpellings implements store.FoldedIDReader over the lower(id) indexes.
-func (s *Store) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
+func (s entityReader) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
 	folded := make([]string, len(ids))
 	for i, id := range ids {
 		folded[i] = storeutil.FoldID(id)
@@ -292,7 +290,7 @@ func (s *Store) StoredSpellings(ctx context.Context, ids []string) (map[string]s
 // prefix, or 0. The range in SQL selects the candidates; which of them count
 // is decided in Go by [entity.SequentialNumber], the rule every backend
 // shares.
-func (s *Store) HighestID(ctx context.Context, prefix string) (int, error) {
+func (s entityReader) HighestID(ctx context.Context, prefix string) (int, error) {
 	// Every face, DISTINCT by id: states share their family's number
 	// (TKT-DOFYR1), so a family must be seen at least once and counting it
 	// twice is harmless. The old `face = ''` predicate saw a faced type not
@@ -340,7 +338,7 @@ func originValues(ctx context.Context) originCols {
 // to observers and an EventEntityCreated is emitted after commit.
 //
 //archplan:sink=write
-func (s *Store) CreateEntity(ctx context.Context, e *entity.Entity) error {
+func (s entityWriter) CreateEntity(ctx context.Context, e *entity.Entity) error {
 	if err := validateID(e.ID); err != nil {
 		return err
 	}
@@ -456,7 +454,7 @@ func (s *Store) CreateEntity(ctx context.Context, e *entity.Entity) error {
 	// store.UniquePropertyError naming the property; mapConflict discriminates by
 	// constraint name and passes non-23505 errors through unchanged.
 	if err != nil {
-		return s.mapConflict(err)
+		return s.uniqueSpecs.mapConflict(err)
 	}
 
 	ev := store.Event{Op: store.EventEntityCreated, EntityType: e.Type, EntityID: e.ID, Face: e.Face}
@@ -476,7 +474,7 @@ func (s *Store) CreateEntity(ctx context.Context, e *entity.Entity) error {
 // entity does not exist.
 //
 //archplan:sink=write
-func (s *Store) UpdateEntity(ctx context.Context, e *entity.Entity) error {
+func (s entityWriter) UpdateEntity(ctx context.Context, e *entity.Entity) error {
 	_, err := s.updateEntityIf(ctx, e, store.UpdateCondition{})
 	return err
 }
@@ -488,9 +486,9 @@ func (s *Store) UpdateEntity(ctx context.Context, e *entity.Entity) error {
 // its UpdateEntity, and a separate CAS statement silently kept the old shape.
 //
 // When cond is non-zero the row is read FOR UPDATE and compared in Go before
-// the write, inside the same transaction. See [Store.UpdateEntityIf] for why
+// the write, inside the same transaction. See [entityWriter.UpdateEntityIf] for why
 // the compare cannot be a SQL predicate.
-func (s *Store) updateEntityIf(
+func (s entityWriter) updateEntityIf(
 	ctx context.Context, e *entity.Entity, cond store.UpdateCondition,
 ) (store.EntityVersion, error) {
 	props, err := marshalProps(e.Properties)
@@ -586,7 +584,7 @@ func (s *Store) updateEntityIf(
 		// sets a unique property to a value another entity already holds
 		// (TKT-3Q0GP1). mapConflict names the property for a rela_derived_uniq__*
 		// clash and passes other errors through unchanged.
-		return "", s.mapConflict(err)
+		return "", s.uniqueSpecs.mapConflict(err)
 	}
 	if cleared {
 		// The content changed but its canonical hash did not, so the
@@ -637,7 +635,7 @@ func (s *Store) updateEntityIf(
 // read, each compute, and the later write silently discards the earlier one.
 //
 //archplan:sink=write
-func (s *Store) UpdateEntityIf(
+func (s entityWriter) UpdateEntityIf(
 	ctx context.Context, e *entity.Entity, cond store.UpdateCondition,
 ) (store.EntityVersion, error) {
 	return s.updateEntityIf(ctx, e, cond)
@@ -649,7 +647,7 @@ func (s *Store) UpdateEntityIf(
 // returning the removed rows.
 //
 //archplan:sink=write
-func (s *Store) DeleteFamily(ctx context.Context, id string, cascade bool) (*store.DeleteResult, error) {
+func (s entityWriter) DeleteFamily(ctx context.Context, id string, cascade bool) (*store.DeleteResult, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -724,7 +722,7 @@ func (s *Store) DeleteFamily(ctx context.Context, id string, cascade bool) (*sto
 	// Record a tombstone for each deletion in the same tx, so the change-feed
 	// catch-up ("what changed since seq X") can report removals that the live
 	// rows no longer reflect.
-	if err := s.writeTombstonesForEvents(ctx, tx, evs); err != nil {
+	if err := writeTombstonesForEvents(ctx, tx, evs); err != nil {
 		return nil, err
 	}
 	for _, ev := range evs {
@@ -737,9 +735,9 @@ func (s *Store) DeleteFamily(ctx context.Context, id string, cascade bool) (*sto
 	// One face-aware call per face, then the bare-id observers hear that
 	// the entity is gone — the same sequence fs/mem emit.
 	for _, fe := range family {
-		notifyFaceDelete(s, id, fe.Face)
+		s.notifyFaceDelete(id, fe.Face)
 	}
-	notifyLastFaceDelete(s, id)
+	s.notifyLastFaceDelete(id)
 	s.emitAll(evs)
 
 	return &store.DeleteResult{DeletedEntities: family, DeletedRelations: related}, nil
@@ -758,7 +756,7 @@ func (s *Store) DeleteFamily(ctx context.Context, id string, cascade bool) (*sto
 // store.EntityWriter.DeleteFace).
 //
 //archplan:sink=write
-func (s *Store) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteResult, error) {
+func (s entityWriter) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteResult, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, store.ErrNotFound
 	}
@@ -840,7 +838,7 @@ func (s *Store) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteRe
 			Face: r.FromFace,
 		})
 	}
-	if err := s.writeTombstonesForEvents(ctx, tx, evs); err != nil {
+	if err := writeTombstonesForEvents(ctx, tx, evs); err != nil {
 		return nil, err
 	}
 	for _, ev := range evs {
@@ -853,9 +851,9 @@ func (s *Store) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteRe
 	// The face-aware observers learn which face went; the bare-id ones hear
 	// nothing until the family is empty, since a bare-id delete cannot
 	// address a face and acting on it would de-index a live entity.
-	notifyFaceDelete(s, id, p)
+	s.notifyFaceDelete(id, p)
 	if last {
-		notifyLastFaceDelete(s, id)
+		s.notifyLastFaceDelete(id)
 	}
 	s.emitAll(evs)
 
@@ -963,7 +961,7 @@ func prepareRename(ctx context.Context, tx pgx.Tx, oldID, newID string) error {
 // absent, store.ErrConflict if newID exists.
 //
 //archplan:sink=write
-func (s *Store) RenameFamily(ctx context.Context, oldID, newID string) (*store.RenameResult, error) {
+func (s entityWriter) RenameFamily(ctx context.Context, oldID, newID string) (*store.RenameResult, error) {
 	if err := validateID(newID); err != nil {
 		return nil, err
 	}
@@ -1038,12 +1036,12 @@ func (s *Store) RenameFamily(ctx context.Context, oldID, newID string) (*store.R
 	// removal of oldID that it is, from an id-keyed client's view. The re-keyed
 	// rows already carry the new ids with fresh seqs (the "create" half).
 	for _, st := range renamedStates {
-		if err := s.writeEntityTombstone(ctx, tx, oldID, st.Face, newType); err != nil {
+		if err := writeEntityTombstone(ctx, tx, oldID, st.Face, newType); err != nil {
 			return nil, err
 		}
 	}
 	for _, r := range oldTriples {
-		if err := s.writeRelationTombstone(ctx, tx, r.From, r.FromFace, r.Type, r.To); err != nil {
+		if err := writeRelationTombstone(ctx, tx, r.From, r.FromFace, r.Type, r.To); err != nil {
 			return nil, err
 		}
 	}
@@ -1070,13 +1068,13 @@ func (s *Store) RenameFamily(ctx context.Context, oldID, newID string) (*store.R
 	// sequence fs/mem emit. The values are the in-tx RETURNING rows, so a
 	// concurrent delete after commit cannot leave the index stale.
 	if renamed != nil {
-		notifyRenamed(s, oldID, renamed)
+		s.notifyRenamed(oldID, renamed)
 	}
 	for _, st := range renamedStates {
 		if st.Face.IsImplicit() {
 			continue
 		}
-		notifyRenamed(s, oldID, st)
+		s.notifyRenamed(oldID, st)
 	}
 	s.emitAll(evs)
 
@@ -1090,58 +1088,26 @@ func (s *Store) RenameFamily(ctx context.Context, oldID, newID string) (*store.R
 // documents per face, and one that never hears about a draft cannot search
 // a world that selects drafts. Inside a Tx every notification is deferred to
 // the outer commit (tx.go).
-func (s *Store) notifyPut(e *entity.Entity) {
-	if s.txPending != nil {
-		s.txPending.add(func(p *Store) { p.notifyPut(e) })
-		return
-	}
-	for _, o := range s.observers {
-		_ = o.EntityPut(e)
-	}
+func (s *session) notifyPut(e *entity.Entity) {
+	s.afterCommit(func(h *hub) { h.entityPut(e) })
 }
 
 // notifyFaceDelete announces the removal of ONE face to the face-aware
 // observers only; the two observer kinds are mutually exclusive per delete.
-//
-// Package functions rather than methods: *Store sits at its plimsoll method
-// load line, and that line is a ratchet to narrow, not a budget to spend.
-func notifyFaceDelete(s *Store, id string, p entity.Face) {
-	if s.txPending != nil {
-		s.txPending.add(func(st *Store) { notifyFaceDelete(st, id, p) })
-		return
-	}
-	for _, o := range s.observers {
-		if fo, ok := o.(store.FaceObserver); ok {
-			_ = fo.EntityFaceDelete(id, p)
-		}
-	}
+func (s *session) notifyFaceDelete(id string, p entity.Face) {
+	s.afterCommit(func(h *hub) { h.faceDeleted(id, p) })
 }
 
 // notifyLastFaceDelete tells the bare-id observers the entity is gone.
 // Face-aware observers already had one call per face.
-func notifyLastFaceDelete(s *Store, id string) {
-	if s.txPending != nil {
-		s.txPending.add(func(st *Store) { notifyLastFaceDelete(st, id) })
-		return
-	}
-	for _, o := range s.observers {
-		if _, ok := o.(store.FaceObserver); ok {
-			continue
-		}
-		_ = o.EntityDelete(id)
-	}
+func (s *session) notifyLastFaceDelete(id string) {
+	s.afterCommit(func(h *hub) { h.lastFaceDeleted(id) })
 }
 
 // notifyRenamed fans out a rename to all observers, one call per face; the
 // rename path emits this INSTEAD OF the EntityDelete(oldID)+EntityPut pair.
-func notifyRenamed(s *Store, oldID string, renamed *entity.Entity) {
-	if s.txPending != nil {
-		s.txPending.add(func(st *Store) { notifyRenamed(st, oldID, renamed) })
-		return
-	}
-	for _, o := range s.observers {
-		_ = o.EntityRenamed(oldID, renamed)
-	}
+func (s *session) notifyRenamed(oldID string, renamed *entity.Entity) {
+	s.afterCommit(func(h *hub) { h.entityRenamed(oldID, renamed) })
 }
 
 // --- row scanning + helpers ---

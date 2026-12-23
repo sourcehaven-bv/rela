@@ -12,7 +12,7 @@ import (
 // functions over the graph source number the rows of each group, count them
 // and rank the groups. A row past PerGroup is kept only when it is a group's
 // first, to carry the count of a counts-only read.
-func (s *Store) GraphGroupHeaders(
+func (s graphReader) GraphGroupHeaders(
 	ctx context.Context, q store.GraphQuery, spec store.GroupSpec,
 ) (store.GroupPage, error) {
 	if err := store.ValidateGroupQuery(q, spec); err != nil {
@@ -25,7 +25,7 @@ func (s *Store) GraphGroupHeaders(
 	if err != nil {
 		return store.GroupPage{}, err
 	}
-	rows, err := queryAll(ctx, graphDB(s, q), sqlText, args, scanGroupedRow)
+	rows, err := queryAll(ctx, graphDB(s.session, q), sqlText, args, scanGroupedRow)
 	if err != nil {
 		return store.GroupPage{}, fmt.Errorf("pgstore: graph group: %w", err)
 	}
