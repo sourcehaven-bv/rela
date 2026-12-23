@@ -49,8 +49,8 @@ type alongVisit struct {
 	value     sql.NullString
 }
 
-// rollupAlong is [Store.Rollup] for an along query.
-func rollupAlong(ctx context.Context, s *Store, q store.RollupQuery) (map[string]store.RollupResult, error) {
+// rollupAlong is [graphReader.Rollup] for an along query.
+func rollupAlong(ctx context.Context, s graphReader, q store.RollupQuery) (map[string]store.RollupResult, error) {
 	levels := store.AlongLevels(q.Along)
 	if len(q.Sources) == 0 || len(levels) == 0 {
 		return map[string]store.RollupResult{}, nil
@@ -59,11 +59,11 @@ func rollupAlong(ctx context.Context, s *Store, q store.RollupQuery) (map[string
 	for i, hops := range levels {
 		lvl, ok := buildAlongLevelSQL(q, hops)
 		if !ok {
-			return store.RollupGeneric(ctx, s, q)
+			return store.RollupGeneric(ctx, s.reads(), q)
 		}
 		stmts[i] = lvl
 	}
-	w, err := walkAlong(ctx, s, q, stmts)
+	w, err := walkAlong(ctx, s.session, q, stmts)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ type alongWalked struct {
 // more edges than the hop cap in one hop, is over it: its arrivals are
 // dropped and it walks no further. Each level returns at most one row past
 // the cap per source.
-func walkAlong(ctx context.Context, s *Store, q store.RollupQuery, stmts []alongLevel) (w alongWalked, err error) {
+func walkAlong(ctx context.Context, s *session, q store.RollupQuery, stmts []alongLevel) (w alongWalked, err error) {
 	limit := q.Along.RowCap
 	if limit == 0 {
 		limit = store.AlongRowCap
@@ -159,7 +159,7 @@ type alongSeen struct {
 // empties the seen table on it. The table is temporary, so it is never
 // part of the database file; close empties it again and releases the
 // connection.
-func openAlongSeen(ctx context.Context, s *Store) (alongSeen, error) {
+func openAlongSeen(ctx context.Context, s *session) (alongSeen, error) {
 	var raw querier = s.conn
 	release := func() error { return nil }
 	if s.conn == nil {

@@ -25,7 +25,7 @@ const getEntitySQL = `SELECT ` + entityColumns + ` FROM entities WHERE id = ? AN
 // missing face is ErrNotFound even when sibling faces of the same id exist.
 //
 //archplan:sink=read
-func (s *Store) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, error) {
+func (s entityReader) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, fmt.Errorf("sqlitestore: get %s: %w", ref, store.ErrNotFound)
 	}
@@ -36,7 +36,7 @@ func (s *Store) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, 
 	return e, err
 }
 
-func (s *Store) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
+func (s entityReader) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return func(yield func(*entity.Entity, error) bool) { yield(nil, err) }
 	}
@@ -61,7 +61,7 @@ func (s *Store) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2
 	}
 }
 
-func (s *Store) CountEntities(ctx context.Context, q store.EntityQuery) (int, error) {
+func (s entityReader) CountEntities(ctx context.Context, q store.EntityQuery) (int, error) {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return 0, err
 	}
@@ -87,23 +87,19 @@ func (s *Store) CountEntities(ctx context.Context, q store.EntityQuery) (int, er
 // create needs no probe and takes the plain path.
 //
 //archplan:sink=write
-func (s *Store) CreateEntity(ctx context.Context, e *entity.Entity) error {
+func (s entityWriter) CreateEntity(ctx context.Context, e *entity.Entity) error {
 	if err := storeutil.ValidateID(e.ID); err != nil {
 		return fmt.Errorf("sqlitestore: create: %w", err)
 	}
 	if e.Face.IsImplicit() {
 		return s.createEntityLocked(ctx, e)
 	}
-	return s.Tx(ctx, func(tx store.Store) error {
-		view, ok := tx.(*Store)
-		if !ok { // unreachable: Tx always hands back our own view type
-			return errors.New("sqlitestore: unexpected transaction view type")
-		}
-		return view.createEntityLocked(ctx, e)
+	return s.inTx(ctx, func(ctx context.Context, view *session) error {
+		return newEntityWriter(view).createEntityLocked(ctx, e)
 	})
 }
 
-func (s *Store) createEntityLocked(ctx context.Context, e *entity.Entity) error {
+func (s entityWriter) createEntityLocked(ctx context.Context, e *entity.Entity) error {
 	// Row-family invariant: a state shares the family's type. One choke point
 	// for every direct writer, matching fs/mem/pg. ANY sibling answers — no
 	// face heads a family (BUG-HC6I2T), so a first state is legal with no
@@ -183,7 +179,7 @@ func (s *Store) createEntityLocked(ctx context.Context, e *entity.Entity) error 
 }
 
 //archplan:sink=write
-func (s *Store) UpdateEntity(ctx context.Context, e *entity.Entity) error {
+func (s entityWriter) UpdateEntity(ctx context.Context, e *entity.Entity) error {
 	// Row-family invariant: a non-default state cannot be re-typed away from
 	// its family (TKT-DOFYR1, design doc §6). The default face carries the
 	// family's type, so re-typing IT is the legitimate whole-family retype the
@@ -265,7 +261,7 @@ func (s *Store) UpdateEntity(ctx context.Context, e *entity.Entity) error {
 // That transaction is what makes this atomic rather than a check-then-write:
 // Tx opens with BEGIN IMMEDIATE, taking SQLite's write lock up front, so no
 // other writer can land between the read and the UPDATE. Nesting is safe — a
-// call from inside an existing Tx joins it (see [Store.Tx]).
+// call from inside an existing Tx joins it (see [session.inTx]).
 //
 // Note sqlitestore is single-process by construction (DEC-LFSYNY takes an
 // exclusive sidecar lock on open), so the cross-process case pgstore must
@@ -273,7 +269,7 @@ func (s *Store) UpdateEntity(ctx context.Context, e *entity.Entity) error {
 // goroutines within the one permitted process.
 //
 //archplan:sink=write
-func (s *Store) UpdateEntityIf(
+func (s entityWriter) UpdateEntityIf(
 	ctx context.Context, e *entity.Entity, cond store.UpdateCondition,
 ) (store.EntityVersion, error) {
 	if cond.IsZero() {
@@ -281,12 +277,9 @@ func (s *Store) UpdateEntityIf(
 	}
 
 	var version store.EntityVersion
-	err := s.Tx(ctx, func(tx store.Store) error {
-		view, ok := tx.(*Store)
-		if !ok { // unreachable: Tx always hands back our own view type
-			return errors.New("sqlitestore: unexpected transaction view type")
-		}
-		current, gErr := view.GetEntity(ctx, e.Ref())
+	err := s.inTx(ctx, func(ctx context.Context, view *session) error {
+		w := newEntityWriter(view)
+		current, gErr := w.GetEntity(ctx, e.Ref())
 		if gErr != nil {
 			return gErr // already ErrNotFound-wrapped by GetEntity
 		}
@@ -295,7 +288,7 @@ func (s *Store) UpdateEntityIf(
 				ID: e.ID, Expected: cond.ExpectedVersion, Actual: actual,
 			}
 		}
-		if uErr := view.UpdateEntity(ctx, e); uErr != nil {
+		if uErr := w.UpdateEntity(ctx, e); uErr != nil {
 			return uErr
 		}
 		version = store.VersionOf(e)
@@ -324,15 +317,12 @@ func (s *Store) UpdateEntityIf(
 // opening a second one.
 //
 //archplan:sink=write
-func (s *Store) DeleteFamily(ctx context.Context, id string, cascade bool) (*store.DeleteResult, error) {
+func (s entityWriter) DeleteFamily(ctx context.Context, id string, cascade bool) (*store.DeleteResult, error) {
 	var result *store.DeleteResult
-	err := s.Tx(ctx, func(tx store.Store) error {
-		view, ok := tx.(*Store)
-		if !ok { // unreachable: Tx always hands back our own view type
-			return errors.New("sqlitestore: unexpected transaction view type")
-		}
+	err := s.inTx(ctx, func(ctx context.Context, view *session) error {
+		w := newEntityWriter(view)
 		var derr error
-		result, derr = view.deleteEntityLocked(ctx, id, cascade)
+		result, derr = w.deleteEntityLocked(ctx, id, cascade)
 		return derr
 	})
 	if err != nil {
@@ -341,14 +331,14 @@ func (s *Store) DeleteFamily(ctx context.Context, id string, cascade bool) (*sto
 	return result, nil
 }
 
-func (s *Store) deleteEntityLocked(
+func (s entityWriter) deleteEntityLocked(
 	ctx context.Context, id string, cascade bool,
 ) (*store.DeleteResult, error) {
 	// Delete addresses the whole state FAMILY of the bare id (TKT-DOFYR1).
 	// The scan is defensive so a headless family — which the load path
 	// tolerates even though no write path can create one — still deletes
 	// cleanly.
-	family, err := s.stateFamily(ctx, id)
+	family, err := stateFamily(ctx, s.q(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +363,7 @@ func (s *Store) deleteEntityLocked(
 		// Collect BEFORE deleting: the result reports which relations went, and
 		// after the DELETE there is nothing left to enumerate. The bare
 		// from_id/to_id match sweeps EVERY tail face.
-		incident, err := s.incidentRelations(ctx, id)
+		incident, err := incidentRelations(ctx, s.q(), id)
 		if err != nil {
 			return nil, err
 		}
@@ -430,18 +420,15 @@ func (s *Store) deleteEntityLocked(
 // plus a check-then-act on the sibling count.
 //
 //archplan:sink=write
-func (s *Store) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteResult, error) {
+func (s entityWriter) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteResult, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, fmt.Errorf("sqlitestore: delete %s: %w", ref, store.ErrNotFound)
 	}
 	var result *store.DeleteResult
-	err := s.Tx(ctx, func(tx store.Store) error {
-		view, ok := tx.(*Store)
-		if !ok { // unreachable: Tx always hands back our own view type
-			return errors.New("sqlitestore: unexpected transaction view type")
-		}
+	err := s.inTx(ctx, func(ctx context.Context, view *session) error {
+		w := newEntityWriter(view)
 		var derr error
-		result, derr = view.deleteFaceLocked(ctx, ref.ID, ref.Face)
+		result, derr = w.deleteFaceLocked(ctx, ref.ID, ref.Face)
 		return derr
 	})
 	if err != nil {
@@ -450,7 +437,7 @@ func (s *Store) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteRe
 	return result, nil
 }
 
-func (s *Store) deleteFaceLocked(
+func (s entityWriter) deleteFaceLocked(
 	ctx context.Context, id string, p entity.Face,
 ) (*store.DeleteResult, error) {
 	target, err := s.GetEntity(ctx, entity.Ref{ID: id, Face: p})
@@ -471,9 +458,9 @@ func (s *Store) deleteFaceLocked(
 	var owned []*entity.Relation
 	switch {
 	case last:
-		owned, err = s.incidentRelations(ctx, id)
+		owned, err = incidentRelations(ctx, s.q(), id)
 	case !p.IsImplicit():
-		owned, err = s.ownedRelations(ctx, id, p)
+		owned, err = ownedRelations(ctx, s.q(), id, p)
 	}
 	if err != nil {
 		return nil, err
@@ -521,8 +508,8 @@ func (s *Store) deleteFaceLocked(
 // stateFamily loads every content state of the bare id, ordered by face so the
 // default row leads. Its own function so the rows handle can be closed with
 // defer rather than by hand on each return path.
-func (s *Store) stateFamily(ctx context.Context, id string) ([]*entity.Entity, error) {
-	rows, err := s.q().QueryContext(ctx,
+func stateFamily(ctx context.Context, db querier, id string) ([]*entity.Entity, error) {
+	rows, err := db.QueryContext(ctx,
 		`SELECT `+entityColumns+` FROM entities WHERE id = ? ORDER BY face`, id)
 	if err != nil {
 		return nil, fmt.Errorf("sqlitestore: state family for %s: %w", id, err)
@@ -546,8 +533,8 @@ func (s *Store) stateFamily(ctx context.Context, id string) ([]*entity.Entity, e
 // incidentRelations lists every relation with id at either endpoint, across
 // every tail face. Its own function so the rows handle can be closed with defer
 // rather than by hand on each return path.
-func (s *Store) incidentRelations(ctx context.Context, id string) ([]*entity.Relation, error) {
-	return s.scanRelationKeys(ctx,
+func incidentRelations(ctx context.Context, db querier, id string) ([]*entity.Relation, error) {
+	return scanRelationKeys(ctx, db,
 		`SELECT from_id, from_face, rel_type, to_id FROM relations
 		 WHERE from_id = ? OR to_id = ? ORDER BY from_id, from_face, rel_type, to_id`, id, id)
 }
@@ -555,10 +542,10 @@ func (s *Store) incidentRelations(ctx context.Context, id string) ([]*entity.Rel
 // ownedRelations lists the OUTGOING edges whose tail is exactly p — the edges
 // that belong to one face and go with it. Incoming edges are deliberately not
 // included; see DeleteFace.
-func (s *Store) ownedRelations(
-	ctx context.Context, id string, p entity.Face,
+func ownedRelations(
+	ctx context.Context, db querier, id string, p entity.Face,
 ) ([]*entity.Relation, error) {
-	return s.scanRelationKeys(ctx,
+	return scanRelationKeys(ctx, db,
 		`SELECT from_id, from_face, rel_type, to_id FROM relations
 		 WHERE from_id = ? AND from_face = ? ORDER BY rel_type, to_id`, id, string(p))
 }
@@ -566,10 +553,10 @@ func (s *Store) ownedRelations(
 // scanRelationKeys runs a query selecting the four identity columns of a
 // relation. Only the key is read: these results feed a DeleteResult and the
 // deletion events, neither of which carries properties or content.
-func (s *Store) scanRelationKeys(
-	ctx context.Context, query string, args ...any,
+func scanRelationKeys(
+	ctx context.Context, db querier, query string, args ...any,
 ) ([]*entity.Relation, error) {
-	rows, err := s.q().QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("sqlitestore: scan relation keys: %w", err)
 	}

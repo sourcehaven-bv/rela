@@ -15,7 +15,7 @@ import (
 // Point-in-time reads (TKT-6KLUT3U). The contract is on store.BindReadInstant;
 // this file is the SQLite mechanism, the same one pgstore uses.
 //
-// Every read statement goes through [Store.q] and names the live tables
+// Every read statement goes through session.q and names the live tables
 // `entities` and `relations`. Under a read instant, [instantQuerier] prefixes
 // the statement with two common table expressions of those names that compute
 // the state at the instant. A CTE name takes precedence over a table name, so
@@ -80,13 +80,18 @@ func rewriteAtInstant(ctx context.Context, sqlText string) (string, bool) {
 	return storeutil.PrefixCTEs(storeutil.ResolveLive(sqlText, "main"), snapshotCTEs(at)), true
 }
 
-// naiveReader is the store as [graphquerynaive] reads it.
-type naiveReader struct{ *Store }
+// naiveReader is the store as [graphquerynaive] and [store.RollupGeneric]
+// read it.
+type naiveReader struct {
+	entityReader
+	relationReader
+	graphReader
+}
 
 // HeldIDWhen implements [graphquerynaive.InstantReader].
 func (r naiveReader) HeldIDWhen(ctx context.Context, ref entity.Ref, written time.Time) (bool, error) {
 	var held bool
-	err := r.q().QueryRowContext(store.ReadToday(ctx),
+	err := r.graphReader.q().QueryRowContext(store.ReadToday(ctx),
 		`SELECT EXISTS (SELECT 1 FROM main.entities WHERE id = ?1 AND face = ?2 AND id_since <= ?3)`,
 		ref.ID, ref.Face.String(), sqlitedb.FormatTime(written)).Scan(&held)
 	return held, err

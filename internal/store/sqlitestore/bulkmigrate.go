@@ -24,7 +24,7 @@ import (
 // Self-edges are excluded from both the count and the rewrite: the exchange is
 // a no-op for them, and counting them would diverge from the generic fallback,
 // where they are skipped.
-func (s *Store) SwapRelationEndpoints(ctx context.Context, relType string) (int, error) {
+func (s relationWriter) SwapRelationEndpoints(ctx context.Context, relType string) (int, error) {
 	swapped, err := s.relationsToSwap(ctx, relType)
 	if err != nil {
 		return 0, err
@@ -61,7 +61,7 @@ func (s *Store) SwapRelationEndpoints(ctx context.Context, relType string) (int,
 		return 0, fmt.Errorf("sqlitestore: swap relation endpoints: %w", err)
 	}
 	// Every swapped row changed address; the trigger cleared its element.
-	_, _, err = fillRelationElements(ctx, s, relationTypeScope(relType), 0)
+	_, _, err = fillRelationElements(ctx, s.session, relationTypeScope(relType), 0)
 	warnElementLeftNull(ctx, err)
 
 	// Deleted-then-created, matching pgstore and the generic fallback: the old
@@ -80,7 +80,7 @@ func (s *Store) SwapRelationEndpoints(ctx context.Context, relType string) (int,
 
 // relationsToSwap reads the triples the swap will rewrite, so the events can
 // name them after the rows have moved.
-func (s *Store) relationsToSwap(ctx context.Context, relType string) ([]*entity.Relation, error) {
+func (s relationWriter) relationsToSwap(ctx context.Context, relType string) ([]*entity.Relation, error) {
 	var out []*entity.Relation
 	for r, err := range s.ListRelations(ctx, store.RelationQuery{Type: relType}) {
 		if err != nil {

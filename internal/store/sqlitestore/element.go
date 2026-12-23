@@ -7,7 +7,6 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/reconcile"
-	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // The reconciliation element of each live row (TKT-1G2XR1R): element_hash and
@@ -110,12 +109,14 @@ func anyRowScope() elementScope { return elementScope{where: `1`} }
 // no other write lands between them. The rows are read with the same columns
 // and decode as every entity read, so the stored hash is the hash of what a
 // reader gets.
-func fillEntityElements(ctx context.Context, s *Store, scope elementScope, limit int) (read, stored int, err error) {
+func fillEntityElements(ctx context.Context, s *session, scope elementScope, limit int) (read, stored int, err error) {
 	return fillElements(ctx, s, entityElementTable, scope, limit)
 }
 
 // fillRelationElements is [fillEntityElements] for relations.
-func fillRelationElements(ctx context.Context, s *Store, scope elementScope, limit int) (read, stored int, err error) {
+func fillRelationElements(
+	ctx context.Context, s *session, scope elementScope, limit int,
+) (read, stored int, err error) {
 	return fillElements(ctx, s, relationElementTable, scope, limit)
 }
 
@@ -155,29 +156,24 @@ var relationElementTable = elementTable{
 }
 
 func fillElements(
-	ctx context.Context, s *Store, t elementTable, scope elementScope, limit int,
+	ctx context.Context, s *session, t elementTable, scope elementScope, limit int,
 ) (read, stored int, err error) {
 	q := `SELECT ` + t.columns + `, rowid FROM ` + t.name + `
 		WHERE element_hash IS NULL AND ` + scope.where + ` ORDER BY ` + t.order
 	if limit > 0 {
 		q += fmt.Sprintf(` LIMIT %d`, limit)
 	}
-	err = s.Tx(ctx, func(tx store.Store) error {
-		v, ok := tx.(*Store)
-		if !ok { // unreachable: Tx always hands back our own view type
-			return fmt.Errorf("sqlitestore: unexpected transaction view type %T", tx)
-		}
-		txCtx := store.ContextInTx(ctx)
+	err = s.inTx(ctx, func(ctx context.Context, v *session) error {
 		// collectRows reads every row before the writes start, so no cursor
 		// is open while the same connection writes. A row that does not decode is logged and left NULL rather than
 		// failing the pass: it would sort first on every later pass and hold
 		// back every row behind it. It still counts as read, so a batch of
 		// only such rows is reported as a stall.
-		rows, rerr := collectRows(txCtx, v.q(), q, scope.args, func(sc scanner) (rowElement, error) {
+		rows, rerr := collectRows(ctx, v.q(), q, scope.args, func(sc scanner) (rowElement, error) {
 			var rowid int64
 			el, scanErr := t.scan(rowPlus{sc, []any{&rowid}})
 			if scanErr != nil {
-				slog.WarnContext(txCtx, "sqlitestore: cannot compute a row's element; it stays NULL",
+				slog.WarnContext(ctx, "sqlitestore: cannot compute a row's element; it stays NULL",
 					"table", t.name, "error", scanErr)
 				return rowElement{}, nil
 			}
@@ -228,10 +224,10 @@ func writeRowElements(ctx context.Context, q querier, table string, pending []ro
 // batch with progress, so the caller runs again at once. A full batch with
 // no progress is logged: those rows stay first in key order and hold back
 // the rows behind them.
-func healElements(ctx context.Context, s *Store, batch int) (more bool, err error) {
+func healElements(ctx context.Context, s *session, batch int) (more bool, err error) {
 	for _, kind := range []struct {
 		name, table string
-		fill        func(context.Context, *Store, elementScope, int) (int, int, error)
+		fill        func(context.Context, *session, elementScope, int) (int, int, error)
 	}{{"entity", "entities", fillEntityElements}, {"relation", "relations", fillRelationElements}} {
 		// The fill takes the write lock; probe first so a tick with nothing to
 		// heal (the usual case) does not. The probe reads the partial

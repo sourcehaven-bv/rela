@@ -21,7 +21,7 @@ import (
 func WithObserver(o store.EntityObserver) Option {
 	return func(s *Store) {
 		if o != nil {
-			s.observers = append(s.observers, o)
+			s.hub.observers = append(s.hub.observers, o)
 		}
 	}
 }
@@ -36,18 +36,8 @@ type Option func(*Store)
 // would leave the store and the index disagreeing in the harder direction —
 // the write is already durable. An observer that can fail meaningfully must
 // surface that itself.
-func (s *Store) notifyPut(e *entity.Entity) {
-	if s.txPending != nil {
-		// Deferred for the same reason events are: an observer that fires
-		// inside a transaction that later rolls back leaves the search index
-		// holding an entity the store does not have. RunTxRollbackTests did
-		// not catch this — it asserts on events and rows, never on observers.
-		s.txPending.add(func(root *Store) { root.notifyPut(e) })
-		return
-	}
-	for _, o := range s.root().observers {
-		_ = o.EntityPut(e)
-	}
+func (s *session) notifyPut(e *entity.Entity) {
+	s.afterCommit(func(h *hub) { h.entityPut(e) })
 }
 
 // notifyFaceDelete announces the removal of ONE face.
@@ -57,44 +47,21 @@ func (s *Store) notifyPut(e *entity.Entity) {
 // went, while a bare-id observer hears nothing here — it is served by
 // notifyLastFaceDelete once the family is empty, preserving the pre-states
 // contract that a bare-id delete means "the entity is gone".
-func (s *Store) notifyFaceDelete(id string, p entity.Face) {
-	if s.txPending != nil {
-		s.txPending.add(func(root *Store) { root.notifyFaceDelete(id, p) })
-		return
-	}
-	for _, o := range s.root().observers {
-		if fo, ok := o.(store.FaceObserver); ok {
-			_ = fo.EntityFaceDelete(id, p)
-		}
-	}
+func (s *session) notifyFaceDelete(id string, p entity.Face) {
+	s.afterCommit(func(h *hub) { h.faceDeleted(id, p) })
 }
 
 // notifyLastFaceDelete tells the bare-id observers the entity is gone.
 // Face-aware observers are skipped: they already received one notifyFaceDelete
 // per face and would otherwise see the last one twice.
-func (s *Store) notifyLastFaceDelete(id string) {
-	if s.txPending != nil {
-		s.txPending.add(func(root *Store) { root.notifyLastFaceDelete(id) })
-		return
-	}
-	for _, o := range s.root().observers {
-		if _, ok := o.(store.FaceObserver); ok {
-			continue
-		}
-		_ = o.EntityDelete(id)
-	}
+func (s *session) notifyLastFaceDelete(id string) {
+	s.afterCommit(func(h *hub) { h.lastFaceDeleted(id) })
 }
 
 // notifyRenamed fans out a rename as EXACTLY ONE callback — never
 // EntityDelete(oldID) + EntityPut(renamed). An index-style observer deletes the
 // old key and indexes the new content atomically in its EntityRenamed body;
 // splitting it would leave a window where the entity is in no index at all.
-func (s *Store) notifyRenamed(oldID string, renamed *entity.Entity) {
-	if s.txPending != nil {
-		s.txPending.add(func(root *Store) { root.notifyRenamed(oldID, renamed) })
-		return
-	}
-	for _, o := range s.root().observers {
-		_ = o.EntityRenamed(oldID, renamed)
-	}
+func (s *session) notifyRenamed(oldID string, renamed *entity.Entity) {
+	s.afterCommit(func(h *hub) { h.entityRenamed(oldID, renamed) })
 }

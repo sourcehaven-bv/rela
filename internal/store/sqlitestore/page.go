@@ -19,18 +19,16 @@ import (
 // provides.
 
 // ListEntitiesPage implements [store.EntityReader].
-func (s *Store) ListEntitiesPage(
+func (s entityReader) ListEntitiesPage(
 	ctx context.Context, q store.EntityQuery,
 ) (store.Page[*entity.Entity], error) {
 	return queryEntityPage(ctx, s.q(), "list entities page", q, entityColumns, scanEntity,
 		func(e *entity.Entity) entity.Ref { return entity.Ref{ID: e.ID, Face: e.Face} })
 }
 
-var _ store.HeaderPager = (*Store)(nil)
-
 // ListEntityHeadersPage implements [store.HeaderPager]: the page
 // ListEntitiesPage reads, with the content column left out of the SELECT.
-func (s *Store) ListEntityHeadersPage(
+func (s entityReader) ListEntityHeadersPage(
 	ctx context.Context, q store.EntityQuery,
 ) (store.Page[store.EntityHeader], error) {
 	return queryEntityPage(ctx, s.q(), "list entity headers page", q, entityHeaderColumns, scanEntityHeader,
@@ -88,7 +86,7 @@ func queryEntityPage[T any](
 // relations can share a from_id, and the ordering is (from_id, rel_type,
 // to_id). Resuming needs the whole key, compared as a row value so the
 // comparison matches the ORDER BY exactly.
-func (s *Store) ListRelationsPage(
+func (s relationReader) ListRelationsPage(
 	ctx context.Context, q store.RelationQuery,
 ) (store.Page[*entity.Relation], error) {
 	cursorKey, err := storeutil.DecodeCursor(q.Cursor)
@@ -160,8 +158,8 @@ func splitRelationKey(key string) (from, face, relType, to string, ok bool) {
 	return parts[0], parts[1], parts[2], parts[3], true
 }
 
-// entityPageSQL is the query [Store.ListEntitiesPage] and
-// [Store.ListEntityHeadersPage] send for q, selecting columns, cursor
+// entityPageSQL is the query [entityReader.ListEntitiesPage] and
+// [entityReader.ListEntityHeadersPage] send for q, selecting columns, cursor
 // decoded.
 //
 // It fetches one extra row to learn whether a further page exists, without

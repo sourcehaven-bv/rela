@@ -1,77 +1,109 @@
 package sqlitestore
 
 import (
+	"sync"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// Subscribe implements store.Watcher. Events are sent without holding any
-// write lock and dropped when a subscriber's buffer is full, per the contract
-// in store.go:969-975.
-func (s *Store) Subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
-	root := s.root()
-	root.subMu.Lock()
-	defer root.subMu.Unlock()
+// hub delivers committed writes: events to subscribers, and entity callbacks
+// to observers. The root store and every transaction view share one hub, so a
+// write made inside a Tx reaches subscribers registered outside it.
+//
+// It delivers at once. Holding a note back until the commit is the job of
+// [session.afterCommit].
+type hub struct {
+	// observers receive derived-state callbacks. Fixed at construction; see
+	// WithObserver.
+	observers []store.EntityObserver
 
-	if root.subs == nil {
-		root.subs = map[int]chan store.Event{}
-	}
-	id := root.next
-	root.next++
+	mu   sync.Mutex
+	subs map[int]chan store.Event
+	next int
+}
+
+func newHub() *hub { return &hub{subs: map[int]chan store.Event{}} }
+
+// Subscribe implements store.Watcher. Events are sent without holding any
+// write lock and dropped when a subscriber's buffer is full, per that
+// contract.
+func (s *Store) Subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
+	return s.hub.subscribe(bufSize)
+}
+
+func (h *hub) subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	id := h.next
+	h.next++
 	ch := make(chan store.Event, bufSize)
-	root.subs[id] = ch
+	h.subs[id] = ch
 
 	return ch, func() {
-		root.subMu.Lock()
-		defer root.subMu.Unlock()
-		if c, ok := root.subs[id]; ok {
-			delete(root.subs, id)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if c, ok := h.subs[id]; ok {
+			delete(h.subs, id)
 			close(c)
 		}
 	}
 }
 
-// root returns the store owning the subscriber registry — a view delegates to
-// its parent so events raised inside a Tx reach subscribers registered
-// outside it.
-func (s *Store) root() *Store {
-	if s.parent != nil {
-		return s.parent
+// closeSubscribers closes and forgets every subscriber channel.
+func (h *hub) closeSubscribers() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, ch := range h.subs {
+		delete(h.subs, id)
+		close(ch)
 	}
-	return s
 }
 
-// emit buffers an event inside a transaction and publishes it immediately
-// otherwise.
-//
-// Buffering is unconditional rather than configurable: this backend takes the
-// strong Tx contract, which requires that no event escape for a transaction
-// that later rolls back.
-//
-// It must never be called while holding a lock that a subscriber could
-// contend on — the contract forbids emitting under a store lock.
-func (s *Store) emit(ev store.Event) {
-	if s.txPending != nil {
-		s.txPending.add(func(root *Store) { root.publish(ev) })
-		return
-	}
-	s.publish(ev)
-}
-
-// publish does the non-blocking fan-out. A full buffer drops the event.
-func (s *Store) publish(ev store.Event) {
-	root := s.root()
-	root.subMu.Lock()
-	chans := make([]chan store.Event, 0, len(root.subs))
-	for _, ch := range root.subs {
+// publish does the non-blocking fan-out. A full buffer drops the event. It
+// sends outside the lock, so a slow subscriber cannot stall a writer.
+func (h *hub) publish(ev store.Event) {
+	h.mu.Lock()
+	chans := make([]chan store.Event, 0, len(h.subs))
+	for _, ch := range h.subs {
 		chans = append(chans, ch)
 	}
-	root.subMu.Unlock()
+	h.mu.Unlock()
 
-	// Send outside the lock so a slow subscriber cannot stall a writer.
 	for _, ch := range chans {
 		select {
 		case ch <- ev:
-		default: // drop, per contract
+		default:
 		}
+	}
+}
+
+func (h *hub) entityPut(e *entity.Entity) {
+	for _, o := range h.observers {
+		_ = o.EntityPut(e)
+	}
+}
+
+func (h *hub) faceDeleted(id string, p entity.Face) {
+	for _, o := range h.observers {
+		if fo, ok := o.(store.FaceObserver); ok {
+			_ = fo.EntityFaceDelete(id, p)
+		}
+	}
+}
+
+func (h *hub) lastFaceDeleted(id string) {
+	for _, o := range h.observers {
+		if _, ok := o.(store.FaceObserver); ok {
+			continue
+		}
+		_ = o.EntityDelete(id)
+	}
+}
+
+func (h *hub) entityRenamed(oldID string, renamed *entity.Entity) {
+	for _, o := range h.observers {
+		_ = o.EntityRenamed(oldID, renamed)
 	}
 }

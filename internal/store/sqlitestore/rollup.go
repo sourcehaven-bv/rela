@@ -15,7 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
-// RollupTimeout bounds every [Store.Rollup] call, as pgstore's
+// RollupTimeout bounds every [graphReader.Rollup] call, as pgstore's
 // RollupStatementTimeout bounds each roll-up statement (design T7). An
 // along walk is several statements here, so the bound is on the call. The
 // driver interrupts the running statement when it passes, and the caller
@@ -28,10 +28,6 @@ var rollupTimeout atomic.Int64
 
 func init() { rollupTimeout.Store(int64(RollupTimeout)) }
 
-// The SQL roll-up is the point of this file: without it [store.Rollup]
-// falls back to the Go fold, which costs more queries per column.
-var _ store.Rollupper = (*Store)(nil)
-
 // Rollup implements [store.Rollupper] in one statement, as pgstore's does:
 // the related rows are the graph source of q.Related (the caller's gate),
 // joined to the identity-scoped edges of the sources (through the gated
@@ -40,7 +36,7 @@ var _ store.Rollupper = (*Store)(nil)
 // both backends are tested against.
 // An along query ([store.AlongWalk]) runs one statement per level (see
 // rollup_along.go). Every roll-up is bounded by [RollupTimeout].
-func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]store.RollupResult, error) {
+func (s graphReader) Rollup(ctx context.Context, q store.RollupQuery) (map[string]store.RollupResult, error) {
 	if err := store.ValidateRollupQuery(q); err != nil {
 		return nil, err
 	}
@@ -61,7 +57,7 @@ func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]sto
 	}
 	sqlText, args, ok := buildRollupSQL(q)
 	if !ok {
-		return store.RollupGeneric(ctx, s, q)
+		return store.RollupGeneric(ctx, s.reads(), q)
 	}
 	type row struct {
 		src   string

@@ -26,13 +26,13 @@ import (
 // statement shares one pinned connection, so a consumer that queried the store
 // while a result set was still open would wait on itself.
 
-func (s *Store) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
+func (s graphReader) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
 	if err := graphquerynaive.CheckEndpointShape(q); err != nil {
 		return func(yield func(*entity.Entity, error) bool) { yield(nil, err) }
 	}
 	sqlText, args, ok := buildGraphQuerySQL(q, graphSelectRows)
 	if !ok || orderIsInexact(ctx, s.q(), q) {
-		return graphquerynaive.Run(ctx, naiveReader{s}, q)
+		return graphquerynaive.Run(ctx, s.reads(), q)
 	}
 	return yieldAll(func() ([]*entity.Entity, error) {
 		return collectRows(ctx, s.q(), sqlText, args, scanEntity)
@@ -67,13 +67,13 @@ func orderIsInexact(ctx context.Context, db querier, q store.GraphQuery) bool {
 
 // GraphQueryHeaders implements store.GraphHeaderQueryer: GraphQuery with the
 // content column left out of the projection.
-func (s *Store) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.Seq2[store.EntityHeader, error] {
+func (s graphReader) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.Seq2[store.EntityHeader, error] {
 	if err := graphquerynaive.CheckEndpointShape(q); err != nil {
 		return func(yield func(store.EntityHeader, error) bool) { yield(store.EntityHeader{}, err) }
 	}
 	sqlText, args, ok := buildGraphQuerySQL(q, graphSelectHeaders)
 	if !ok || orderIsInexact(ctx, s.q(), q) {
-		return headersOf(graphquerynaive.Run(ctx, naiveReader{s}, q))
+		return headersOf(graphquerynaive.Run(ctx, s.reads(), q))
 	}
 	return yieldAll(func() ([]store.EntityHeader, error) {
 		return collectRows(ctx, s.q(), sqlText, args, scanEntityHeader)
@@ -82,13 +82,13 @@ func (s *Store) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.
 
 // CountMatched implements store.MatchedCounter: GraphCount without the
 // type-wide total a list page does not need.
-func (s *Store) CountMatched(ctx context.Context, q store.GraphQuery) (int, error) {
+func (s graphReader) CountMatched(ctx context.Context, q store.GraphQuery) (int, error) {
 	if err := graphquerynaive.CheckEndpointShape(q); err != nil {
 		return 0, err
 	}
 	sqlText, args, ok := buildGraphQuerySQL(q, graphSelectCount)
 	if !ok {
-		matched, _, err := graphquerynaive.Count(ctx, naiveReader{s}, q)
+		matched, _, err := graphquerynaive.Count(ctx, s.reads(), q)
 		return matched, err
 	}
 	var matched int
@@ -98,12 +98,12 @@ func (s *Store) CountMatched(ctx context.Context, q store.GraphQuery) (int, erro
 	return matched, nil
 }
 
-func (s *Store) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
+func (s graphReader) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
 	if _, _, ok := buildGraphQuerySQL(q, graphSelectCount); !ok {
 		if shapeErr := graphquerynaive.CheckEndpointShape(q); shapeErr != nil {
 			return 0, 0, shapeErr
 		}
-		return graphquerynaive.Count(ctx, naiveReader{s}, q)
+		return graphquerynaive.Count(ctx, s.reads(), q)
 	}
 	if matched, err = s.CountMatched(ctx, q); err != nil {
 		return 0, 0, err
@@ -118,7 +118,7 @@ func (s *Store) GraphCount(ctx context.Context, q store.GraphQuery) (matched, to
 // MatchingFaces implements [store.GraphQueryer.MatchingFaces] in one
 // statement, falling back to graphquerynaive for a shape the builder cannot
 // render.
-func (s *Store) MatchingFaces(
+func (s graphReader) MatchingFaces(
 	ctx context.Context, q store.GraphQuery, ids []string,
 ) (map[string][]entity.Face, error) {
 	if err := graphquerynaive.CheckEndpointShape(q); err != nil {
@@ -130,7 +130,7 @@ func (s *Store) MatchingFaces(
 	}
 	sqlText, args, ok := buildMatchingFacesSQL(q, ids)
 	if !ok {
-		return graphquerynaive.MatchingFaces(ctx, naiveReader{s}, q, ids)
+		return graphquerynaive.MatchingFaces(ctx, s.reads(), q, ids)
 	}
 	type row struct {
 		id   string
@@ -159,8 +159,8 @@ const maxBatchProbes = 250
 // MatchingFacesBatch implements [store.GraphQueryer.MatchingFacesBatch].
 // The probes the builder can render share one statement per
 // [maxBatchProbes] probes, one UNION ALL branch each; a probe it cannot
-// render is answered by graphquerynaive, as [Store.MatchingFaces] answers it.
-func (s *Store) MatchingFacesBatch(
+// render is answered by graphquerynaive, as [graphReader.MatchingFaces] answers it.
+func (s graphReader) MatchingFacesBatch(
 	ctx context.Context, probes []store.FaceProbe,
 ) ([]map[string][]entity.Face, error) {
 	for _, p := range probes {
@@ -181,14 +181,16 @@ func (s *Store) MatchingFacesBatch(
 
 // matchingFacesChunk answers at most [maxBatchProbes] probes in one
 // statement, plus graphquerynaive for the probes it cannot render.
-func matchingFacesChunk(ctx context.Context, s *Store, probes []store.FaceProbe) ([]map[string][]entity.Face, error) {
+func matchingFacesChunk(
+	ctx context.Context, s graphReader, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
 	out := make([]map[string][]entity.Face, len(probes))
 	for i := range probes {
 		out[i] = make(map[string][]entity.Face)
 	}
 	sqlText, args, naive := buildMatchingFacesBatchSQL(probes)
 	for _, i := range naive {
-		m, err := graphquerynaive.MatchingFaces(ctx, naiveReader{s}, probes[i].Query, probes[i].IDs)
+		m, err := graphquerynaive.MatchingFaces(ctx, s.reads(), probes[i].Query, probes[i].IDs)
 		if err != nil {
 			return nil, err
 		}
@@ -225,7 +227,7 @@ func matchingFacesChunk(ctx context.Context, s *Store, probes []store.FaceProbe)
 
 // ListEntityHeaders implements store.HeaderReader: ListEntities without the
 // content column, so a list page never reads the bodies it will not render.
-func (s *Store) ListEntityHeaders(ctx context.Context, q store.EntityQuery) iter.Seq2[store.EntityHeader, error] {
+func (s entityReader) ListEntityHeaders(ctx context.Context, q store.EntityQuery) iter.Seq2[store.EntityHeader, error] {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return func(yield func(store.EntityHeader, error) bool) { yield(store.EntityHeader{}, err) }
 	}
