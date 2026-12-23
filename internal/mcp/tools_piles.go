@@ -19,7 +19,7 @@ const maxPileIDs = 500
 
 // PileInfo is one of the acting user's piles. Items are newest first and
 // include refs the caller can no longer read; the tools filter them through
-// [Deps.Store].
+// [ReadDeps.Store].
 type PileInfo struct {
 	ID    string
 	Name  string
@@ -204,7 +204,7 @@ func (h pileHandler) handleList(ctx context.Context) *mcpgo.CallToolResult {
 	for _, p := range ps {
 		all = append(all, p.Items...)
 	}
-	resolved, err := h.deps.Store.ResolveHeadersErr(ctx, all)
+	resolved, err := h.deps.Reads.Store.ResolveHeadersErr(ctx, all)
 	if err != nil {
 		return pileReadFailed(err)
 	}
@@ -238,7 +238,7 @@ func (h pileHandler) handleShow(ctx context.Context, args toolRequest) *mcpgo.Ca
 	if err != nil {
 		return toolErrorResult(ctx, err)
 	}
-	resolved, err := h.deps.Store.ResolveHeadersErr(ctx, p.Items)
+	resolved, err := h.deps.Reads.Store.ResolveHeadersErr(ctx, p.Items)
 	if err != nil {
 		return pileReadFailed(err)
 	}
@@ -317,7 +317,7 @@ func (h pileHandler) writeRefs(ctx context.Context, ids []string) ([]entity.Ref,
 		}
 		refs[i] = ref
 	}
-	resolved, err := h.deps.Store.ResolveHeadersErr(ctx, refs)
+	resolved, err := h.deps.Reads.Store.ResolveHeadersErr(ctx, refs)
 	if err != nil {
 		return nil, pileReadFailed(err)
 	}
@@ -327,7 +327,7 @@ func (h pileHandler) writeRefs(ctx context.Context, ids []string) ([]entity.Ref,
 		case found && res.Served() && (!ref.Face.IsImplicit() || res.Header.Face.IsImplicit()):
 			// A named face as named, or a faceless type's bare id.
 		case found && res.Family:
-			target, terr := h.deps.Store.WriteTarget(ctx, ids[i])
+			target, terr := h.deps.Reads.Store.WriteTarget(ctx, ids[i])
 			if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](terr); ok {
 				return nil, toolErrorResult(ctx, amb)
 			}

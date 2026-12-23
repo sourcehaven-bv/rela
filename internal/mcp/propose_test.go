@@ -37,7 +37,7 @@ func newProposingDeps(
 		kept = w(kept)
 	}
 	deps := newTestDeps(t, meta, st, appbuildtest.WithProposals(kept))
-	mgr, ok := deps.EntityManager.(*entitymanager.Manager)
+	mgr, ok := deps.Writes.EntityManager.(*entitymanager.Manager)
 	require.True(t, ok)
 	planner, err := entitymanager.NewChangesets(mgr)
 	require.NoError(t, err)
@@ -48,7 +48,7 @@ func newProposingDeps(
 	require.NoError(t, err)
 	sw, err := proposer.NewSwitch(mgr, w)
 	require.NoError(t, err)
-	deps.EntityManager, deps.Proposals = sw, w
+	deps.Writes.EntityManager, deps.Writes.Proposals = sw, w
 	return deps
 }
 
@@ -357,8 +357,8 @@ func TestPropose_ReceiptDecides(t *testing.T) {
 	t.Run("the handler fails after the change", func(t *testing.T) {
 		t.Parallel()
 		f := newProposeFixture(t)
-		f.deps.EntityManager = failingWriter{
-			EntityWriter: f.deps.EntityManager,
+		f.deps.Writes.EntityManager = failingWriter{
+			EntityWriter: f.deps.Writes.EntityManager,
 			after: func(*entity.CreateResult, error) (*entity.CreateResult, error) {
 				return nil, errors.New("too late")
 			},
@@ -372,7 +372,7 @@ func TestPropose_ReceiptDecides(t *testing.T) {
 	t.Run("the handler succeeds without one", func(t *testing.T) {
 		t.Parallel()
 		f := newProposeFixture(t)
-		f.deps.EntityManager = failingWriter{EntityWriter: f.deps.EntityManager, skip: true}
+		f.deps.Writes.EntityManager = failingWriter{EntityWriter: f.deps.Writes.EntityManager, skip: true}
 		assert.Contains(t, refused(t, f.server(t, "alice"), "create_entity", createRequirement+`}`), "nothing was proposed")
 	})
 }
@@ -431,7 +431,7 @@ func TestPropose_ReloadWithoutProposals(t *testing.T) {
 	f := newProposeFixture(t)
 	srv := f.server(t, "alice")
 	deps := f.deps
-	deps.Proposals = nil
+	deps.Writes.Proposals = nil
 	require.NoError(t, srv.ReloadDeps(deps))
 	assert.Contains(t, refused(t, srv, "create_entity", createRequirement+`}`), writemode.Reason)
 	assert.Contains(t, refused(t, srv, "submit_changeset", `{"changeset":"CS-1"}`), writemode.Reason)

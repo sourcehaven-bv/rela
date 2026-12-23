@@ -217,11 +217,13 @@ func newConditionFixtureOn(t *testing.T, base store.Store, n int) conditionFixtu
 	reads := svc.GatedReads()
 	srv := &Server{logger: slog.New(slog.DiscardHandler)}
 	setDeps(srv, Deps{
-		Store:    reads.Reader,
-		Related:  RelatedReads{Conditions: reads.Conditions},
-		Meta:     meta,
-		World:    store.TrivialScope(),
-		Families: store.TrivialScope(),
+		Reads: ReadDeps{
+			Store:    reads.Reader,
+			Related:  RelatedReads{Conditions: reads.Conditions},
+			World:    store.TrivialScope(),
+			Families: store.TrivialScope(),
+		},
+		Meta: meta,
 	})
 	return conditionFixture{srv: srv, counting: counting, binder: reads.Traversals, as: func(user string) context.Context {
 		stamped := readtime.With(ctx, conditionReadTime)
@@ -260,12 +262,12 @@ func (f conditionFixture) goPath(
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, err = d.Related.Conditions.StampQueryIdentity(ctx)
+	ctx, err = d.Reads.Related.Conditions.StampQueryIdentity(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var rows []*entity.Entity
-	for e, lerr := range d.Store.ListEntities(ctx, store.EntityQuery{Type: "ticket", Faces: store.InWorld(store.TrivialScope())}) {
+	for e, lerr := range d.Reads.Store.ListEntities(ctx, store.EntityQuery{Type: "ticket", Faces: store.InWorld(store.TrivialScope())}) {
 		if lerr != nil {
 			t.Fatal(lerr)
 		}

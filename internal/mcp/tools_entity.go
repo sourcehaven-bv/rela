@@ -54,7 +54,7 @@ func (s *Server) handleListEntities(
 		if entityType == "" {
 			return errorResult("filter requires type"), nil
 		}
-		if d.Related.Conditions == nil {
+		if d.Reads.Related.Conditions == nil {
 			return errorResult(fmt.Sprintf("%v: this server cannot answer filters", errUnsupportedFilter)), nil
 		}
 		compiled, err := compileListFilter(d.Meta, entityType, filterExpr)
@@ -63,7 +63,7 @@ func (s *Server) handleListEntities(
 		}
 		prog = compiled
 		// current_user binds to the caller.
-		stamped, err := d.Related.Conditions.StampQueryIdentity(ctx)
+		stamped, err := d.Reads.Related.Conditions.StampQueryIdentity(ctx)
 		if err != nil {
 			return toolErrorResult(ctx, err), nil
 		}
@@ -120,16 +120,16 @@ func (p listPage) ofType(
 ) ([]*entity.Entity, int, error) {
 	q := visibility.PageQuery{Type: entityType, Faces: p.faces, Limit: p.limit, Offset: p.offset}
 	if prog != nil {
-		if d.Related.Conditions == nil { // handleListEntities refuses first; this guards a direct caller
+		if d.Reads.Related.Conditions == nil { // handleListEntities refuses first; this guards a direct caller
 			return nil, 0, fmt.Errorf("%w: this server cannot answer filters", errUnsupportedFilter)
 		}
-		filter, err := d.Related.Conditions.Lower(ctx, prog, entityType)
+		filter, err := d.Reads.Related.Conditions.Lower(ctx, prog, entityType)
 		if err != nil {
 			return nil, 0, fmt.Errorf("%w: %w", errUnsupportedFilter, err)
 		}
 		q.Props, q.Traversals, q.Where = filter.Props, filter.Traversals, filter.Where
 	}
-	page, err := d.Store.ListEntityPage(ctx, q)
+	page, err := d.Reads.Store.ListEntityPage(ctx, q)
 	if errors.Is(err, visibility.ErrPropsNotPushable) {
 		return nil, 0, fmt.Errorf("%w: %w", errFilterNotAnswerable, err)
 	}
@@ -161,7 +161,7 @@ func (p listPage) everyType(ctx context.Context, d Deps) ([]*entity.Entity, int,
 	total := 0
 	upTo := min(p.offset, math.MaxInt-p.limit) + p.limit // offset+limit, saturated
 	for _, name := range slices.Sorted(maps.Keys(d.Meta.Entities)) {
-		page, err := d.Store.ListEntityPage(ctx, visibility.PageQuery{
+		page, err := d.Reads.Store.ListEntityPage(ctx, visibility.PageQuery{
 			Type: name, Faces: p.faces, Limit: upTo,
 		})
 		if err != nil {
@@ -212,16 +212,16 @@ func (s *Server) handleShowEntity(
 	if refused != nil {
 		return refused, nil
 	}
-	e, getErr := d.Store.Resolve(ctx, id)
+	e, getErr := d.Reads.Store.Resolve(ctx, id)
 	if getErr != nil {
 		return entityReadFailed("entity", id, getErr), nil
 	}
 
 	view := entityView{relations: true, content: args.GetBool("content", true)}
-	ej := buildEntityJSON(ctx, e, d.Store, d.Meta, view)
+	ej := buildEntityJSON(ctx, e, d.Reads.Store, d.Meta, view)
 	ej.Properties = withRollups(ctx, d, e, world)
-	ej.OtherFaces = otherFaces(ctx, d.Store, d.Meta, e)
-	if mErr := addMentionedBy(ctx, d.Store, d.Meta, &ej); mErr != nil {
+	ej.OtherFaces = otherFaces(ctx, d.Reads.Store, d.Meta, e)
+	if mErr := addMentionedBy(ctx, d.Reads.Store, d.Meta, &ej); mErr != nil {
 		return toolErrorResult(ctx, fmt.Errorf("read backlinks of %s: %w", e.ID, mErr)), nil
 	}
 	ej.Lease = entityLease(ctx, d.Leases, e.ID)
@@ -280,13 +280,13 @@ func (s *Server) handleSearchEntities(
 	}
 
 	var hits []search.Hit
-	for hit, searchErr := range d.Searcher.Search(ctx, q) {
+	for hit, searchErr := range d.Reads.Searcher.Search(ctx, q) {
 		if searchErr != nil {
 			return toolErrorResult(ctx, fmt.Errorf("search failed: %w", searchErr)), nil
 		}
 		hits = append(hits, hit)
 	}
-	summaries, err := hydrateHits(ctx, d.Store, d.Meta, hits)
+	summaries, err := hydrateHits(ctx, d.Reads.Store, d.Meta, hits)
 	if err != nil {
 		return toolErrorResult(ctx, fmt.Errorf("search failed: %w", err)), nil
 	}
@@ -360,7 +360,7 @@ func (s *Server) handleCreateEntity(
 		return errResult, nil
 	}
 
-	result, createErr := snap.deps.EntityManager.CreateEntity(ctx,
+	result, createErr := snap.deps.Writes.EntityManager.CreateEntity(ctx,
 		&entity.Entity{
 			Type:       resolvedType,
 			Properties: properties,
@@ -374,7 +374,7 @@ func (s *Server) handleCreateEntity(
 	created := result.Entity
 
 	d := snap.deps
-	e, _ := d.Store.Resolve(ctx, created.Ref().String())
+	e, _ := d.Reads.Store.Resolve(ctx, created.Ref().String())
 	if e == nil {
 		// Fallback: return minimal info
 		return textResult(prefixWarnings(result.Warnings) + typeNotice(d.Meta, resolvedType) +
@@ -382,7 +382,7 @@ func (s *Server) handleCreateEntity(
 	}
 
 	// The caller just wrote the body; echoing it back only costs context.
-	text, err := convertStoreEntity(ctx, e, d.Store, d.Meta, entityView{})
+	text, err := convertStoreEntity(ctx, e, d.Reads.Store, d.Meta, entityView{})
 	if err != nil {
 		return toolErrorResult(ctx, err), nil
 	}
@@ -402,7 +402,7 @@ func (s *Server) handleUpdateEntity(
 	id = trimID(id)
 
 	d := snap.deps
-	st := d.Store
+	st := d.Reads.Store
 	target, targetErr := st.WriteTarget(ctx, id)
 	if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](targetErr); ok {
 		return toolErrorResult(ctx, amb), nil
@@ -457,7 +457,7 @@ func (s *Server) handleUpdateEntity(
 		patch.Content = &content
 	}
 
-	updateResult, updateErr := snap.deps.EntityManager.PatchEntity(ctx, target.String(), patch)
+	updateResult, updateErr := snap.deps.Writes.EntityManager.PatchEntity(ctx, target.String(), patch)
 	if errors.Is(updateErr, entitymanager.ErrRowOp) {
 		return errorResult("rows: " + updateErr.Error() + "; nothing was written"), nil
 	}
@@ -546,7 +546,7 @@ func (s *Server) handleDeleteEntity(
 	// The id resolves as every write does: a bare id deletes a faceless
 	// entity and names the faces of a faced one; `ID@face` deletes that face
 	// and the edges tailed at it (BUG-J3PBFN).
-	st := snap.deps.Store
+	st := snap.deps.Reads.Store
 	ref, targetErr := st.WriteTarget(ctx, id)
 	if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](targetErr); ok {
 		return toolErrorResult(ctx, amb), nil
@@ -581,9 +581,9 @@ func (s *Server) handleDeleteEntity(
 
 	var delErr error
 	if ref.Face.IsImplicit() {
-		_, delErr = snap.deps.EntityManager.DeleteEntity(ctx, ref.ID, cascade)
+		_, delErr = snap.deps.Writes.EntityManager.DeleteEntity(ctx, ref.ID, cascade)
 	} else {
-		_, delErr = snap.deps.EntityManager.DeleteEntityFace(ctx, ref.ID, ref.Face, cascade)
+		_, delErr = snap.deps.Writes.EntityManager.DeleteEntityFace(ctx, ref.ID, ref.Face, cascade)
 	}
 	if delErr != nil {
 		return writeErrorResult(ctx, delErr), nil
@@ -623,7 +623,7 @@ func (s *Server) handleRenameEntity(
 
 	// Gate the source id first: the write path answers "forbidden" for an
 	// entity that exists but is hidden, which would confirm it exists.
-	if !readable(ctx, snap.deps.Store, oldID) {
+	if !readable(ctx, snap.deps.Reads.Store, oldID) {
 		return errorResult("entity not found: " + oldID), nil
 	}
 
@@ -631,7 +631,7 @@ func (s *Server) handleRenameEntity(
 	snap.deps.Watcher.Pause()
 	defer snap.deps.Watcher.Resume()
 
-	result, renameErr := snap.deps.EntityManager.RenameEntity(
+	result, renameErr := snap.deps.Writes.EntityManager.RenameEntity(
 		ctx, oldID, newID, entity.RenameOptions{DryRun: dryRun})
 	if renameErr != nil {
 		return writeErrorResult(ctx, renameErr), nil

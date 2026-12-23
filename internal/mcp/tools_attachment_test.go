@@ -122,24 +122,28 @@ func newAttachFixture(t *testing.T, opts attachOpts) attachFixture {
 
 	reads := svc.GatedReads()
 	deps := Deps{
-		Store:         reads.Reader,
-		Meta:          meta,
-		Tracer:        reads.Tracer,
-		Searcher:      svc.Searcher(),
-		Validator:     reads.Validator,
-		EntityManager: svc.EntityManager(),
-		Config:        svc.Config(),
-		Lua:           LuaDeps{WriteDeps: svc.LuaWriteDeps(), ProjectRoot: t.TempDir()},
-		Watcher:       nopWatcher{},
-		Watch:         WatchDeps{Changes: svc.Store(), Rebind: reads.Rebind},
+		Reads: ReadDeps{
+			Store:     reads.Reader,
+			Tracer:    reads.Tracer,
+			Searcher:  svc.Searcher(),
+			Validator: reads.Validator,
+			World:     store.TrivialScope(),
+			Families:  store.TrivialScope(),
+		},
+		Meta: meta,
+		Writes: WriteDeps{
+			EntityManager: svc.EntityManager(),
+		},
+		Config:  svc.Config(),
+		Lua:     LuaDeps{WriteDeps: svc.LuaWriteDeps(), ProjectRoot: t.TempDir()},
+		Watcher: nopWatcher{},
+		Watch:   WatchDeps{Changes: svc.Store(), Rebind: reads.Rebind},
 		Attachments: AttachmentDeps{
 			Snapshot:   func() (AttachmentSnapshot, error) { return snap, nil },
 			Uploads:    attachment.NewLimiter(attachment.DefaultMaxUploads),
 			Authorizer: svc.ACL(),
 			Audit:      sink,
 		},
-		World:    store.TrivialScope(),
-		Families: store.TrivialScope(),
 	}
 	srv, err := NewServer(deps, "test", WithPrincipal(principal.Principal{User: "tester", Tool: principal.ToolMCP}))
 	if err != nil {

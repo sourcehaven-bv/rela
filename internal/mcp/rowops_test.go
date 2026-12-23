@@ -105,7 +105,7 @@ func TestHandleUpdateEntity_Rows(t *testing.T) {
 			if result.IsError {
 				t.Fatalf("unexpected error: %s", text)
 			}
-			got, _ := s.deps().Store.Resolve(context.Background(), "ORD-1")
+			got, _ := s.deps().Reads.Store.Resolve(context.Background(), "ORD-1")
 			rows, _ := metamodel.RowsOf(got.Properties["lines"])
 			var keys []string
 			for _, r := range rows {
