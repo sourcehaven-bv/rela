@@ -33,13 +33,6 @@ import (
 
 // rollupAlong is [Store.Rollup] for an along query.
 func rollupAlong(ctx context.Context, s *Store, q store.RollupQuery) (map[string]store.RollupResult, error) {
-	for _, seg := range q.Along.Segments {
-		for _, node := range seg.Through {
-			if err := checkGraphQueryScope(node.Gate); err != nil {
-				return nil, err
-			}
-		}
-	}
 	out := map[string]store.RollupResult{}
 	levels := store.AlongLevels(q.Along)
 	if len(q.Sources) == 0 || len(levels) == 0 {

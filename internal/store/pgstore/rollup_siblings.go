@@ -37,13 +37,6 @@ const orderOverflow = "179769313486231580793728971405303415079934132710037826936
 
 // rollupSiblings is [Store.Rollup] for a siblings query.
 func rollupSiblings(ctx context.Context, s *Store, q store.RollupQuery) (map[string]store.RollupResult, error) {
-	for _, nodes := range []map[string]store.AlongNode{q.Siblings.Parents, q.Siblings.Siblings} {
-		for _, node := range nodes {
-			if err := checkGraphQueryScope(node.Gate); err != nil {
-				return nil, err
-			}
-		}
-	}
 	sqlText, args, err := buildSiblingsSQL(q)
 	if err != nil {
 		return nil, err
