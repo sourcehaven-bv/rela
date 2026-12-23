@@ -2453,8 +2453,13 @@ PostgreSQL build whose entity store is not a PostgreSQL store.
 A changeset copies entity values as the proposer saw them, and names the
 proposer. It stays in the same database and tenant schema as the entities.
 
-- **Retention is bounded.** A changeset that waits for review expires after
-  at most 7 days, and every changeset after at most 366 days.
+- **Retention is bounded.** By default an open changeset expires after 7
+  days, and one that waits for review after 30 days. The schema can change
+  both, up to 366 days (see
+  [Proposal lifetimes](schema.md#proposal-lifetimes)). A withdrawn or stale
+  changeset expires at most 7 days later. Submitting and deciding set a new
+  expiry, never more than 366 days ahead, so the time counts from the last
+  of these steps.
 - **Erasure follows the entities.** Purging an entity, or deleting it on a
   project without soft delete, erases its values from changesets. A soft
   delete leaves them until the purge. `rela proposals forget-user` removes

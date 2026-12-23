@@ -461,7 +461,9 @@ release, removed in the next one.
 
 - **DPIA.** A changeset copies entity content and names the proposer.
   It stays in the same database and tenant schema. Retention is
-  bounded (at most 366 days, at most 7 days unreviewed). Erasure
+  bounded: 7 days open and 30 days waiting for review by default, both
+  configurable; at most 7 days withdrawn or stale; never an expiry more
+  than 366 days ahead. (Corrected after #638: this said "at most 7 days unreviewed".) Erasure
   follows entity deletes and purges (`EraseEntity`) and person
   erasure (`PurgeProposer`). There are no new recipients, and the
   audit records hold no content. The AI processing itself (`ai`
