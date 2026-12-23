@@ -103,10 +103,8 @@ func renderOptions(ctx context.Context, sender MailSender, branding MailBranding
 // mailRenderer is the mail.render binding: the sender it reads the base URL
 // from and the app's look.
 //
-// A small type of its own, rather than a method on Runtime like mail.send.
-// Runtime sits at its plimsoll load line (//plimsoll:max-methods), and the
-// sanctioned fix for a full type is to take methods off it (TKT-N0IKN9), not to
-// raise the cap.
+// A small type of its own, rather than a method on Runtime like mail.send: it
+// needs only these two fields.
 //
 // It registers as a METHOD VALUE, not a closure, for the reason mail.send does:
 // the branding read takes the runtime's context, and contextcheck follows a
