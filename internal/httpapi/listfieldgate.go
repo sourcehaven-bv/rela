@@ -39,15 +39,22 @@ import (
 // is the same on the Go path and in the pushdown, and fails closed. A role
 // that needs to filter on the field gets an unconditional grant.
 //
-// Two narrowings stay outside the gate on purpose: a list's `condition:` and
-// its query scope (`query_scope:` or the `?query_scope=` a caller picks from
-// the declared ones). Both are operator-authored config that may compare a
-// property `visible:` hides from some reader. That is the accepted channel
-// appbuild.QueryScopeVisibilityConflicts describes: the read gate runs first,
-// so the narrowing can only drop rows the reader may already read, and the
-// operator is warned at load for every declared scope. The caller picks a
-// scope by name but cannot change what it compares, so there is no guess to
-// confirm. The gate covers what the caller writes: `filter[]` and `sort`.
+// Two narrowings stay outside the gate on purpose. Both are
+// operator-authored config; the gate covers what the caller writes:
+// `filter[]` and `sort`.
+//
+//   - A list's `condition:` judges the redacted row (see applyViewCondition),
+//     and lowerViewCondition declines the store pushdown for a property not
+//     visible on every row. A hidden value therefore cannot decide whether a
+//     row appears, and the condition needs no gate. That redaction is the
+//     protection; do not remove it as redundant.
+//   - A query scope (`query_scope:` or the `?query_scope=` a caller picks from
+//     the declared ones) compares stored values. That is the accepted channel
+//     appbuild.QueryScopeVisibilityConflicts describes: the read gate runs
+//     first, so the scope can only drop rows the reader may already read, and
+//     the operator is warned at load for every declared scope. The caller
+//     picks a scope by name but cannot change what it compares, so there is
+//     no guess to confirm.
 //
 // The refusal must not depend on rows: the gate runs before the page scope,
 // the free-text pass and the deny-all short cut, and its answer comes from
