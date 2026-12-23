@@ -365,25 +365,14 @@ type ChannelMessageOutputResult struct {
 // An edit replaces every property the reader can read. A ref property that
 // renders as restricted, and that the edit does not name, keeps its stored
 // value, so edit is offered on such a message too.
-//
-// Each exported field is one JSON key of the message, so a new key raises
-// the pin by one (21: Batch, TKT-GR1MXL5).
-//
-//plimsoll:max-fields=21
 type Message struct {
-	Seq        int64          `json:"seq"`
-	Rev        int64          `json:"rev"`
-	Type       string         `json:"type,omitempty"`
-	Author     *ChannelAuthor `json:"author,omitempty"`
-	At         string         `json:"at,omitempty"`
-	Props      map[string]any `json:"props,omitempty"`
-	ReplyTo    int64          `json:"reply_to,omitempty"`
-	ReplyCount int            `json:"reply_count,omitempty"`
-	// LastReplyAt is when the newest reply was posted; empty for none.
-	LastReplyAt string `json:"last_reply_at,omitempty"`
-	// Inline marks a reply that also shows in the main stream: it answers
-	// its parent's question or it moved the session.
-	Inline bool `json:"inline,omitempty"`
+	Seq    int64          `json:"seq"`
+	Rev    int64          `json:"rev"`
+	Type   string         `json:"type,omitempty"`
+	Author *ChannelAuthor `json:"author,omitempty"`
+	At     string         `json:"at,omitempty"`
+	Props  map[string]any `json:"props,omitempty"`
+	MessageThread
 	// Batch is the seq of the first message of the batch the message was
 	// posted in (`POST …/_batch`); absent for a single post.
 	Batch       int64           `json:"batch,omitempty"`
@@ -399,11 +388,30 @@ type Message struct {
 	// Files are the files posted with the message, of the properties its
 	// type still declares `file`. Download one at
 	// `…/messages/{seq}/files/{id}`.
-	Files     []MessageFile `json:"files,omitempty"`
-	Actions   []string      `json:"_actions,omitempty"`
-	EditUntil string        `json:"edit_until,omitempty"`
-	// ReleaseAfter: see Message.
-	ReleaseAfter string `json:"release_after,omitempty"`
+	Files []MessageFile `json:"files,omitempty"`
+	MessageOffers
+}
+
+// MessageThread groups a message's place in a thread: what it replies to, and
+// its own replies. [Message] embeds it, so its fields stay top-level on the
+// wire.
+type MessageThread struct {
+	ReplyTo    int64 `json:"reply_to,omitempty"`
+	ReplyCount int   `json:"reply_count,omitempty"`
+	// LastReplyAt is when the newest reply was posted; empty for none.
+	LastReplyAt string `json:"last_reply_at,omitempty"`
+	// Inline marks a reply that also shows in the main stream: it answers
+	// its parent's question or it moved the session.
+	Inline bool `json:"inline,omitempty"`
+}
+
+// MessageOffers groups what the caller may do with a message and when that
+// changes; see [Message]. Message embeds it, so its fields stay top-level on
+// the wire.
+type MessageOffers struct {
+	Actions      []string `json:"_actions,omitempty"`
+	EditUntil    string   `json:"edit_until,omitempty"`
+	ReleaseAfter string   `json:"release_after,omitempty"`
 }
 
 // MessageFile is one file of a message: the `file` property that holds

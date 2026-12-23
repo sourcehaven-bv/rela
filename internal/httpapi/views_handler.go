@@ -977,14 +977,16 @@ func ownerRows(entry *entityPkg.Entity, sections []SectionData) []*entityPkg.Ent
 // the resolved owners of the rows of `related` sections (see [ownerRows]).
 func viewSectionToV1(sec SectionData, owner map[string]*v1.EntityOwner) v1.ViewSection {
 	v1Sec := v1.ViewSection{
-		Heading:       sec.Heading,
-		SectionID:     sec.SectionID,
-		Display:       sec.Display,
-		IsEmpty:       sec.IsEmpty,
-		EmptyMessage:  sec.EmptyMessage,
-		IsGrouped:     sec.IsGrouped,
-		Content:       sec.Content,
-		HasContent:    sec.HasContent,
+		Heading:      sec.Heading,
+		SectionID:    sec.SectionID,
+		Display:      sec.Display,
+		IsEmpty:      sec.IsEmpty,
+		EmptyMessage: sec.EmptyMessage,
+		SectionContent: v1.SectionContent{
+			IsGrouped:  sec.IsGrouped,
+			Content:    sec.Content,
+			HasContent: sec.HasContent,
+		},
 		RelationOrder: sec.RelationOrder,
 		Hide:          sec.hide,
 	}
