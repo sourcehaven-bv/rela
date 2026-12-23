@@ -56,10 +56,9 @@ var pageKeys = []string{
 //
 // # Why these are free functions, not methods on docRuntime
 //
-// docRuntime is already over the plimsoll method load line (TKT-N0IKN9 tracks
-// decomposing it). A new verb does not need to make that worse: taking dr as a
-// parameter is the same code with none of the accretion, and it keeps the
-// runtime's surface flat the way registerModule's closures already do.
+// Taking dr as a parameter is the same code without one more method on the
+// runtime, and it keeps the runtime's surface flat the way registerModule's
+// closures already do.
 func luaPage(dr *docRuntime, ls *lua.LState) int {
 	tbl := argTable(ls)
 	if tbl == nil {

@@ -46,8 +46,7 @@ import (
 // operator-shell caller opt in.
 //
 // It is a package function rather than a method for the reason given on
-// [CopiesForSource]: Manager's method count is pinned. [Recreator] adapts it
-// for consumers that need a method.
+// [CopiesForSource]. [Recreator] adapts it for consumers that need a method.
 func RecreateEntity(ctx context.Context, m *Manager, e *entity.Entity) (*entity.UpdateResult, error) {
 	return recreateEntity(ctx, m, e, false)
 }

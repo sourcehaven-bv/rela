@@ -43,8 +43,7 @@ import (
 
 // registerCryptoModule installs the top-level `crypto` global. Always
 // registered; no configuration needed (matches http.*). A free function rather
-// than a *Runtime method to keep the Runtime type's method count flat (the type
-// is at its plimsoll load line; see the directive on Runtime).
+// than a *Runtime method to keep the Runtime type's method count flat.
 func registerCryptoModule(r *Runtime) {
 	tbl := r.L.NewTable()
 	r.L.SetField(tbl, "sha256_hex", r.L.NewFunction(luaSHA256Hex))
