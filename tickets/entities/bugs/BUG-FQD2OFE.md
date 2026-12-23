@@ -8,6 +8,7 @@ why1: buildRollupSQL renders the condition queries inline and cuts a depth above
 why2: Rollup checked the shape of the gates only, not of Require, PickRequire and the Counts of along and siblings nodes.
 why3: TKT-VAD46Q made every graph query entry point refuse the depth, and did not list the queries a roll-up carries as conditions.
 why4: The reference implementation runs each condition as its own query, so it refused them already and looked correct.
+why5: The conformance suite had no case that compares the backends on a condition above the cap, so nothing showed that they differ.
 prevention: One function checks every query and condition of a roll-up, and both SQL backends call it. Conformance cases run on all backends for each kind of condition.
 started: "2026-12-23"
 completed: "2026-12-24"
