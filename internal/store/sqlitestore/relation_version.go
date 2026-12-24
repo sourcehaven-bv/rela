@@ -615,11 +615,8 @@ func scanRelationVersionMeta(row scanner) (store.RelationVersionMeta, error) {
 // lineage without first reading history that may not exist yet (a relation
 // deleted before the sweep ever ran has no version rows to resolve against).
 //
-// On VersionStore rather than Store, matching pgstore: Store carries a pinned
-// plimsoll line whose doc says an added capability accessor should have to
-// argue for itself, and this one does not need to be there — lineage is this
-// type's concern. Keeping the two backends' accessor in the same place also
-// lets storetest discover them with one lookup.
+// It lives on VersionStore, as in pgstore, because lineage is this type's
+// concern. storetest discovers both backends' accessor with one lookup.
 func (v *VersionStore) RelationRecordID(ctx context.Context, k entity.RelationKey) (int64, error) {
 	return v.liveRecordID(ctx, k)
 }

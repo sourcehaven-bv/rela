@@ -3,7 +3,6 @@ package sqlitestore
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -36,7 +35,7 @@ func (s *Store) MentionSources(
 	if limit <= 0 {
 		return nil, store.ErrInvalidQuery
 	}
-	if err := reindexMentions(ctx, s); err != nil {
+	if err := reindexMentions(ctx, s.session); err != nil {
 		return nil, fmt.Errorf("sqlitestore: index mentions: %w", err)
 	}
 	rows, err := s.q().QueryContext(ctx, `
@@ -68,7 +67,7 @@ const mentionReindexBatch = 500
 
 // reindexMentions fills mention_targets for every row that has none, a batch
 // per write transaction so no store write interleaves within one.
-func reindexMentions(ctx context.Context, s *Store) error {
+func reindexMentions(ctx context.Context, s *session) error {
 	for {
 		var pending bool
 		err := s.q().QueryRowContext(ctx,
@@ -76,21 +75,15 @@ func reindexMentions(ctx context.Context, s *Store) error {
 		if err != nil || !pending {
 			return err
 		}
-		err = s.Tx(ctx, func(tx store.Store) error {
-			return reindexMentionBatch(store.ContextInTx(ctx), tx)
-		})
+		err = s.inTx(ctx, reindexMentionBatch)
 		if err != nil {
 			return err
 		}
 	}
 }
 
-// reindexMentionBatch fills one batch inside the transaction view tx.
-func reindexMentionBatch(ctx context.Context, tx store.Store) error {
-	view, ok := tx.(*Store)
-	if !ok { // unreachable: Tx always hands back our own view type
-		return errors.New("sqlitestore: unexpected transaction view type")
-	}
+// reindexMentionBatch fills one batch inside the transaction view.
+func reindexMentionBatch(ctx context.Context, view *session) error {
 	batch, err := unindexedRows(ctx, view.q())
 	if err != nil {
 		return err

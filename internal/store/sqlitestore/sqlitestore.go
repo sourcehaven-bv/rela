@@ -61,119 +61,18 @@ func parseTime(s string) (time.Time, error) { return time.Parse(time.RFC3339Nano
 // Nil: never returned nil by sqlitedb.Open; a nil *Store is a programming error, not a
 // supported "no store" value.
 //
-// The method count is the MANDATED store.Store interface, not accreted sprawl:
-// all but one of the exported methods are the interface itself, and the
-// remaining one is the constructor-adjacent JournalMode accessor. It ratchets
-// with the interface, exactly as memstore's and
-// fsstore's directives do — a "required interface" exception rather than a
-// target to reduce. Anything ADDED beyond the interface should raise the
-// question this line exists to ask.
-//
-// Two bumps since the first draft, both from review and both unexported
-// helpers rather than new API: wrapping DeleteEntity in a transaction split it
-// into an exported method plus a locked helper (the shape RenameEntity already
-// had), and the schema guard carried the user_version check. The EXPORTED
-// count has not moved, which is the number that actually measures coupling.
-//
-// The count came back DOWN when the connection was split out (TKT-S1EVV7):
-// opening, PRAGMA verification and the migration ladder are Conn's, not the
-// store's. Ratcheting the directive down with it is the point — see
-// TKT-N0IKN9.
-//
-// Then back up by one for ProjectFiles, which is the exception the numbers
-// exist to make you argue for rather than take silently. It is a one-line
-// accessor over the pool the store already holds, and it has to be ON the
-// store: the wiring site discovers the store-backed config layer by type
-// assertion, so an accessor reachable only from Conn would make that assertion
-// fail with no error anywhere. Still a net -2 against the pre-split count.
-//
-// The content-states surface (TKT-DOFYR1 / TKT-C1XUA8 / TKT-WAV8XP) is the
-// latest interface growth: the per-face read, DeleteFace and
-// DeleteRelationState are store.Store methods, and each brought its own locked
-// helper plus the family/relation scan helpers the family-wide semantics need.
-// Interface-driven again, so the numbers move with store.Store rather than
-// with this type.
-//
-// Content versioning adds exactly ONE exported method here: VersionStore(),
-// the OPTIONAL capability store.VersionServiceProvider declares, which the
-// wiring site discovers by type assertion, so it has to be on the store. The
-// reconciliation sweep is a separate service, [VersionSweep], built and owned
-// by the wiring site; the store holds no state for it (TKT-IPXEZQ, -1
-// exported / -1 method when the old StartVersionSweep left). Everything else the feature needs hangs off *VersionStore instead: the seven
-// service methods, the lineage walks, the purge guardrails, and the
-// RelationRecordID accessor that pgstore also keeps off its Store for this
-// exact reason. The synchronous tick sweepNow is a free function taking the
-// store rather than a method, since nothing about it needs to be one.
-//
-// +1 exported / +2 methods (TKT-34XS2R): UpdateEntityIf joined the mandated
-// store.Store interface, and the conditional core it shares with the
-// unconditional path is the second. Required-interface exception again — the
-// CAS precondition has to be evaluated atomically with the write, so it
-// cannot live anywhere but on the type that owns the write.
-//
-// +3 exported / +5 methods (TKT-U9DYW4): ListEntityHeaders, GraphQueryHeaders
-// and CountMatched are optional store capabilities (store.HeaderReader,
-// GraphHeaderQueryer, MatchedCounter), each consumed through its one-method
-// interface; they sit here because they share the type's SQL builders and
-// transaction-aware handle. The other two are their shared row helpers.
-//
-// +1 exported / +2 methods (TKT-HH7PKJ): SwapRelationEndpoints is an OPTIONAL
-// store capability (store.BulkMigrator), reached by type-asserting the store
-// handle, so it must live on this type for the assertion to find it. The
-// second method is its private pre-read helper, which exists because the
-// events name triples that no longer exist once the UPDATE has run.
-//
-// +3 exported / +3 methods (TKT-B51CYD): GraphQueryHeaders, CountMatched and
-// ListEntityHeaders are the OPTIONAL capabilities store.GraphHeaderQueryer,
-// store.MatchedCounter and store.HeaderReader, found by type assertion, so
-// they must live on this type. The SQL they run is built by free functions in
-// graphsql.go.
-//
-// -2 exported (TKT-KQXVF7): UpdateRelationState and
-// DeleteRelationState folded into UpdateRelation and DeleteRelation, which
-// now take an entity.RelationKey that carries the tail.
-// +1 exported / +1 method: SoftDelete, the optional store.SoftDeleteProvider
-// accessor. The work lives on softDeleter and free functions in softdelete.go.
-//
-// +1 exported / +1 method (TKT-Q6AKUN): MentionSources, the optional
-// store.MentionIndex capability. Its helpers are free functions in mentions.go.
-//
-// +1 exported (entity conversion): ReplaceEntityFamily is required by
-// store.FamilyReplacer so a type change can replace all rows of one entity
-// family under the same store transaction.
-//
-// +1 exported / +1 method (TKT-6I2OPG): Rollup, the optional store.Rollupper
-// capability. Its SQL builder is free functions in rollup.go.
-//
-// +1 exported / +1 method (TKT-J6GISC3): Successors, the optional
-// store.RetiredIDs capability. Its helpers are free functions in retired.go.
-//
-// +1 exported / +1 method: TxRollsBack, the optional store.TxRollback
-// capability (TKT-ZMPDZ3R).
-//
-// +1 exported / +1 method (TKT-GIAGLQ3): IDTakenFolded, required by
-// store.FoldedIDReader in store.Store.
-// +1 exported / +1 method (TKT-K5NDTA8): StoredSpellings, required by the same.
-// +1 exported / +1 method (TKT-Q918DFR): ListEntityHeadersPage, the optional
-// store.HeaderPager capability. It shares the free function queryEntityPage
-// with ListEntitiesPage.
-//
-// +1 exported / +1 method (TKT-DHT6IZS): GraphGroupHeaders, the optional
-// store.GroupPager capability.
-//
-//plimsoll:max-methods=64
-//plimsoll:max-exported-methods=46
+// It is a composition: each embedded part holds one group of the
+// [store.Store] methods and optional capabilities, and all of them run on the
+// one [session] of this handle. A capability a caller finds by type assertion
+// is promoted from its part or declared on Store; the checks below pin every
+// one of them.
 type Store struct {
-	db *sql.DB
+	*session
 
-	// observers receive derived-state callbacks. Fixed at construction — see
-	// WithObserver.
-	observers []store.EntityObserver
-
-	// writeMu serializes Tx bodies in-process, so a queued writer waits on a
-	// mutex instead of burning its busy_timeout budget spinning on
-	// SQLITE_BUSY. Only the root store takes it; a view never does.
-	writeMu sync.Mutex
+	entityWriter
+	relationWriter
+	graphReader
+	attachments
 
 	// versionMu makes a version purge mutually exclusive with a reconciliation
 	// sweep tick. It is the in-process stand-in for pgstore's
@@ -187,36 +86,62 @@ type Store struct {
 	// the two would make every ordinary write queue behind a tick for no
 	// correctness gain.
 	versionMu sync.Mutex
-
-	subMu sync.Mutex
-	subs  map[int]chan store.Event
-	next  int
-
-	// conn pins the transaction's connection on a view; nil on the root store,
-	// where statements go to the pool.
-	conn *sql.Conn
-
-	// txPending buffers events raised inside a Tx until commit. Non-nil ALSO
-	// marks "this view is inside a transaction" — the signal a nested Tx uses
-	// to join rather than open a second one.
-	txPending *pendingEvents
-
-	// parent is the root store a view publishes through, so subscribers
-	// registered on the root observe events emitted inside a Tx.
-	parent *Store
 }
 
-// pendingEvents buffers post-commit work raised inside a transaction.
-//
-// It holds CALLBACKS rather than events because observers must be deferred
-// too, not just the event fan-out: an observer that fires inside a rolled-back
-// transaction leaves the search index holding a phantom entity, and nothing
-// self-heals until a full reindex. One buffer keeps events and observer
-// callbacks in the order they were raised.
-type pendingEvents struct {
-	mu    sync.Mutex
-	notes []func(*Store)
+var (
+	_ store.Store                  = (*Store)(nil)
+	_ store.BulkMigrator           = (*Store)(nil)
+	_ store.FamilyReplacer         = (*Store)(nil)
+	_ store.GraphHeaderQueryer     = (*Store)(nil)
+	_ store.GroupPager             = (*Store)(nil)
+	_ store.HeaderPager            = (*Store)(nil)
+	_ store.HeaderReader           = (*Store)(nil)
+	_ store.InstantReader          = (*Store)(nil)
+	_ store.MatchedCounter         = (*Store)(nil)
+	_ store.MentionIndex           = (*Store)(nil)
+	_ store.RetiredIDs             = (*Store)(nil)
+	_ store.Rollupper              = (*Store)(nil)
+	_ store.SoftDeleteProvider     = (*Store)(nil)
+	_ store.TxRollback             = (*Store)(nil)
+	_ store.VersionServiceProvider = (*Store)(nil)
+)
+
+// newStore assembles the parts of a store handle over one session.
+func newStore(s *session) *Store {
+	return &Store{
+		session:        s,
+		entityWriter:   newEntityWriter(s),
+		relationWriter: relationWriter{relationReader{s}},
+		graphReader:    graphReader{s},
+		attachments:    attachments{s},
+	}
 }
+
+// entityReader reads entity rows and the ids they hold or have retired.
+type entityReader struct{ *session }
+
+// entityWriter writes entity rows, one face or a whole family at a time.
+type entityWriter struct{ entityReader }
+
+func newEntityWriter(s *session) entityWriter { return entityWriter{entityReader{s}} }
+
+// relationReader reads relation rows.
+type relationReader struct{ *session }
+
+// relationWriter writes relation rows.
+type relationWriter struct{ relationReader }
+
+// graphReader answers graph queries, their counts, groups and roll-ups.
+type graphReader struct{ *session }
+
+// reads is the reader a graph query falls back to when the SQL builder cannot
+// render it.
+func (s graphReader) reads() naiveReader {
+	return naiveReader{entityReader(s), relationReader(s), s}
+}
+
+// attachments stores attachment bytes next to the rows that own them.
+type attachments struct{ *session }
 
 // New builds a store on an already-opened database.
 //
@@ -239,20 +164,63 @@ func New(ctx context.Context, db *sqlitedb.DB, options ...Option) (*Store, error
 	if db == nil {
 		return nil, errors.New("sqlitestore: nil database")
 	}
-	s := &Store{
-		db:   db.DB(),
-		subs: map[int]chan store.Event{},
-	}
+	s := newStore(&session{db: db.DB(), writeMu: &sync.Mutex{}, hub: newHub()})
 	for _, opt := range options {
 		opt(s)
 	}
-	if err := reindexSearchText(ctx, s); err != nil {
+	if err := reindexSearchText(ctx, s.session); err != nil {
 		return nil, fmt.Errorf("sqlitestore: index search text: %w", err)
 	}
 	return s, nil
 }
 
 // --- execution seam -------------------------------------------------------
+
+// session is what the parts of a [Store] run on: where statements go, and
+// what happens after a write commits. The root store has one over the pool;
+// each Tx makes one bound to the transaction's connection.
+type session struct {
+	db *sql.DB
+
+	// writeMu serializes Tx bodies in-process, so a queued writer waits on a
+	// mutex instead of burning its busy_timeout budget spinning on
+	// SQLITE_BUSY. Only the root session takes it; a view never does.
+	writeMu *sync.Mutex
+
+	hub *hub
+
+	// conn pins the transaction's connection on a view; nil on the root
+	// session, where statements go to the pool.
+	conn *sql.Conn
+
+	// txPending buffers events raised inside a Tx until commit. Non-nil ALSO
+	// marks "this session is inside a transaction" — the signal a nested Tx
+	// uses to join rather than open a second one.
+	txPending *pendingEvents
+}
+
+// inTransaction reports whether s is bound to an open transaction.
+func (s *session) inTransaction() bool { return s.txPending != nil }
+
+// afterCommit runs note once the write that raised it is durable: when the
+// open transaction commits, or at once outside one. The strong Tx contract
+// requires that neither an event nor an observer callback escapes for a
+// transaction that later rolls back.
+//
+// It must never be called while holding a lock that a subscriber could
+// contend on: the contract forbids emitting under a store lock.
+func (s *session) afterCommit(note func(*hub)) {
+	if s.inTransaction() {
+		s.txPending.add(note)
+		return
+	}
+	note(s.hub)
+}
+
+// emit announces ev to subscribers after the commit.
+func (s *session) emit(ev store.Event) {
+	s.afterCommit(func(h *hub) { h.publish(ev) })
+}
 
 type querier interface {
 	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
@@ -265,7 +233,7 @@ type querier interface {
 //
 // Both pass through [instantQuerier], which answers reads under a read
 // instant from the version history and refuses writes.
-func (s *Store) q() querier {
+func (s *session) q() querier {
 	if s.conn != nil {
 		return instantQuerier{inner: s.conn}
 	}
@@ -273,7 +241,7 @@ func (s *Store) q() querier {
 }
 
 // write executes a mutating statement against the current target.
-func (s *Store) write(ctx context.Context, q string, args ...any) (sql.Result, error) {
+func (s *session) write(ctx context.Context, q string, args ...any) (sql.Result, error) {
 	return s.q().ExecContext(ctx, q, args...)
 }
 
@@ -286,15 +254,9 @@ func (s *Store) write(ctx context.Context, q string, args ...any) (sql.Result, e
 // it stop a [VersionSweep]: the sweep belongs to whoever built it. A
 // transaction view closes nothing at all.
 func (s *Store) Close() error {
-	if s.parent != nil {
+	if s.inTransaction() {
 		return nil
 	}
-	s.subMu.Lock()
-	for id, ch := range s.subs {
-		delete(s.subs, id)
-		close(ch)
-	}
-	s.subMu.Unlock()
-
+	s.hub.closeSubscribers()
 	return nil
 }

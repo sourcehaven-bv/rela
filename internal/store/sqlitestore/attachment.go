@@ -26,7 +26,7 @@ import (
 // store.SuffixOnCollision are write-path policy (internal/attachment),
 // applied before the name reaches any backend. A store that silently
 // rewrote the name would return a different key than the caller asked for.
-func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileName string, r io.Reader) error {
+func (s attachments) AttachFamilyFile(ctx context.Context, entityID, property, fileName string, r io.Reader) error {
 	if err := storeutil.ValidateProperty(property); err != nil {
 		return err
 	}
@@ -82,7 +82,9 @@ func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileNa
 // store.ErrNotFound. The bytes are already in memory, so the returned
 // closer is a no-op — but callers still own it and must Close, since other
 // backends (fsstore) hand back a real file handle.
-func (s *Store) ReadFamilyAttachment(ctx context.Context, entityID, property, fileName string) (io.ReadCloser, error) {
+func (s attachments) ReadFamilyAttachment(
+	ctx context.Context, entityID, property, fileName string,
+) (io.ReadCloser, error) {
 	const q = `SELECT data FROM attachments WHERE entity_id = ? AND property = ? AND file_name = ?`
 	var data []byte
 	err := s.q().QueryRowContext(ctx, q, entityID, property, fileName).Scan(&data)
@@ -97,7 +99,7 @@ func (s *Store) ReadFamilyAttachment(ctx context.Context, entityID, property, fi
 
 // DeleteFamilyAttachment removes one attachment, leaving its siblings on the same
 // property untouched. Returns store.ErrNotFound if absent.
-func (s *Store) DeleteFamilyAttachment(ctx context.Context, entityID, property, fileName string) error {
+func (s attachments) DeleteFamilyAttachment(ctx context.Context, entityID, property, fileName string) error {
 	const q = `DELETE FROM attachments WHERE entity_id = ? AND property = ? AND file_name = ?`
 	res, err := s.q().ExecContext(ctx, q, entityID, property, fileName)
 	if err != nil {
@@ -116,7 +118,7 @@ func (s *Store) DeleteFamilyAttachment(ctx context.Context, entityID, property, 
 // ListFamilyAttachments lists an entity's attachments. Returns store.ErrNotFound
 // if the entity does not exist — distinct from an existing entity with no
 // attachments, which yields an empty slice.
-func (s *Store) ListFamilyAttachments(ctx context.Context, entityID string) ([]store.AttachmentInfo, error) {
+func (s attachments) ListFamilyAttachments(ctx context.Context, entityID string) ([]store.AttachmentInfo, error) {
 	var exists int
 	err := s.q().QueryRowContext(ctx, `SELECT 1 FROM entities WHERE id = ? LIMIT 1`, entityID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -13,7 +13,7 @@ import (
 // uses. A query whose names cannot be rendered safely, or whose group or sort
 // keys hold a value SQL would read differently from Go, is grouped from
 // graphquerynaive instead.
-func (s *Store) GraphGroupHeaders(
+func (s graphReader) GraphGroupHeaders(
 	ctx context.Context, q store.GraphQuery, spec store.GroupSpec,
 ) (store.GroupPage, error) {
 	if err := store.ValidateGroupQuery(q, spec); err != nil {
@@ -27,7 +27,7 @@ func (s *Store) GraphGroupHeaders(
 	sqlText, args, ok := buildGraphGroupSQL(q, spec)
 	if !ok || orderIsInexact(ctx, s.q(), probe) {
 		var rows []store.EntityHeader
-		for h, err := range headersOf(graphquerynaive.Run(ctx, naiveReader{s}, probe)) {
+		for h, err := range headersOf(graphquerynaive.Run(ctx, s.reads(), probe)) {
 			if err != nil {
 				return store.GroupPage{}, err
 			}

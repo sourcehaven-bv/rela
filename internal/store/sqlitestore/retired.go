@@ -18,17 +18,17 @@ import (
 const successorsBatch = 500
 
 // Successors implements [store.RetiredIDs].
-func (s *Store) Successors(ctx context.Context, ids []string) (map[string]string, error) {
+func (s entityReader) Successors(ctx context.Context, ids []string) (map[string]string, error) {
 	out := map[string]string{}
 	for batch := range slices.Chunk(ids, successorsBatch) {
-		if err := successorsInto(ctx, s, batch, out); err != nil {
+		if err := successorsInto(ctx, s.session, batch, out); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-func successorsInto(ctx context.Context, s *Store, ids []string, out map[string]string) error {
+func successorsInto(ctx context.Context, s *session, ids []string, out map[string]string) error {
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		args[i] = id
@@ -59,7 +59,7 @@ func successorsInto(ctx context.Context, s *Store, ids []string, out map[string]
 // new id are one identity, and a row for the old spelling would collide with
 // the next rename's row under the case-folded key. It still re-points, so a
 // successor always carries the current spelling.
-func retireID(ctx context.Context, s *Store, oldID, newID string) error {
+func retireID(ctx context.Context, s *session, oldID, newID string) error {
 	var successor string
 	err := s.q().QueryRowContext(ctx,
 		`SELECT successor FROM retired_ids WHERE lower(id) = lower(?)`, newID).Scan(&successor)
@@ -99,7 +99,7 @@ func retireID(ctx context.Context, s *Store, oldID, newID string) error {
 // successorTaken reports whether a retired id points at id, case-folded. Such
 // an id stays reserved after its entity is deleted, so an unrelated entity
 // cannot take over the retired id's mentions.
-func successorTaken(ctx context.Context, s *Store, id string) (bool, error) {
+func successorTaken(ctx context.Context, s *session, id string) (bool, error) {
 	var held bool
 	err := s.q().QueryRowContext(ctx,
 		`SELECT true FROM retired_ids WHERE lower(successor) = lower(?) LIMIT 1`, id).Scan(&held)

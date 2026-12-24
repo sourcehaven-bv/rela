@@ -28,15 +28,15 @@ type siblingNode struct {
 	ID  string `json:"i"`
 }
 
-// rollupSiblings is [Store.Rollup] for a siblings query.
-func rollupSiblings(ctx context.Context, s *Store, q store.RollupQuery) (map[string]store.RollupResult, error) {
+// rollupSiblings is [graphReader.Rollup] for a siblings query.
+func rollupSiblings(ctx context.Context, s graphReader, q store.RollupQuery) (map[string]store.RollupResult, error) {
 	w := q.Siblings
 	sqlText, args, ok := buildSiblingsSQL(q)
 	climb, stmts, climbOK := siblingClimbSQL(q)
 	if !ok || !climbOK {
-		return store.RollupGeneric(ctx, s, q)
+		return store.RollupGeneric(ctx, s.reads(), q)
 	}
-	nodes, climbed, err := siblingNodes(ctx, s, q, climb, stmts)
+	nodes, climbed, err := siblingNodes(ctx, s.session, q, climb, stmts)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func siblingClimbSQL(q store.RollupQuery) (store.RollupQuery, []alongLevel, bool
 // and every gated ancestor the climb's stmts reached, with what the climb
 // held per source.
 func siblingNodes(
-	ctx context.Context, s *Store, q, climb store.RollupQuery, stmts []alongLevel,
+	ctx context.Context, s *session, q, climb store.RollupQuery, stmts []alongLevel,
 ) ([]siblingNode, alongWalked, error) {
 	w := alongWalked{held: map[string]int{}, over: map[string]bool{}}
 	if len(stmts) > 0 {
