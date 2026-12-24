@@ -1173,11 +1173,8 @@ func NewFromCollaborators(c Collaborators) (*Services, error) {
 	}
 	s := &Services{
 		projectIO: projectIO{
-			fs:        c.FS,
-			paths:     c.Paths,
-			cfgLoader: c.CfgLoader,
-			templater: c.Templater,
-			stateKV:   c.StateKV,
+			fs: c.FS, paths: c.Paths, cfgLoader: c.CfgLoader,
+			templater: c.Templater, stateKV: c.StateKV,
 		},
 		accessPolicy: accessPolicy{
 			acl:            c.ACL,
@@ -1185,14 +1182,8 @@ func NewFromCollaborators(c Collaborators) (*Services, error) {
 			aclPolicy:      c.Declarative.Policy(),
 			fieldReads:     fields.redactor,
 		},
-		auditTrail: auditTrail{
-			audit: c.Audit,
-		},
-		searchBackend: searchBackend{
-			searcher:        c.Searcher,
-			visibleSearcher: visible,
-			searchCloser:    c.SearchCloser,
-		},
+		auditTrail:    auditTrail{audit: c.Audit},
+		searchBackend: searchBackend{searcher: c.Searcher, visibleSearcher: visible, searchCloser: c.SearchCloser},
 		userData: userData{
 			userState:     newUserState(c.Store, c.StateKV),
 			comments:      c.Comments,
