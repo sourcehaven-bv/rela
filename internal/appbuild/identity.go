@@ -16,7 +16,7 @@ import (
 //
 // The returned function resolves the principal stamped on ctx and attaches
 // its acl.Request (see [acl.BindRequest]). It binds against
-// [Services.ACLDeclarative], read once here, so the Request belongs to the
+// Services.ACLDeclarative, read once here, so the Request belongs to the
 // same evaluator as svc's gated readers and manager. With no declarative
 // policy it binds no Request.
 //

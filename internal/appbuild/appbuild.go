@@ -349,7 +349,7 @@ func (s *Services) ScriptEngine() *script.Engine { return s.scriptEngine }
 
 // ProjectFiles returns the loader for the project's operator-authored files:
 // app.yaml and the other root config, scripts/, actions/,
-// validations/, custom/ and apps/. Unlike [Services.Config] it always reads
+// validations/, custom/ and apps/. Unlike Services.Config it always reads
 // the disk with os.Root containment, and on the sqlite build it also serves
 // the files the project's database carries (FEAT-UP14BT).
 func (s *Services) ProjectFiles() config.Loader {
@@ -367,7 +367,7 @@ func (s *Services) ProjectFiles() config.Loader {
 // MigState returns the per-store migration record: which migrations have run
 // and the shape the content conforms to.
 //
-// Distinct from [Services.State] on purpose (TKT-XCJ0Y2). state.KV is
+// Distinct from Services.State on purpose (TKT-XCJ0Y2). state.KV is
 // node-local cache — the render cache, scheduler run stamps, user settings —
 // and is gitignored on the filesystem tier. The migration record describes the
 // CONTENT, so it has to travel with the content: a committed file in the
@@ -1036,11 +1036,11 @@ type Collaborators struct {
 	Audit           audit.Audit
 
 	// Declarative is the optional concrete *acl.Declarative the test
-	// is wiring. When non-nil, [Services.ACLDeclarative] returns it;
+	// is wiring. When non-nil, Services.ACLDeclarative returns it;
 	// the affordance resolver path then composes against the same
 	// resolver the write path uses (RR-FGJR). When nil — typical when
 	// ACL is [acl.NopACL] or [acl.ReadOnlyACL] —
-	// [Services.ACLDeclarative] returns nil and the httpapi
+	// Services.ACLDeclarative returns nil and the httpapi
 	// resolver selector falls through to [NopFieldVerdictResolver].
 	//
 	// If you set Declarative, ACL must reference the same value
@@ -1929,7 +1929,7 @@ type Config struct {
 	ObjectStorage *s3cfg.Config
 
 	// projectConfig is the source operator-authored config is read from:
-	// schema.yaml and its includes, acl.yaml, and every file [Services.Config]
+	// schema.yaml and its includes, acl.yaml, and every file Services.Config
 	// serves. nil means the files under Paths.Root.
 	//
 	// Unexported because only a recipe sets it, from a handle it opened: the
