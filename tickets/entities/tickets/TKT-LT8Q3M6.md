@@ -3,7 +3,8 @@ id: TKT-LT8Q3M6
 type: ticket
 title: Quick capture with several targets and a signed-in owner
 kind: enhancement
-status: backlog
+status: done
+completed: "2026-12-24"
 ---
 
 ## Description
@@ -24,5 +25,11 @@ the first target for text without a prefix.
 
 - The guide describes the form default and the quick entry targets.
 
-The assign change covers the first item. TKT-EQ25XCT covers the server part of
-the second. The rest remains open.
+## Delivered
+
+- `$user` in list and page assigns: the assign change.
+- The relation default in create forms: TKT-EQ25XCT, GitHub sourcehaven-bv/rela#682.
+- The palette and the quick entry targets: TKT-912LF9 in rela-deck.
+- The guide: this change. It describes both keys.
+
+Not checked: the popup in a real desktop build.
