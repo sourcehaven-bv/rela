@@ -77,7 +77,7 @@ func upsertRead(
 // SetRead implements [channels.Store]. It runs under the entity lock, so
 // it serializes with a Rekey of the anchor, and reads the channel row,
 // moves the marker and counts in one transaction.
-func (s *Store) SetRead(
+func (s *readStore) SetRead(
 	ctx context.Context, k channels.Key, rd channels.Reader, seq int64, at time.Time,
 ) (channels.ReadState, bool, error) {
 	if err := channels.CheckSetRead(k, rd, seq); err != nil {
@@ -108,7 +108,7 @@ func (s *Store) SetRead(
 
 // Reads implements [channels.Store]. It runs one statement per chunk of
 // [readsChunk] keys.
-func (s *Store) Reads(
+func (s *readStore) Reads(
 	ctx context.Context, rd channels.Reader, keys []channels.Key,
 ) (map[channels.Key]channels.ReadState, error) {
 	if err := channels.CheckReads(rd, keys); err != nil {
@@ -156,7 +156,7 @@ func scanReadState(r interface{ Scan(...any) error }) (readRow, error) {
 // messages above the marker sort first, so a channel whose marker is old
 // is never cut while it has news. A damaged channel row is skipped with a
 // warning, as ListSessionsDue does.
-func (s *Store) ListReads(ctx context.Context, rd channels.Reader, limit int) ([]channels.ReadMarker, error) {
+func (s *readStore) ListReads(ctx context.Context, rd channels.Reader, limit int) ([]channels.ReadMarker, error) {
 	if err := channels.CheckListReads(rd, limit); err != nil {
 		return nil, err
 	}

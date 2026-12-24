@@ -121,7 +121,7 @@ const confirmSQL = `UPDATE channel_tombstones SET pending = 0,
 	policy = CASE WHEN policy = 'orphan' THEN 'detach' ELSE policy END WHERE anchor_id = ?`
 
 // ConfirmTombstone implements [channels.Store].
-func (s *Store) ConfirmTombstone(ctx context.Context, h channels.TombstoneHandle) error {
+func (s *tombstoneStore) ConfirmTombstone(ctx context.Context, h channels.TombstoneHandle) error {
 	if err := h.Validate(); err != nil {
 		return err
 	}
@@ -139,7 +139,7 @@ func (s *Store) ConfirmTombstone(ctx context.Context, h channels.TombstoneHandle
 }
 
 // ConfirmTombstones implements [channels.Store].
-func (s *Store) ConfirmTombstones(ctx context.Context, a channels.Anchor) error {
+func (s *tombstoneStore) ConfirmTombstones(ctx context.Context, a channels.Anchor) error {
 	if err := a.Validate(); err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func (s *Store) ConfirmTombstones(ctx context.Context, a channels.Anchor) error 
 // with the anchor of the whole id, since a face batch and a whole-entity
 // batch whose channels share one face cannot be told apart from the
 // channel rows.
-func (s *Store) Tombstones(ctx context.Context, before time.Time) ([]channels.TombstoneBatch, error) {
+func (s *tombstoneStore) Tombstones(ctx context.Context, before time.Time) ([]channels.TombstoneBatch, error) {
 	bound := channels.StampBefore(before)
 	out, err := listBatches(ctx, s.db, `tomb < ?`, []any{bound}, `tomb < ?`, []any{bound})
 	return out, s.wrap(err, "list tombstones")
@@ -170,7 +170,7 @@ func (s *Store) Tombstones(ctx context.Context, before time.Time) ([]channels.To
 const dueFilings = `pending = 0 AND due_at > 0 AND due_at <= ?`
 
 // DueTombstones implements [channels.Store].
-func (s *Store) DueTombstones(ctx context.Context, at time.Time) ([]channels.TombstoneBatch, error) {
+func (s *tombstoneStore) DueTombstones(ctx context.Context, at time.Time) ([]channels.TombstoneBatch, error) {
 	due := micros(channels.NormTime(at))
 	out, err := listBatches(ctx, s.db,
 		`(anchor_id, tomb) IN (SELECT anchor_id, tomb FROM channel_tombstones WHERE `+dueFilings+`)`, []any{due},
@@ -262,7 +262,7 @@ func (f scanFunc) Scan(dest ...any) error { return f(dest...) }
 // trail to the tomb label [channels.PurgedTrail] in the same transaction,
 // so a second Purge or an Untombstone no longer finds the batch. Every
 // purge writes its records under that label.
-func (s *Store) Purge(
+func (s *tombstoneStore) Purge(
 	ctx context.Context, h channels.TombstoneHandle, types []string, by channels.Author, at time.Time,
 ) error {
 	if h.IsZero() {
@@ -391,7 +391,7 @@ func writePurgeRecords(
 // takes too (see typeLock), so a drop serializes with a record and with a
 // create of the type on every process. channels_type_state_idx serves the
 // count.
-func (s *Store) DropTypeRecord(ctx context.Context, typ string) error {
+func (s *typeStore) DropTypeRecord(ctx context.Context, typ string) error {
 	if err := channels.CheckDropType(typ); err != nil {
 		return err
 	}

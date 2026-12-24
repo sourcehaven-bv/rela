@@ -93,27 +93,41 @@ type Dialect struct {
 	LockEntity string
 }
 
-// Store is the SQL backend.
-//
-// 20 -> 21 (TKT-ZU7P13): Untombstone. 21 -> 25 (TKT-964SIS):
-// ConfirmTombstone, Tombstones, Purge and DropTypeRecord. 27 -> 29
-// (TKT-INM3AZ): SetSession and ListSessionsDue. 29 -> 30 (TKT-ZZ4PNX):
-// ListWaiting. 30 -> 33 (TKT-2B2AIA): SetRead, Reads and ListReads. 33 ->
-// 34 (TKT-6RXAC0): ListAddressed. 34 -> 35 (TKT-V05706X): GetMessages. 35
-// -> 36 (TKT-BYKOM3V): OpenFile. The exported methods are the mandated
-// [channels.Store] interface, so this is a required-interface exception
-// rather than a ratchet target. Helpers stay free functions. The total
-// crossed 40 with the three read marker methods; it is the same exception.
-// 36 -> 37 (TKT-GR1MXL5): AppendBatch, with its unexported body
-// appendBatch.
-//
-//plimsoll:max-exported-methods=37
-//plimsoll:max-methods=48
+// Store is the SQL backend. Its own methods work on whole channels; each
+// embedded store holds one other part of [channels.Store] over the same
+// conn.
 type Store struct {
+	*conn
+	messageStore
+	sessionStore
+	readStore
+	tombstoneStore
+	typeStore
+}
+
+// messageStore appends, changes and reads the messages of a channel.
+type messageStore struct{ *conn }
+
+// sessionStore moves sessions by timer and lists the channels that wait.
+type sessionStore struct{ *conn }
+
+// readStore keeps the read marker of each reader.
+type readStore struct{ *conn }
+
+// tombstoneStore detaches the channels of a deleted entity, restores them
+// and purges them.
+type tombstoneStore struct{ *conn }
+
+// typeStore keeps the record of every channel type that has channels.
+type typeStore struct{ *conn }
+
+// conn is the database the parts of one Store share, with the transaction
+// and the channel row helpers they have in common.
+type conn struct {
 	db DB
 	d  Dialect
-	// damaged rate-limits the warning about a damaged row that
-	// [Store.ListSessionsDue] skips.
+	// damaged rate-limits the warning about a damaged row that a listing
+	// such as [Store.ListSessionsDue] skips.
 	damaged *channels.DamageWarner
 }
 
@@ -127,7 +141,15 @@ func New(db DB, d Dialect) (*Store, error) {
 	if db == nil {
 		return nil, fmt.Errorf("%s: New requires a database handle", d.Name)
 	}
-	return &Store{db: db, d: d, damaged: &channels.DamageWarner{}}, nil
+	c := &conn{db: db, d: d, damaged: &channels.DamageWarner{}}
+	return &Store{
+		conn:           c,
+		messageStore:   messageStore{c},
+		sessionStore:   sessionStore{c},
+		readStore:      readStore{c},
+		tombstoneStore: tombstoneStore{c},
+		typeStore:      typeStore{c},
+	}, nil
 }
 
 // --- encoding ---
@@ -420,7 +442,7 @@ func decodeRestarts(raw string) (map[string]time.Time, error) {
 	return out, nil
 }
 
-func (s *Store) wrap(err error, format string, args ...any) error {
+func (s *conn) wrap(err error, format string, args ...any) error {
 	if err == nil {
 		return nil
 	}
@@ -443,7 +465,7 @@ func (s *Store) wrap(err error, format string, args ...any) error {
 // --- transactions ---
 
 // write runs fn in a transaction holding the entity locks of ids.
-func (s *Store) write(ctx context.Context, ids []string, fn func(q Querier) error) error {
+func (s *conn) write(ctx context.Context, ids []string, fn func(q Querier) error) error {
 	return s.db.Transact(ctx, func(q Querier) error {
 		if s.d.LockEntity != "" {
 			if len(ids) == 2 && ids[1] < ids[0] {
@@ -463,7 +485,7 @@ const keyWhere = `anchor_id = ? AND anchor_face = ? AND type = ? AND name = ? AN
 
 func keyArgs(k channels.Key) []any { return []any{k.ID, string(k.Face), k.Type, k.Name} }
 
-func (s *Store) channelRow(ctx context.Context, q Querier, k channels.Key) (row, error) {
+func (s *conn) channelRow(ctx context.Context, q Querier, k channels.Key) (row, error) {
 	r, err := scanChannel(q.QueryRow(ctx, `SELECT `+chanCols+` FROM channels WHERE `+keyWhere, keyArgs(k)...))
 	if errors.Is(err, ErrNoRows) {
 		return r, fmt.Errorf("%w: channel %s", channels.ErrNotFound, k)
@@ -480,7 +502,7 @@ func readMessage(ctx context.Context, q Querier, chanID, seq int64, k channels.K
 	return m, err
 }
 
-func (s *Store) audit(ctx context.Context, q Querier, id string, rec channels.AuditRecord) error {
+func (s *conn) audit(ctx context.Context, q Querier, id string, rec channels.AuditRecord) error {
 	return writeAudit(ctx, q, id, rec)
 }
 
@@ -490,7 +512,7 @@ func writeAudit(ctx context.Context, q Querier, id string, rec channels.AuditRec
 	return err
 }
 
-func (s *Store) bumpChannel(ctx context.Context, q Querier, id, lastSeq, rev int64) error {
+func (s *conn) bumpChannel(ctx context.Context, q Querier, id, lastSeq, rev int64) error {
 	_, err := q.Exec(ctx, `UPDATE channels SET last_seq = ?, rev = ? WHERE id = ?`, lastSeq, rev, id)
 	return err
 }
@@ -498,7 +520,7 @@ func (s *Store) bumpChannel(ctx context.Context, q Querier, id, lastSeq, rev int
 // --- mutations ---
 
 // Append implements [channels.Store] as a batch of one.
-func (s *Store) Append(ctx context.Context, k channels.Key, nm channels.NewMessage) (channels.Message, error) {
+func (s *messageStore) Append(ctx context.Context, k channels.Key, nm channels.NewMessage) (channels.Message, error) {
 	out, err := s.AppendBatch(ctx, k, []channels.NewMessage{nm})
 	if err != nil {
 		return channels.Message{}, err
@@ -507,7 +529,7 @@ func (s *Store) Append(ctx context.Context, k channels.Key, nm channels.NewMessa
 }
 
 // AppendBatch implements [channels.Store] in one write transaction.
-func (s *Store) AppendBatch(
+func (s *messageStore) AppendBatch(
 	ctx context.Context, k channels.Key, batch []channels.NewMessage,
 ) ([]channels.Message, error) {
 	if err := k.Validate(); err != nil {
@@ -536,7 +558,7 @@ func (s *Store) AppendBatch(
 
 // appendBatch is the body of [Store.AppendBatch] inside its transaction.
 // files are the prepared files of the first message of batch.
-func (s *Store) appendBatch(
+func (s *messageStore) appendBatch(
 	ctx context.Context, q Querier, k channels.Key, batch []channels.NewMessage, files []channels.File,
 ) ([]channels.Message, error) {
 	first := batch[0]
@@ -754,7 +776,7 @@ func setSchedule(ctx context.Context, q Querier, id int64, sess channels.Session
 
 // appendTarget returns the channel an append goes to, creating an implicit
 // channel on its first message. created reports that it did.
-func (s *Store) appendTarget(
+func (s *messageStore) appendTarget(
 	ctx context.Context, q Querier, k channels.Key, nm channels.NewMessage,
 ) (r row, created bool, err error) {
 	r, err = s.channelRow(ctx, q, k)
@@ -802,7 +824,7 @@ func checkParent(
 // author's user for [Store.ListWaiting]; no later write changes it. It
 // takes the type's lock (see typeLock) after the caller's entity lock, so a
 // create and a DropTypeRecord of the type serialize.
-func (s *Store) insertChannel(ctx context.Context, q Querier, k channels.Key, nc channels.NewChannel) (row, error) {
+func (s *conn) insertChannel(ctx context.Context, q Querier, k channels.Key, nc channels.NewChannel) (row, error) {
 	if s.d.LockEntity != "" {
 		if _, err := q.Exec(ctx, s.d.LockEntity, typeLock(k.Type)); err != nil {
 			return row{}, fmt.Errorf("lock type %s: %w", k.Type, err)
@@ -830,7 +852,7 @@ func (s *Store) insertChannel(ctx context.Context, q Querier, k channels.Key, nc
 // update loads message seq of k in a write transaction and hands it to
 // change, which edits it in place and may return extra statements' errors.
 // The message's rev and the channel's rev move together.
-func (s *Store) update(
+func (s *messageStore) update(
 	ctx context.Context, k channels.Key, seq int64, verb string,
 	change func(q Querier, r row, m *channels.Message) error,
 ) (channels.Message, error) {
@@ -866,7 +888,7 @@ func (s *Store) update(
 }
 
 // Edit implements [channels.Store].
-func (s *Store) Edit(
+func (s *messageStore) Edit(
 	ctx context.Context, k channels.Key, seq int64, props map[string]any, mentions []channels.Mention,
 	at time.Time,
 ) (channels.Message, error) {
@@ -893,7 +915,9 @@ func (s *Store) Edit(
 }
 
 // Remove implements [channels.Store].
-func (s *Store) Remove(ctx context.Context, k channels.Key, seq int64, rm channels.Removal) (channels.Message, error) {
+func (s *messageStore) Remove(
+	ctx context.Context, k channels.Key, seq int64, rm channels.Removal,
+) (channels.Message, error) {
 	if err := k.Validate(); err != nil {
 		return channels.Message{}, err
 	}
@@ -925,7 +949,7 @@ func (s *Store) Remove(ctx context.Context, k channels.Key, seq int64, rm channe
 }
 
 // SetAction implements [channels.Store].
-func (s *Store) SetAction(
+func (s *messageStore) SetAction(
 	ctx context.Context, k channels.Key, seq int64, name string, expect channels.ActionStatus, next channels.Action,
 ) (channels.Message, error) {
 	if err := k.Validate(); err != nil {
@@ -1107,7 +1131,7 @@ func (s *Store) Rekey(ctx context.Context, oldID, newID string, at time.Time) er
 // Tombstone implements [channels.Store]. The batch's rows keep their
 // place and get the stamp in their tomb column; its filing is a row of
 // channel_tombstones.
-func (s *Store) Tombstone(
+func (s *tombstoneStore) Tombstone(
 	ctx context.Context, id string, face entity.Face, at time.Time, file channels.Filer,
 ) (channels.TombstoneHandle, error) {
 	a := channels.Anchor{ID: id, Face: face}
@@ -1136,9 +1160,9 @@ func (s *Store) Tombstone(
 			}
 		}
 		if face != "" {
-			filed, err = tombstoneFace(ctx, s, q, h, f, rec)
+			filed, err = tombstoneFace(ctx, s.conn, q, h, f, rec)
 		} else {
-			filed, err = tombstoneEntity(ctx, s, q, h, f, rec)
+			filed, err = tombstoneEntity(ctx, s.conn, q, h, f, rec)
 		}
 		return err
 	})
@@ -1154,7 +1178,7 @@ func (s *Store) Tombstone(
 // tombstoneFace moves the channels of a face to the batch h and files it
 // with f. It reports whether it moved any.
 func tombstoneFace(
-	ctx context.Context, s *Store, q Querier, h channels.TombstoneHandle, f channels.Filing, rec channels.AuditRecord,
+	ctx context.Context, s *conn, q Querier, h channels.TombstoneHandle, f channels.Filing, rec channels.AuditRecord,
 ) (bool, error) {
 	a := h.Anchor()
 	moved, err := q.Exec(ctx, `UPDATE channels SET tomb = ?
@@ -1172,7 +1196,7 @@ func tombstoneFace(
 // to the batch h and files it with f. It reports whether it moved
 // anything: a channel, or an audit trail left by channels removed before.
 func tombstoneEntity(
-	ctx context.Context, s *Store, q Querier, h channels.TombstoneHandle, f channels.Filing, rec channels.AuditRecord,
+	ctx context.Context, s *conn, q Querier, h channels.TombstoneHandle, f channels.Filing, rec channels.AuditRecord,
 ) (bool, error) {
 	id := h.Anchor().ID
 	moved, err := q.Exec(ctx, `UPDATE channels SET tomb = ? WHERE anchor_id = ? AND tomb = ''`, h.Stamp(), id)
@@ -1198,7 +1222,7 @@ func tombstoneEntity(
 
 // Untombstone implements [channels.Store]. A stamp is unique to one
 // Tombstone call, so the rows carrying it are exactly the batch.
-func (s *Store) Untombstone(
+func (s *tombstoneStore) Untombstone(
 	ctx context.Context, h channels.TombstoneHandle, at time.Time, resume channels.ScheduleFunc,
 ) error {
 	if h.IsZero() {
@@ -1286,7 +1310,7 @@ func resumeBatch(ctx context.Context, q Querier, id, stamp string, resume channe
 // entity lock reads the row, decides, inserts the notice on a move or the
 // reminder message on a reminder post, runs one UPDATE of the channel and,
 // on a move, inserts the audit record.
-func (s *Store) SetSession(
+func (s *sessionStore) SetSession(
 	ctx context.Context, k channels.Key, at time.Time, step channels.SessionStep,
 ) (channels.Channel, error) {
 	if err := k.Validate(); err != nil {
@@ -1396,7 +1420,7 @@ func (s *Store) Head(ctx context.Context, k channels.Key) (channels.Channel, err
 }
 
 // Get implements [channels.Store].
-func (s *Store) Get(ctx context.Context, k channels.Key, seq int64) (channels.Message, error) {
+func (s *messageStore) Get(ctx context.Context, k channels.Key, seq int64) (channels.Message, error) {
 	if err := k.Validate(); err != nil {
 		return channels.Message{}, err
 	}
@@ -1410,7 +1434,7 @@ func (s *Store) Get(ctx context.Context, k channels.Key, seq int64) (channels.Me
 
 // OpenFile implements [channels.Store]. The bytes are read whole: a file
 // is capped at [channels.MaxFileBytes].
-func (s *Store) OpenFile(
+func (s *messageStore) OpenFile(
 	ctx context.Context, k channels.Key, seq int64, id string,
 ) (channels.File, io.ReadCloser, error) {
 	m, err := s.Get(ctx, k, seq)
@@ -1436,7 +1460,7 @@ func (s *Store) OpenFile(
 }
 
 // Messages implements [channels.Store].
-func (s *Store) Messages(ctx context.Context, k channels.Key, p channels.Page) ([]channels.Message, error) {
+func (s *messageStore) Messages(ctx context.Context, k channels.Key, p channels.Page) ([]channels.Message, error) {
 	if err := k.Validate(); err != nil {
 		return nil, err
 	}
@@ -1585,7 +1609,7 @@ func (s *Store) ListByLifecycle(
 // ListSessionsDue implements [channels.Store]. channels_session_due_idx
 // serves it with one range per listed type: the query repeats the index's
 // partial predicate, so both planners can use it.
-func (s *Store) ListSessionsDue(
+func (s *sessionStore) ListSessionsDue(
 	ctx context.Context, types []string, until time.Time, limit int,
 ) ([]channels.Channel, error) {
 	if err := channels.CheckDueQuery(types, limit); err != nil {
@@ -1635,7 +1659,7 @@ func scanDue(r interface{ Scan(...any) error }) (dueRow, error) {
 }
 
 // StalePending implements [channels.Store].
-func (s *Store) StalePending(ctx context.Context, before time.Time) ([]channels.PendingAction, error) {
+func (s *messageStore) StalePending(ctx context.Context, before time.Time) ([]channels.PendingAction, error) {
 	out, err := collect(ctx, s.db, `SELECT c.anchor_id, c.anchor_face, c.type, c.name, m.seq, m.doc
 		FROM channel_messages m JOIN channels c ON c.id = m.channel_id
 		WHERE c.tomb = '' AND m.pending_at > 0 AND m.pending_at < ?
@@ -1693,12 +1717,12 @@ func (s *Store) Keys(ctx context.Context) ([]channels.Key, error) {
 }
 
 // TypeRecords implements [channels.Store].
-func (s *Store) TypeRecords(ctx context.Context) (map[string]channels.TypeRecord, error) {
+func (s *typeStore) TypeRecords(ctx context.Context) (map[string]channels.TypeRecord, error) {
 	out, err := s.typeRecords(ctx, s.db)
 	return out, s.wrap(err, "read type records")
 }
 
-func (s *Store) typeRecords(ctx context.Context, q Querier) (map[string]channels.TypeRecord, error) {
+func (s *typeStore) typeRecords(ctx context.Context, q Querier) (map[string]channels.TypeRecord, error) {
 	type row struct{ typ, mode, card string }
 	scan := func(r interface{ Scan(...any) error }) (row, error) {
 		var p row
@@ -1748,7 +1772,7 @@ func typeLock(typ string) string { return "channel-types/type/" + typ }
 // writes what [channels.MergeTypeRecord] adds in one transaction under
 // typeRecordsLock, so a concurrent record cannot slip a ref in between
 // the check and the write.
-func (s *Store) RecordTypes(ctx context.Context, records map[string]channels.TypeRecord) error {
+func (s *typeStore) RecordTypes(ctx context.Context, records map[string]channels.TypeRecord) error {
 	records, err := channels.PrepareTypeRecords(records)
 	if err != nil {
 		return err

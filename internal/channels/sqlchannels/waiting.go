@@ -26,7 +26,7 @@ const waitingChunk = 500
 // when some of its rows are damaged, because rows past the LIMIT were
 // never read. A damaged row is skipped with a warning, as ListSessionsDue
 // does.
-func (s *Store) ListWaiting(ctx context.Context, q channels.WaitingQuery) ([]channels.Channel, error) {
+func (s *sessionStore) ListWaiting(ctx context.Context, q channels.WaitingQuery) ([]channels.Channel, error) {
 	if err := channels.CheckWaitingQuery(q); err != nil {
 		return nil, err
 	}

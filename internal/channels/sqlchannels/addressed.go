@@ -174,7 +174,7 @@ func removeAddressed(ctx context.Context, q Querier, chanID, seq int64) error {
 
 // ListAddressed implements [channels.Store]. A damaged channel row is
 // skipped with a warning, as ListReads does.
-func (s *Store) ListAddressed(
+func (s *messageStore) ListAddressed(
 	ctx context.Context, rd channels.Reader, kind channels.AddressKind, limit int,
 ) ([]channels.Addressed, error) {
 	if err := channels.CheckListAddressed(rd, kind, limit); err != nil {
