@@ -164,7 +164,7 @@ func promoteOrigin(k channels.Key, seq int64, action string) string {
 
 // promote runs the promote of action a on the pending message msg, and
 // returns the message as it ends up and the warnings for the caller.
-func (s *Service) promote(
+func (s *actionRunner) promote(
 	c *call, a *realtimecfg.Action, msg channels.Message, done channels.Action,
 ) (channels.Message, []entity.Warning, error) {
 	p := a.PromoteTo
@@ -199,7 +199,7 @@ func (s *Service) promote(
 
 // promoteFailed handles a promote error: it releases the pending action
 // when the promoter wrote nothing, and returns the error to answer.
-func (s *Service) promoteFailed(c *call, msg channels.Message, name string, err error) error {
+func (s *actionRunner) promoteFailed(c *call, msg channels.Message, name string, err error) error {
 	if errors.Is(err, ErrNothingWritten) {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), markTimeout)
 		defer cancel()
@@ -230,7 +230,7 @@ func (s *Service) promoteFailed(c *call, msg channels.Message, name string, err 
 //
 // A property the store recorded as a ref counts as one whatever the
 // configuration now says, as it does when the message renders.
-func (s *Service) checkPromoteRefs(c *call, p *realtimecfg.Promote, msg channels.Message) error {
+func (s *actionRunner) checkPromoteRefs(c *call, p *realtimecfg.Promote, msg channels.Message) error {
 	mt := c.ct.MessageTypes[msg.Type]
 	if mt == nil || len(p.Map) == 0 {
 		return nil
@@ -273,7 +273,7 @@ func (s *Service) checkPromoteRefs(c *call, p *realtimecfg.Promote, msg channels
 
 // markDone applies m with a few tries, on a context the client cannot
 // cancel: the entity exists, so the mark should land if it can.
-func (s *Service) markDone(c *call, m ActionMark, id, typ string) (channels.Message, error) {
+func (s *actionRunner) markDone(c *call, m ActionMark, id, typ string) (channels.Message, error) {
 	var err error
 	for try := range markTries {
 		if try > 0 {

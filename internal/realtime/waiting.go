@@ -144,7 +144,7 @@ func wroteRoleProperty(ct realtimecfg.ChannelType, out *OutputsView) bool {
 // than keep the ones from before the write: the answer then lists no
 // holders, and no named role is held, so waiting_on_me is false rather
 // than stale. The next read shows the new holders.
-func (s *Service) rereadAnchor(c *call) {
+func (s *opener) rereadAnchor(c *call) {
 	c.ops = opGates{}
 	view, err := s.anchors.Anchor(c.ctx, c.anchorAddr, anchorProps(c.ct))
 	if err != nil {

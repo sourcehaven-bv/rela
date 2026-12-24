@@ -45,7 +45,7 @@ type BatchResult struct {
 // messages, and its mentions together stay within [channels.MaxMentions].
 // A message of a type with `choices:` on a channel type with a session is
 // a question of the session's span (see [channels.Asked]).
-func (s *Service) PostBatch(ctx context.Context, addr RawAddress, in BatchInput) (BatchResult, error) {
+func (s *messageWriter) PostBatch(ctx context.Context, addr RawAddress, in BatchInput) (BatchResult, error) {
 	c, openErr := s.open(ctx, addr)
 	if openErr != nil {
 		return BatchResult{}, openErr
@@ -172,7 +172,7 @@ func chargeBatch(l *limiter, c *call, mts []*realtimecfg.MessageType) error {
 // checkLogPost charges the caller the tokens of a post of mt (see
 // takePostTokens), checks it (see Service.checkLogProps), then runs each
 // of its files through the file checker.
-func (s *Service) checkLogPost(
+func (s *messageWriter) checkLogPost(
 	c *call, mt *realtimecfg.MessageType, props map[string]any, replyTo int64, files []FileInput,
 ) (logPost, error) {
 	if err := takePostTokens(s.local.limiter, c, mt, len(files) > 0); err != nil {
@@ -199,7 +199,7 @@ func (s *Service) checkLogPost(
 // its mentions. A file property counts as its number of files.
 //
 // Nil: files is accepted and means none.
-func (s *Service) checkLogProps(
+func (s *messageWriter) checkLogProps(
 	c *call, mt *realtimecfg.MessageType, props map[string]any, replyTo int64, files []FileInput,
 ) (logPost, error) {
 	if err := checkFileShape(mt, files); err != nil {
@@ -246,7 +246,7 @@ func newMessages(c *call, posts []logPost) []channels.NewMessage {
 // step and tells the process-local state. It returns the stored messages,
 // the session after them, and the outputs of the move they made after the
 // inline run.
-func (s *Service) appendLog(
+func (s *messageWriter) appendLog(
 	c *call, posts []logPost,
 ) ([]channels.Message, *SessionView, *OutputsView, error) {
 	plan, err := s.precheckOutputs(c, posts)
