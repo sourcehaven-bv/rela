@@ -11,7 +11,7 @@ require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/aymerick/douceur v0.2.0
 	github.com/blevesearch/bleve/v2 v2.6.4
-	github.com/brianvoe/gofakeit/v7 v7.19.1
+	github.com/brianvoe/gofakeit/v7 v7.19.2
 	github.com/charmbracelet/glamour v1.0.1
 	github.com/charmbracelet/huh v1.0.1
 	github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608
