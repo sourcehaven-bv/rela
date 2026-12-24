@@ -101,94 +101,26 @@ func (d Direction) IsIncoming() bool {
 
 // Config is the top-level configuration for a data entry application.
 //
-// The plimsoll directive is a documented format-mirror exception, not a
-// ratchet target: each exported field IS one top-level key of
-// app.yaml, so the count tracks the config format's documented
-// sections (a new view kind legitimately adds one) rather than god-object
-// accretion. Splitting it would churn the YAML shape for no design gain —
-// a breaking change to every project's config file, made to satisfy a lint.
-// Grouping fields into embedded `yaml:",inline"` structs would keep the YAML
-// shape, but the grouping is arbitrary (does `dashboard` belong with the
-// views or the behavior keys?) and it touches every call site that reads a
-// field. Config is decoded from YAML and never encoded whole (`/_config`
-// builds its own wire type), so the grouping would buy nothing.
-// A genuinely new top-level key therefore raises the pin by one; `account`
-// (TKT-MJTD12), `pages` (TKT-ITQ0HL), `piles` (TKT-K3RJLH), `channels`
-// (TKT-91BK6F), `header_buttons` (TKT-31822PN), `list_buttons`
-// (TKT-UP0AYVN) and `relation_toggles` (TKT-OQQ48UH) are the most recent.
-//
-// The exported methods are mostly one-line section accessors of the
-// uiconf.Source interface; `queries` (TKT-DWE6MJO) added two.
-//
-//plimsoll:max-fields=36
-//plimsoll:max-exported-methods=22
+// Its fields mirror the top-level keys of app.yaml. Keys that belong together
+// sit in an inline group; a new key joins the group it fits.
 type Config struct {
-	Version string                       `yaml:"version"`
-	App     AppConfig                    `yaml:"app"`
-	Git     *git.Config                  `yaml:"git,omitempty"`
-	Palette *PaletteConfig               `yaml:"palette,omitempty"`
-	Styles  map[string]map[string]string `yaml:"styles"`
-	Forms   map[string]Form              `yaml:"forms"`
-	Lists   map[string]List              `yaml:"lists"`
+	Version  string      `yaml:"version"`
+	App      AppConfig   `yaml:"app"`
+	Git      *git.Config `yaml:"git,omitempty"`
+	Branding `yaml:",inline"`
+	Forms    map[string]Form `yaml:"forms"`
+	Lists    map[string]List `yaml:"lists"`
 	// Queries are named, server-owned selections apps read by name.
-	Queries     map[string]Query            `yaml:"queries,omitempty" json:"-"`
-	Views       map[string]ViewConfig       `yaml:"views"`
-	EntityViews map[string]EntityViewConfig `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
-	Kanbans     map[string]Kanban           `yaml:"kanbans"`
-	Calendars   map[string]Calendar         `yaml:"calendars,omitempty" json:"calendars,omitempty"`
-	Gantts      map[string]Gantt            `yaml:"gantts,omitempty" json:"gantts,omitempty"`
-	Sankeys     map[string]Sankey           `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
-	Grids       map[string]Grid             `yaml:"grids,omitempty" json:"grids,omitempty"`
-	Documents   map[string]DocumentConfig   `yaml:"documents,omitempty"`
-	Feeds       map[string]Feed             `yaml:"feeds,omitempty" json:"feeds,omitempty"`
-	CalDAV      CalDAVConfig                `yaml:"caldav,omitempty" json:"caldav,omitzero"`
-	Dashboard   *DashboardConfig            `yaml:"dashboard,omitempty"`
-	// Dashboards are named dashboards, each the shape of Dashboard, reached
-	// by `dashboard: <name>` and at /dashboard/<name>. Dashboard stays the
-	// default dashboard; the two coexist. The name "default" is reserved.
-	Dashboards map[string]DashboardConfig `yaml:"dashboards,omitempty" json:"dashboards,omitempty"`
-	Commands   map[string]CommandConfig   `yaml:"commands,omitempty"`
-	Actions    map[string]Action          `yaml:"actions,omitempty"`
-	Webhooks   map[string]Webhook         `yaml:"webhooks,omitempty" json:"webhooks,omitempty"`
-	Navigation []NavigationEntry          `yaml:"navigation"`
+	Queries          map[string]Query `yaml:"queries,omitempty" json:"-"`
+	ViewCatalog      `yaml:",inline"`
+	Publications     `yaml:",inline"`
+	DashboardSet     `yaml:",inline"`
+	Operations       `yaml:",inline"`
+	NavigationConfig `yaml:",inline"`
 
-	// Spaces are named entry points, each with its own navigation, home and
-	// Create menu; list order is switcher order. Mutually exclusive with a
-	// non-empty Navigation. See [Space].
-	Spaces []Space `yaml:"spaces,omitempty" json:"spaces,omitempty"`
+	NextActionConfig `yaml:",inline"`
 
-	// Builtins hides or gates the built-in sidebar rows (Search, Inbox, Flow
-	// tasks, Flow runs, Analysis) of the top-level sidebar. Mutually
-	// exclusive with Spaces, which set [Space.Builtins]. Nil: accepted,
-	// means every row is shown. See [BuiltinConfig].
-	Builtins Builtins `yaml:"builtins,omitempty" json:"builtins,omitempty"`
-
-	// Pages are tabbed screens, keyed by page id, that a `page:` navigation
-	// entry links to. See [Page].
-	Pages map[string]Page `yaml:"pages,omitempty" json:"pages,omitempty"`
-
-	// NextActionBands is the operator's ordered priority vocabulary; list
-	// order IS priority order, highest first. See nextaction.go.
-	NextActionBands []NextActionBand `yaml:"next_action_bands,omitempty" json:"next_action_bands,omitempty"`
-	// NextActions are the suggestion sources, keyed by source id. The id is
-	// half the suggestion key and the unit of muting, so it is stable
-	// operator-facing vocabulary, not an implementation detail.
-	NextActions map[string]NextActionSource `yaml:"next_actions,omitempty" json:"next_actions,omitempty"`
-	// NextActionSurfaces switches suggestions on or off per surface kind.
-	// Nil: accepted, means the defaults of [Config.NextActionsEnabled].
-	NextActionSurfaces map[NextActionSurface]bool `yaml:"next_action_surfaces,omitempty" json:"next_action_surfaces,omitempty"`
-
-	// Account configures the SPA's account menu. Nil: accepted, means no
-	// account links and no avatar. See [AccountConfig].
-	Account *AccountConfig `yaml:"account,omitempty" json:"account,omitempty"`
-
-	// Piles configures what a pile panel offers. Nil: accepted, means piles
-	// offer no actions and every registered transform. See [PilesConfig].
-	Piles *PilesConfig `yaml:"piles,omitempty" json:"piles,omitempty"`
-
-	// RelationToggles are entity page buttons that link the current user
-	// to the entity, keyed by name. See [RelationToggle].
-	RelationToggles map[string]RelationToggle `yaml:"relation_toggles,omitempty" json:"relation_toggles,omitempty"`
+	PersonalConfig `yaml:",inline"`
 
 	// PageChrome holds `header_buttons:`, `list_buttons:` and
 	// `entity_panels:`, which hide built-in buttons and panels. Inline: the
@@ -205,6 +137,110 @@ type Config struct {
 	// `ui.deck:`. rela keeps each block raw and never serves it; see
 	// [UISection] and [RegisterUI].
 	UI UISections `yaml:"ui,omitempty" json:"-"`
+}
+
+// Branding holds the colors of the app: the palette, and the color of each
+// property value. It is embedded inline in [Config], so its keys sit at the top
+// level of the file.
+type Branding struct {
+	Palette *PaletteConfig               `yaml:"palette,omitempty"`
+	Styles  map[string]map[string]string `yaml:"styles"`
+}
+
+// ViewCatalog holds the views of entities other than lists, keyed by view name,
+// and the page settings of each entity type. It is embedded inline in [Config],
+// so its keys sit at the top level of the file.
+type ViewCatalog struct {
+	Views       map[string]ViewConfig       `yaml:"views"`
+	EntityViews map[string]EntityViewConfig `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
+	Kanbans     map[string]Kanban           `yaml:"kanbans"`
+	Calendars   map[string]Calendar         `yaml:"calendars,omitempty" json:"calendars,omitempty"`
+	Gantts      map[string]Gantt            `yaml:"gantts,omitempty" json:"gantts,omitempty"`
+	Sankeys     map[string]Sankey           `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
+	Grids       map[string]Grid             `yaml:"grids,omitempty" json:"grids,omitempty"`
+}
+
+// Publications holds what leaves the app in another format: rendered documents,
+// calendar feeds and CalDAV collections. It is embedded inline in [Config], so
+// its keys sit at the top level of the file.
+type Publications struct {
+	Documents map[string]DocumentConfig `yaml:"documents,omitempty"`
+	Feeds     map[string]Feed           `yaml:"feeds,omitempty" json:"feeds,omitempty"`
+	CalDAV    CalDAVConfig              `yaml:"caldav,omitempty" json:"caldav,omitzero"`
+}
+
+// DashboardSet holds the default dashboard and the named ones. It is embedded
+// inline in [Config], so its keys sit at the top level of the file.
+type DashboardSet struct {
+	Dashboard *DashboardConfig `yaml:"dashboard,omitempty"`
+	// Dashboards are named dashboards, each the shape of Dashboard, reached
+	// by `dashboard: <name>` and at /dashboard/<name>. Dashboard stays the
+	// default dashboard; the two coexist. The name "default" is reserved.
+	Dashboards map[string]DashboardConfig `yaml:"dashboards,omitempty" json:"dashboards,omitempty"`
+}
+
+// Operations holds what the app can run, keyed by id: shell commands, actions
+// and inbound webhooks. It is embedded inline in [Config], so its keys sit at the
+// top level of the file.
+type Operations struct {
+	Commands map[string]CommandConfig `yaml:"commands,omitempty"`
+	Actions  map[string]Action        `yaml:"actions,omitempty"`
+	Webhooks map[string]Webhook       `yaml:"webhooks,omitempty" json:"webhooks,omitempty"`
+}
+
+// NavigationConfig holds how a user reaches the views: the sidebar, or the
+// spaces that each have one, the built-in rows, and the tabbed pages. It is
+// embedded inline in [Config], so its keys sit at the top level of the file.
+type NavigationConfig struct {
+	Navigation []NavigationEntry `yaml:"navigation"`
+
+	// Spaces are named entry points, each with its own navigation, home and
+	// Create menu; list order is switcher order. Mutually exclusive with a
+	// non-empty Navigation. See [Space].
+	Spaces []Space `yaml:"spaces,omitempty" json:"spaces,omitempty"`
+
+	// Builtins hides or gates the built-in sidebar rows (Search, Inbox, Flow
+	// tasks, Flow runs, Analysis) of the top-level sidebar. Mutually
+	// exclusive with Spaces, which set [Space.Builtins]. Nil: accepted,
+	// means every row is shown. See [BuiltinConfig].
+	Builtins Builtins `yaml:"builtins,omitempty" json:"builtins,omitempty"`
+
+	// Pages are tabbed screens, keyed by page id, that a `page:` navigation
+	// entry links to. See [Page].
+	Pages map[string]Page `yaml:"pages,omitempty" json:"pages,omitempty"`
+}
+
+// NextActionConfig holds the next-action suggestions: their priorities, their
+// sources, and the surfaces that show them. It is embedded inline in [Config],
+// so its keys sit at the top level of the file.
+type NextActionConfig struct {
+	// NextActionBands is the operator's ordered priority vocabulary; list
+	// order IS priority order, highest first. See nextaction.go.
+	NextActionBands []NextActionBand `yaml:"next_action_bands,omitempty" json:"next_action_bands,omitempty"`
+	// NextActions are the suggestion sources, keyed by source id. The id is
+	// half the suggestion key and the unit of muting, so it is stable
+	// operator-facing vocabulary, not an implementation detail.
+	NextActions map[string]NextActionSource `yaml:"next_actions,omitempty" json:"next_actions,omitempty"`
+	// NextActionSurfaces switches suggestions on or off per surface kind.
+	// Nil: accepted, means the defaults of [Config.NextActionsEnabled].
+	NextActionSurfaces map[NextActionSurface]bool `yaml:"next_action_surfaces,omitempty" json:"next_action_surfaces,omitempty"`
+}
+
+// PersonalConfig holds what the UI offers a user around their own account: the
+// account menu, their piles, and the buttons that link them to an entity. It is
+// embedded inline in [Config], so its keys sit at the top level of the file.
+type PersonalConfig struct {
+	// Account configures the SPA's account menu. Nil: accepted, means no
+	// account links and no avatar. See [AccountConfig].
+	Account *AccountConfig `yaml:"account,omitempty" json:"account,omitempty"`
+
+	// Piles configures what a pile panel offers. Nil: accepted, means piles
+	// offer no actions and every registered transform. See [PilesConfig].
+	Piles *PilesConfig `yaml:"piles,omitempty" json:"piles,omitempty"`
+
+	// RelationToggles are entity page buttons that link the current user
+	// to the entity, keyed by name. See [RelationToggle].
+	RelationToggles map[string]RelationToggle `yaml:"relation_toggles,omitempty" json:"relation_toggles,omitempty"`
 }
 
 // EntityViewConfig declares UX bindings for a metamodel entity type. An
