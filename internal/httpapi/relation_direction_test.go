@@ -156,10 +156,12 @@ relations:
 		kanbans := map[string]dec.Kanban{
 			"board": {
 				EntityType: "project",
-				CellColors: map[string]map[string]dec.KanbanCellColor{
-					"high": {
-						"likely":   {Color: "error"},
-						"possible": {Color: "yellow/300", Label: "Medium"},
+				KanbanLanes: dec.KanbanLanes{
+					CellColors: map[string]map[string]dec.KanbanCellColor{
+						"high": {
+							"likely":   {Color: "error"},
+							"possible": {Color: "yellow/300", Label: "Medium"},
+						},
 					},
 				},
 			},
@@ -185,11 +187,13 @@ relations:
 		lists := map[string]dec.List{
 			"projects": {
 				EntityType: "project",
-				GroupBy: &dec.ListGroupBy{Property: "status", Groups: []dec.ListGroup{
-					{Value: "a", Color: "red"},
-					{Value: "b", Color: "red/700"},
-					{Value: "c", Color: "brand"},
-				}},
+				ListArrangement: dec.ListArrangement{
+					GroupBy: &dec.ListGroupBy{Property: "status", Groups: []dec.ListGroup{
+						{Value: "a", Color: "red"},
+						{Value: "b", Color: "red/700"},
+						{Value: "c", Color: "brand"},
+					}},
+				},
 			},
 		}
 		got := resolveListDirections(withPalette, lists, nil)

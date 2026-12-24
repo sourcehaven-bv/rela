@@ -420,7 +420,8 @@ func TestListVisibilityConflicts(t *testing.T) {
 	cfg := &Config{
 		Lists: map[string]dataentryconfig.List{
 			"by-status": {EntityType: "ticket", Sort: statusSort},
-			"grouped":   {EntityType: "ticket", GroupBy: &dataentryconfig.ListGroupBy{Property: "status"}},
+			"grouped": {EntityType: "ticket",
+				ListArrangement: dataentryconfig.ListArrangement{GroupBy: &dataentryconfig.ListGroupBy{Property: "status"}}},
 			"filtered": {EntityType: "ticket",
 				Filters: []dataentryconfig.FilterConfig{{Property: "status", Operator: "==", Value: "x"}}},
 			"controlled": {EntityType: "ticket", FilterControls: statusControl},
@@ -435,7 +436,8 @@ func TestListVisibilityConflicts(t *testing.T) {
 			"dated":    {Sources: []dataentryconfig.CalendarSource{{EntityType: "ticket", Date: "status"}}},
 			"narrowed": {Sources: []dataentryconfig.CalendarSource{{EntityType: "ticket", Date: "title", Where: []string{"status=open"}}}},
 		},
-		Navigation: []dataentryconfig.NavigationEntry{{Entities: "ticket", Sort: statusSort}},
+		Navigation: []dataentryconfig.NavigationEntry{{NavEntities: dataentryconfig.NavEntities{Entities: "ticket",
+			Sort: statusSort}}},
 		Dashboard: &dataentryconfig.DashboardConfig{Cards: []dataentryconfig.DashboardCard{
 			{Title: "Open", Query: "type:ticket status:open"},
 			{Title: "By title", Query: "type:ticket sort:title"},

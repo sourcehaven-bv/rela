@@ -12,8 +12,9 @@ func TestValidateConfig_KanbanCellColors(t *testing.T) {
 	type cells = map[string]map[string]KanbanCellColor
 	board := func(c cells) Kanban {
 		return Kanban{
-			EntityType: "ticket", ColumnProperty: "status", SwimlaneProperty: "priority",
-			Card: KanbanCard{Title: "title"}, CellColors: c,
+			EntityType: "ticket", ColumnProperty: "status", KanbanLanes: KanbanLanes{SwimlaneProperty: "priority",
+				CellColors: c},
+			Card: KanbanCard{Title: "title"},
 		}
 	}
 	tests := []struct {
@@ -67,9 +68,9 @@ func TestValidateConfig_KanbanCellColors(t *testing.T) {
 			return k
 		}(), wantErr: `kanban "board": cell_colors needs swimlane_property`},
 		{name: "with columns_from", kanban: Kanban{
-			EntityType: "ticket", SwimlaneProperty: "priority",
+			EntityType: "ticket", KanbanLanes: KanbanLanes{SwimlaneProperty: "priority",
+				CellColors: cells{"CAT-1": {"high": {Color: "error"}}}},
 			ColumnsFrom: &KanbanColumnsFrom{Relation: "in-category"},
-			CellColors:  cells{"CAT-1": {"high": {Color: "error"}}},
 		}, wantErr: `kanban "board": cell_colors is not supported with columns_from`},
 	}
 	for _, tt := range tests {
@@ -150,9 +151,9 @@ kanbans:
 // so the operator sees both mistakes in one load.
 func TestValidateConfig_KanbanCellColorsCheckedWithABadAxis(t *testing.T) {
 	cfg := &Config{Kanbans: map[string]Kanban{"board": {
-		EntityType: "ticket", ColumnProperty: "status", SwimlaneProperty: "nope",
-		Card:       KanbanCard{Title: "title"},
-		CellColors: map[string]map[string]KanbanCellColor{"open": {"high": {Color: "crimson"}}},
+		EntityType: "ticket", ColumnProperty: "status", KanbanLanes: KanbanLanes{SwimlaneProperty: "nope",
+			CellColors: map[string]map[string]KanbanCellColor{"open": {"high": {Color: "crimson"}}}},
+		Card: KanbanCard{Title: "title"},
 	}}}
 	err := ValidateConfig([]byte(`version: "1.0"`), cfg, testMetamodel())
 	for _, want := range []string{`swimlane_property "nope" not in entity`, `cell_colors.open.high: "crimson"`} {

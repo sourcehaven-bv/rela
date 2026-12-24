@@ -272,12 +272,12 @@ func TestCompileViewConditions_NavStatus(t *testing.T) {
 	cfg := &dataentryconfig.Config{
 		Lists: map[string]dataentryconfig.List{"taken": {EntityType: "taak"}},
 		Navigation: []dataentryconfig.NavigationEntry{
-			{Group: "Werk", Items: []dataentryconfig.NavigationEntry{
+			{NavGroup: dataentryconfig.NavGroup{Group: "Werk", Items: []dataentryconfig.NavigationEntry{
 				{Label: "Mijn taken", List: "taken", Status: []dataentryconfig.NavStatusRule{
 					{Tone: "error", Label: "{count}", Condition: "is_current_user(entity.status)"},
 					{Tone: "new", Label: "{count}"}, // no condition: nothing to compile
 				}},
-			}},
+			}}},
 		},
 	}
 	progs, problems := CompileViewConditions(cfg, vcMeta())
@@ -334,11 +334,11 @@ func TestCompileViewConditions_NavStatusInSpace(t *testing.T) {
 	cfg := &dataentryconfig.Config{
 		Lists: map[string]dataentryconfig.List{"taken": {EntityType: "taak"}},
 		Spaces: []dataentryconfig.Space{{ID: "crm", Label: "CRM", Navigation: []dataentryconfig.NavigationEntry{
-			{Group: "Werk", Items: []dataentryconfig.NavigationEntry{
+			{NavGroup: dataentryconfig.NavGroup{Group: "Werk", Items: []dataentryconfig.NavigationEntry{
 				{Label: "Mijn taken", List: "taken", Status: []dataentryconfig.NavStatusRule{
 					{Tone: "error", Label: "{count}", Condition: "is_current_user(entity.status)"},
 				}},
-			}},
+			}}},
 		}}},
 	}
 	progs, problems := CompileViewConditions(cfg, vcMeta())
@@ -404,9 +404,11 @@ func TestCompileViewConditions_LLMCandidates(t *testing.T) {
 func TestCompileViewConditions_ListGroups(t *testing.T) {
 	grouped := func(cond string) *dataentryconfig.Config {
 		return &dataentryconfig.Config{Lists: map[string]dataentryconfig.List{
-			"taken": {EntityType: "taak", GroupBy: &dataentryconfig.ListGroupBy{Groups: []dataentryconfig.ListGroup{
-				{ID: "done", Condition: cond}, {ID: "rest"},
-			}}},
+			"taken": {EntityType: "taak",
+				ListArrangement: dataentryconfig.ListArrangement{GroupBy: &dataentryconfig.ListGroupBy{
+					Groups: []dataentryconfig.ListGroup{
+						{ID: "done", Condition: cond}, {ID: "rest"},
+					}}}},
 		}}
 	}
 	progs, problems := CompileViewConditions(grouped("entity.afgerond_op ~= nil and entity.afgerond_op <= today()"), vcMeta())

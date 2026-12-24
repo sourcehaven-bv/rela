@@ -50,7 +50,8 @@ func TestValidateConfig_KanbanLayout(t *testing.T) {
 		{
 			name: "wall with swimlanes",
 			kanban: Kanban{
-				EntityType: "ticket", Layout: LayoutWall, ColumnProperty: "status", SwimlaneProperty: "status",
+				EntityType: "ticket", Layout: LayoutWall, ColumnProperty: "status", KanbanLanes: KanbanLanes{
+					SwimlaneProperty: "status"},
 			},
 			wantErr: "swimlanes are not supported with layout: wall",
 		},

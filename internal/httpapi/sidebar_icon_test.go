@@ -30,7 +30,8 @@ func TestNavEntryToSidebarItem_Icon(t *testing.T) {
 	}{
 		{"list", dataentryconfig.NavigationEntry{Label: "L", List: "l"}, "list"},
 		{"kanban", dataentryconfig.NavigationEntry{Label: "K", Kanban: "k"}, "kanban"},
-		{"calendar", dataentryconfig.NavigationEntry{Label: "C", Calendar: "c"}, "calendar"},
+		{"calendar", dataentryconfig.NavigationEntry{Label: "C", NavChart: dataentryconfig.NavChart{Calendar: "c"}},
+			"calendar"},
 		{"dashboard", dataentryconfig.NavigationEntry{Label: "D", Dashboard: dataentryconfig.DefaultDashboard}, "dashboard"},
 		{"search", dataentryconfig.NavigationEntry{Label: "S", AppPages: dataentryconfig.AppPages{Search: true}}, "search"},
 		{"settings", dataentryconfig.NavigationEntry{Label: "G", AppPages: dataentryconfig.AppPages{Settings: true}}, "settings"},
@@ -116,7 +117,7 @@ func TestDerivedIconsAreValidNames(t *testing.T) {
 	kinds := []dataentryconfig.NavigationEntry{
 		{Label: "L", List: "l"},
 		{Label: "K", Kanban: "k"},
-		{Label: "C", Calendar: "c"},
+		{Label: "C", NavChart: dataentryconfig.NavChart{Calendar: "c"}},
 		{Label: "D", Dashboard: dataentryconfig.DefaultDashboard},
 		{Label: "S", AppPages: dataentryconfig.AppPages{Search: true}},
 		{Label: "G", AppPages: dataentryconfig.AppPages{Settings: true}},

@@ -32,7 +32,7 @@ entities:
 }
 
 func inGroup(items ...NavigationEntry) []NavigationEntry {
-	return []NavigationEntry{{Group: "G", Items: items}}
+	return []NavigationEntry{{NavGroup: NavGroup{Group: "G", Items: items}}}
 }
 
 // TestValidateNavEntities covers every load-time rule for an `entities:`
@@ -43,70 +43,77 @@ func TestValidateNavEntities(t *testing.T) {
 		nav     []NavigationEntry
 		wantErr string // empty = valid
 	}{
-		{name: "type only", nav: inGroup(NavigationEntry{Entities: "project"})},
+		{name: "type only", nav: inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "project"}})},
 		{name: "declared scope and sort", nav: inGroup(NavigationEntry{
-			Entities: "project", QueryScope: "active",
-			Sort: []SortSpec{{Property: "title", Direction: "desc"}, {Property: "id"}},
+			NavEntities: NavEntities{
+				Entities: "project", QueryScope: "active",
+				Sort: []SortSpec{{Property: "title", Direction: "desc"}, {Property: "id"}},
+			},
 		})},
-		{name: "implicit all scope", nav: inGroup(NavigationEntry{Entities: "note", QueryScope: "all"})},
+		{name: "implicit all scope", nav: inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "note",
+			QueryScope: "all"}})},
 		{name: "icon and permission allowed", nav: inGroup(NavigationEntry{
-			Entities: "project", Icon: "folder", Permission: "p:nav",
+			NavEntities: NavEntities{Entities: "project"}, Icon: "folder", Permission: "p:nav",
 		})},
 		{
 			name:    "unknown type",
-			nav:     inGroup(NavigationEntry{Entities: "projct"}),
+			nav:     inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "projct"}}),
 			wantErr: `navigation entities "projct": unknown entity type "projct"`,
 		},
 		{
 			name:    "undeclared scope",
-			nav:     inGroup(NavigationEntry{Entities: "project", QueryScope: "actve"}),
+			nav:     inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "project", QueryScope: "actve"}}),
 			wantErr: `navigation entities "project": query_scope "actve" is not declared on entity type "project"`,
 		},
 		{
-			name:    "unknown sort property",
-			nav:     inGroup(NavigationEntry{Entities: "project", Sort: []SortSpec{{Property: "nope"}}}),
+			name: "unknown sort property",
+			nav: inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "project",
+				Sort: []SortSpec{{Property: "nope"}}}}),
 			wantErr: `navigation entities "project": sort[0] references unknown property "nope"`,
 		},
 		{
 			name: "bad sort direction",
 			nav: inGroup(NavigationEntry{
-				Entities: "project", Sort: []SortSpec{{Property: "title", Direction: "up"}},
+				NavEntities: NavEntities{
+					Entities: "project", Sort: []SortSpec{{Property: "title", Direction: "up"}},
+				},
 			}),
 			wantErr: `navigation entities "project": sort[0] has invalid direction "up"`,
 		},
 		{
 			name:    "combined with another kind",
-			nav:     inGroup(NavigationEntry{Entities: "project", List: "all"}),
+			nav:     inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "project"}, List: "all"}),
 			wantErr: `navigation entities "project": cannot be combined with list`,
 		},
 		{
 			name:    "on a group",
-			nav:     []NavigationEntry{{Group: "G", Entities: "project"}},
+			nav:     []NavigationEntry{{NavGroup: NavGroup{Group: "G"}, NavEntities: NavEntities{Entities: "project"}}},
 			wantErr: `navigation entities "project": cannot be combined with group`,
 		},
 		{
 			name:    "at the top level",
-			nav:     []NavigationEntry{{Entities: "project"}},
+			nav:     []NavigationEntry{{NavEntities: NavEntities{Entities: "project"}}},
 			wantErr: `navigation entities "project": must be inside a group`,
 		},
 		{
 			name:    "with a label",
-			nav:     inGroup(NavigationEntry{Entities: "project", Label: "Projects"}),
+			nav:     inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "project"}, Label: "Projects"}),
 			wantErr: `navigation entities "project": label is not allowed`,
 		},
 		{
 			name:    "query_scope without entities",
-			nav:     inGroup(NavigationEntry{Label: "All", List: "all", QueryScope: "active"}),
+			nav:     inGroup(NavigationEntry{Label: "All", List: "all", NavEntities: NavEntities{QueryScope: "active"}}),
 			wantErr: `navigation "All": query_scope is only valid on an entities: entry`,
 		},
 		{
-			name:    "sort without entities",
-			nav:     inGroup(NavigationEntry{Label: "All", List: "all", Sort: []SortSpec{{Property: "title"}}}),
+			name: "sort without entities",
+			nav: inGroup(NavigationEntry{Label: "All", List: "all",
+				NavEntities: NavEntities{Sort: []SortSpec{{Property: "title"}}}}),
 			wantErr: `navigation "All": sort is only valid on an entities: entry`,
 		},
 		{
 			name:    "unknown icon names the type",
-			nav:     inGroup(NavigationEntry{Entities: "project", Icon: "nosuchicon"}),
+			nav:     inGroup(NavigationEntry{NavEntities: NavEntities{Entities: "project"}, Icon: "nosuchicon"}),
 			wantErr: `navigation "project": unknown icon "nosuchicon"`,
 		},
 	}
@@ -141,11 +148,11 @@ func TestEffectiveNavSort(t *testing.T) {
 		meta *metamodel.Metamodel
 		want string
 	}{
-		{"entry sort wins", NavigationEntry{Entities: "project", Sort: own}, meta, "-status"},
-		{"type default_sort", NavigationEntry{Entities: "project"}, meta, "title"},
-		{"no default: id order", NavigationEntry{Entities: "note"}, meta, ""},
-		{"unknown type", NavigationEntry{Entities: "x"}, meta, ""},
-		{"nil meta", NavigationEntry{Entities: "project"}, nil, ""},
+		{"entry sort wins", NavigationEntry{NavEntities: NavEntities{Entities: "project", Sort: own}}, meta, "-status"},
+		{"type default_sort", NavigationEntry{NavEntities: NavEntities{Entities: "project"}}, meta, "title"},
+		{"no default: id order", NavigationEntry{NavEntities: NavEntities{Entities: "note"}}, meta, ""},
+		{"unknown type", NavigationEntry{NavEntities: NavEntities{Entities: "x"}}, meta, ""},
+		{"nil meta", NavigationEntry{NavEntities: NavEntities{Entities: "project"}}, nil, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

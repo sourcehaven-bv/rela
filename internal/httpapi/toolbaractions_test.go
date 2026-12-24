@@ -37,7 +37,7 @@ func newToolbarActionApp(t *testing.T, action dataentryconfig.Action) detailApp 
 		Cfg: &Config{
 			Actions: actions,
 			Lists: map[string]dataentryconfig.List{
-				"all_notes": {EntityType: "note", ToolbarActions: []string{"new-note"}},
+				"all_notes": {EntityType: "note", ListActions: dataentryconfig.ListActions{ToolbarActions: []string{"new-note"}}},
 			},
 		},
 		Meta: d.app.Meta(),
@@ -122,7 +122,8 @@ func TestAddToolbarActions(t *testing.T) {
 			}},
 		},
 		Lists: map[string]dataentryconfig.List{
-			"notes": {EntityType: "note", ToolbarActions: []string{"plain", "bound", "missing"}},
+			"notes": {EntityType: "note",
+				ListActions: dataentryconfig.ListActions{ToolbarActions: []string{"plain", "bound", "missing"}}},
 		},
 	}
 	ctx := context.Background()

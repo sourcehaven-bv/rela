@@ -21,12 +21,13 @@ import (
 const brokenCondition = "entity.no_such_property == 'x'"
 
 func TestPartialConditions_ListGroupLeavesOnlyItsListUngrouped(t *testing.T) {
-	broken := dataentryconfig.List{EntityType: "ticket", GroupBy: &dataentryconfig.ListGroupBy{
-		Groups: []dataentryconfig.ListGroup{
-			{ID: "open", Condition: brokenCondition},
-			{ID: "rest"},
-		},
-	}}
+	broken := dataentryconfig.List{EntityType: "ticket",
+		ListArrangement: dataentryconfig.ListArrangement{GroupBy: &dataentryconfig.ListGroupBy{
+			Groups: []dataentryconfig.ListGroup{
+				{ID: "open", Condition: brokenCondition},
+				{ID: "rest"},
+			},
+		}}}
 	app, _, _, ctx := newBudgetAppOn(t, 10, memstore.New())
 	app.Cfg().Lists["grouped"] = groupedList
 	app.Cfg().Lists["broken"] = broken

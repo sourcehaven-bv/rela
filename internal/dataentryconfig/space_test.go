@@ -115,7 +115,7 @@ func TestValidateSpaces(t *testing.T) {
 		{
 			"home is a group",
 			space(func(sp *Space) {
-				sp.Home = &NavigationEntry{Group: "G", Items: []NavigationEntry{{List: "tickets"}}}
+				sp.Home = &NavigationEntry{NavGroup: NavGroup{Group: "G", Items: []NavigationEntry{{List: "tickets"}}}}
 			}),
 			nil,
 			"spaces[crm].home: must be a destination, not a group",
@@ -175,8 +175,8 @@ func TestValidateSpaces(t *testing.T) {
 		{
 			"space nav group has a permission",
 			space(func(sp *Space) {
-				sp.Navigation = []NavigationEntry{{Group: "G", Permission: "p",
-					Items: []NavigationEntry{{Label: "T", List: "tickets"}}}}
+				sp.Navigation = []NavigationEntry{{NavGroup: NavGroup{Group: "G",
+					Items: []NavigationEntry{{Label: "T", List: "tickets"}}}, Permission: "p"}}
 			}),
 			nil,
 			`spaces[crm]: navigation: group "G" cannot have a permission`,
@@ -265,10 +265,10 @@ func TestNavStatusEntries_SpaceKeys(t *testing.T) {
 		{ID: "crm", Navigation: []NavigationEntry{
 			{Label: "Home", Dashboard: DefaultDashboard},
 			{Label: "Top", List: "a", Status: status},
-			{Group: "Work", Items: []NavigationEntry{
+			{NavGroup: NavGroup{Group: "Work", Items: []NavigationEntry{
 				{Label: "Plain", List: "b"},
 				{Label: "Mine", List: "c", Status: status},
-			}},
+			}}},
 		}},
 		{ID: "isms", Navigation: []NavigationEntry{{Label: "Risks", List: "d", Status: status}}},
 	}}

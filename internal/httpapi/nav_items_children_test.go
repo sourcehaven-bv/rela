@@ -55,7 +55,7 @@ func installFeatureTree(app *App, from dataentryconfig.NavItemsFrom) {
 			"open": {EntityType: "ticket",
 				Filters: []dataentryconfig.FilterConfig{{Property: "status", Operator: "=", Value: "open"}}},
 		},
-		[]dataentryconfig.NavigationEntry{{Group: "Features", ItemsFrom: &from}})
+		[]dataentryconfig.NavigationEntry{{NavGroup: dataentryconfig.NavGroup{Group: "Features", ItemsFrom: &from}}})
 }
 
 // Children are the child list's readable rows related to each entry, in the

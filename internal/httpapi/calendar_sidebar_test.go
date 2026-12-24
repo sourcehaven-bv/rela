@@ -62,7 +62,7 @@ func TestSidebar_CalendarEntry(t *testing.T) {
 	app := newTestAppV1(t)
 	installCalendarSidebarConfig(app, []dataentryconfig.NavigationEntry{
 		{Label: "All", List: "all-tickets"},
-		{Label: "Schedule", Calendar: "schedule"},
+		{Label: "Schedule", NavChart: dataentryconfig.NavChart{Calendar: "schedule"}},
 	})
 
 	items := sidebarItemsByLabel(context.Background(), t, app)
@@ -90,7 +90,7 @@ func TestSidebar_CalendarEntry(t *testing.T) {
 func TestSidebar_CalendarHiddenWithoutPermission(t *testing.T) {
 	app := newTestAppV1(t)
 	installCalendarSidebarConfig(app, []dataentryconfig.NavigationEntry{
-		{Label: "Schedule", Calendar: "schedule", Permission: "view_schedule"},
+		{Label: "Schedule", NavChart: dataentryconfig.NavChart{Calendar: "schedule"}, Permission: "view_schedule"},
 	})
 
 	d := mustNewACL(t, &acl.Policy{

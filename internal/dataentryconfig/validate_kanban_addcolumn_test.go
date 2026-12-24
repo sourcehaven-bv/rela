@@ -34,27 +34,27 @@ func TestValidateConfig_KanbanAddColumn(t *testing.T) {
 		},
 		{
 			name:   "inline enum",
-			kanban: Kanban{EntityType: "card", ColumnProperty: "stage", AddColumn: true},
+			kanban: Kanban{EntityType: "card", ColumnProperty: "stage", KanbanEditing: KanbanEditing{AddColumn: true}},
 		},
 		{
 			name:    "named custom type",
-			kanban:  Kanban{EntityType: "ticket", ColumnProperty: "status", AddColumn: true},
+			kanban:  Kanban{EntityType: "ticket", ColumnProperty: "status", KanbanEditing: KanbanEditing{AddColumn: true}},
 			wantErr: `add_column needs column property "status" to be an inline enum`,
 		},
 		{
 			name:    "namespaced type",
-			kanban:  Kanban{EntityType: "isms.card", ColumnProperty: "stage", AddColumn: true},
+			kanban:  Kanban{EntityType: "isms.card", ColumnProperty: "stage", KanbanEditing: KanbanEditing{AddColumn: true}},
 			wantErr: `"isms.card" comes from namespace "isms"`,
 		},
 		{
 			name: "columns_from board",
-			kanban: Kanban{EntityType: "ticket", AddColumn: true,
+			kanban: Kanban{EntityType: "ticket", KanbanEditing: KanbanEditing{AddColumn: true},
 				ColumnsFrom: &KanbanColumnsFrom{Relation: "in-category"}},
 			wantErr: "add_column needs column_property",
 		},
 		{
 			name:    "plain wall",
-			kanban:  Kanban{EntityType: "ticket", Layout: LayoutWall, AddColumn: true},
+			kanban:  Kanban{EntityType: "ticket", Layout: LayoutWall, KanbanEditing: KanbanEditing{AddColumn: true}},
 			wantErr: "add_column needs column_property",
 		},
 	}

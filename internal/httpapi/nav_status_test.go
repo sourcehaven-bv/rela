@@ -64,7 +64,7 @@ func TestNavStatus_FirstMatchWinsAndZeroIsOmitted(t *testing.T) {
 		map[string]dataentryconfig.List{"all": {EntityType: "ticket"}},
 		[]dataentryconfig.NavigationEntry{
 			{Label: "Home", Dashboard: dataentryconfig.DefaultDashboard},
-			{Group: "Work", Items: []dataentryconfig.NavigationEntry{
+			{NavGroup: dataentryconfig.NavGroup{Group: "Work", Items: []dataentryconfig.NavigationEntry{
 				{Label: "All", List: "all", Status: []dataentryconfig.NavStatusRule{
 					rule("error", "{count} blocked", "entity.status == 'blocked'"),
 					rule("warning", "{count} open", "entity.status == 'open'"),
@@ -76,7 +76,7 @@ func TestNavStatus_FirstMatchWinsAndZeroIsOmitted(t *testing.T) {
 				{Label: "Everything", List: "all", Status: []dataentryconfig.NavStatusRule{
 					rule("info", "{count} tickets", ""),
 				}},
-			}},
+			}}},
 		})
 
 	got := navStatusAs(principalCtx("alice"), t, app)
@@ -236,10 +236,10 @@ func TestNavStatus_SidebarCarriesOnlyTheKey(t *testing.T) {
 		map[string]dataentryconfig.List{"all": {EntityType: "ticket"}},
 		[]dataentryconfig.NavigationEntry{
 			{Label: "Top", List: "all", Status: status},
-			{Group: "Work", Items: []dataentryconfig.NavigationEntry{
+			{NavGroup: dataentryconfig.NavGroup{Group: "Work", Items: []dataentryconfig.NavigationEntry{
 				{Label: "Plain", List: "all"},
 				{Label: "Mine", List: "all", Status: status},
-			}},
+			}}},
 		})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/_sidebar", http.NoBody)

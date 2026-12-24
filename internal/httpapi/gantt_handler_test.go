@@ -914,7 +914,7 @@ func TestGantt_EmptyForest(t *testing.T) {
 func TestSidebar_GanttEntry(t *testing.T) {
 	app := newGanttTestApp(t)
 	next := *app.State().Cfg
-	next.Navigation = []dataentryconfig.NavigationEntry{{Label: "Plan", Gantt: "plan"}}
+	next.Navigation = []dataentryconfig.NavigationEntry{{Label: "Plan", NavChart: dataentryconfig.NavChart{Gantt: "plan"}}}
 	app.schema.Publish(&Schema{Cfg: &next, Meta: app.State().Meta})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/_sidebar", http.NoBody)
@@ -940,7 +940,7 @@ func TestSidebar_GanttHiddenWithoutPermission(t *testing.T) {
 	app := newGanttTestApp(t)
 	next := *app.State().Cfg
 	next.Navigation = []dataentryconfig.NavigationEntry{
-		{Label: "Plan", Gantt: "plan", Permission: "planner"},
+		{Label: "Plan", NavChart: dataentryconfig.NavChart{Gantt: "plan"}, Permission: "planner"},
 	}
 	app.schema.Publish(&Schema{Cfg: &next, Meta: app.State().Meta})
 
