@@ -18,7 +18,7 @@ import (
 const mentionIndexFile = "mentions-index.json"
 
 // mentionIndex maps each state key to the targets its body mentions
-// (TKT-Q6AKUN). It is built on the first [FSStore.MentionSources] call rather
+// (TKT-Q6AKUN). It is built on the first [entityReads.MentionSources] call rather
 // than at open, so a command that never asks for backlinks reads no bodies.
 // Once built, writeEntity and the watcher keep it current.
 //
@@ -49,7 +49,7 @@ type mentionEntry struct {
 }
 
 // MentionSources implements [store.MentionIndex].
-func (s *FSStore) MentionSources(
+func (s entityReads) MentionSources(
 	_ context.Context, target string, after entity.Ref, limit int,
 ) ([]entity.Ref, error) {
 	if limit <= 0 {
@@ -59,7 +59,7 @@ func (s *FSStore) MentionSources(
 	built := s.mentions.entries != nil
 	s.mu.RUnlock()
 	if !built {
-		buildMentionIndex(s)
+		s.buildMentionIndex()
 	}
 
 	s.mu.RLock()
@@ -88,7 +88,7 @@ func (s *FSStore) MentionSources(
 // buildMentionIndex reads the targets of every live and marked state,
 // reusing entries from the persisted cache whose file stamp still matches.
 // See [mentionIndex] for why it reads outside s.mu.
-func buildMentionIndex(s *FSStore) {
+func (s *state) buildMentionIndex() {
 	m := &s.mentions
 	m.buildMu.Lock()
 	defer m.buildMu.Unlock()
@@ -105,10 +105,10 @@ func buildMentionIndex(s *FSStore) {
 	for _, meta := range s.entities {
 		metas = append(metas, meta)
 	}
-	metas = append(metas, markedEntityMetas(s)...)
+	metas = append(metas, s.markedEntityMetas()...)
 	s.mu.Unlock()
 
-	cached := loadMentionCache(s)
+	cached := s.loadMentionCache()
 	entries := make(map[string]mentionEntry, len(metas))
 	reread := 0
 	for _, meta := range metas {
@@ -134,7 +134,7 @@ func buildMentionIndex(s *FSStore) {
 	if reread > 0 {
 		// Saved before the notes are merged: a noted entry has no stamp to
 		// match a file against.
-		saveMentionCache(s, entries)
+		s.saveMentionCache(entries)
 	}
 
 	s.mu.Lock()
@@ -147,7 +147,7 @@ func buildMentionIndex(s *FSStore) {
 // is a no-op, since the build reads every file anyway. The entry carries no
 // file stamp, so a later process rereads that file rather than trusting the
 // cache. Caller must hold s.mu.
-func noteMentions(s *FSStore, e *entity.Entity) {
+func (s *state) noteMentions(e *entity.Entity) {
 	ent := mentionEntry{Targets: mentions.Index(e.Content)}
 	key := stateKey(e.ID, e.Face)
 	switch {
@@ -158,7 +158,7 @@ func noteMentions(s *FSStore, e *entity.Entity) {
 	}
 }
 
-func loadMentionCache(s *FSStore) map[string]mentionEntry {
+func (s *state) loadMentionCache() map[string]mentionEntry {
 	if s.cacheKey == "" {
 		return nil
 	}
@@ -175,7 +175,7 @@ func loadMentionCache(s *FSStore) map[string]mentionEntry {
 
 // saveMentionCache persists entries. A failure only costs the next process
 // a reread, so it is logged, not returned.
-func saveMentionCache(s *FSStore, entries map[string]mentionEntry) {
+func (s *state) saveMentionCache(entries map[string]mentionEntry) {
 	if s.cacheKey == "" {
 		return
 	}
@@ -201,7 +201,7 @@ func saveMentionCache(s *FSStore, entries map[string]mentionEntry) {
 // s.mu. A body whose mentions exceed [mentions.MaxTargets] is found only if
 // oldID is among the indexed ones. Soft-deleted bodies are left alone. It
 // returns the rewritten rows. Caller holds s.mu.
-func rewriteMentions(s *FSStore, oldID, newID string) []entity.MentionRewrite {
+func (s writer) rewriteMentions(oldID, newID string) []entity.MentionRewrite {
 	var keys []string
 	for key, ent := range s.mentions.entries {
 		if _, live := s.entities[key]; !live {
