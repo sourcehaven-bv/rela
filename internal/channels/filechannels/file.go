@@ -62,7 +62,7 @@
 // (TestSessionCrashBetweenSegments). The trail can miss a session record,
 // but never names a wrong cause.
 //
-// A timer fire ([Store.SetSession]) follows the same order: meta.yaml with
+// A timer fire (Store.SetSession) follows the same order: meta.yaml with
 // the new session and due time, then the notice, then the audit record. A
 // crash after meta.yaml leaves the session moved with no notice and no
 // audit record, and the timer does not fire again: the new state's due
@@ -71,7 +71,7 @@
 // A move whose notice carries a job outputs mark (a timer's, or a
 // trigger's post) also writes its log records into meta.yaml
 // (meta.JobRecords). The next append, timer fire or pending scan
-// ([Store.StalePending]) appends the records the log lacks, so the mark,
+// (Store.StalePending) appends the records the log lacks, so the mark,
 // its run_as writes and its on_final close survive the crash; only the
 // audit record can still be missing. A person's mark has no such stash:
 // the crash drops it with its notice. A reminder post writes meta.yaml with the raised
@@ -130,21 +130,30 @@ type Locker interface {
 }
 
 // Store is the file backend. It adds locking and the [channels.Store]
-// operations to the file layout that disk reads and writes.
-//
-// 20 -> 21 (TKT-ZU7P13): Untombstone. 21 -> 25 (TKT-964SIS):
-// ConfirmTombstone, Tombstones, Purge and DropTypeRecord. 27 -> 29
-// (TKT-INM3AZ): SetSession and ListSessionsDue. 29 -> 30 (TKT-ZZ4PNX):
-// ListWaiting. 30 -> 33 (TKT-2B2AIA): SetRead, Reads and ListReads. 33 ->
-// 34 (TKT-6RXAC0): ListAddressed. 34 -> 35 (TKT-V05706X): GetMessages. 35
-// -> 36 (TKT-BYKOM3V): OpenFile. 36 -> 37 (TKT-GR1MXL5): AppendBatch.
-// The exported methods are the mandated [channels.Store] interface, so
-// this is a required-interface exception rather than a ratchet target. Helpers stay free functions. The total
-// crossed 40 with the three read marker methods; it is the same exception.
-//
-//plimsoll:max-exported-methods=37
-//plimsoll:max-methods=47
+// operations to the file layout that disk reads and writes. Its own methods
+// work on whole channels, their sessions and their type records; each
+// embedded store holds one other part of the interface over the same
+// lockedDisk.
 type Store struct {
+	*lockedDisk
+	messageStore
+	readStore
+	tombstoneStore
+}
+
+// messageStore appends, changes and reads the messages of a channel.
+type messageStore struct{ *lockedDisk }
+
+// readStore keeps the read marker of each reader.
+type readStore struct{ *lockedDisk }
+
+// tombstoneStore detaches the channels of a deleted entity, restores them
+// and purges them.
+type tombstoneStore struct{ *lockedDisk }
+
+// lockedDisk is the disk with the lock that every mutation holds. The parts
+// of one Store share one lockedDisk, so they exclude each other.
+type lockedDisk struct {
 	disk
 	locker Locker
 	sem    chan struct{}
@@ -200,12 +209,18 @@ func newStore(fsys storage.FS, dir string, locker Locker, segSize int64) (*Store
 	v, _ := sems.LoadOrStore(filepath.Clean(abs), make(chan struct{}, 1))
 	sem, _ := v.(chan struct{}) // sems holds only these
 	d := disk{rfs: rfs, segSize: segSize, damaged: &channels.DamageWarner{}}
-	return &Store{disk: d, locker: locker, sem: sem}, nil
+	ld := &lockedDisk{disk: d, locker: locker, sem: sem}
+	return &Store{
+		lockedDisk:     ld,
+		messageStore:   messageStore{ld},
+		readStore:      readStore{ld},
+		tombstoneStore: tombstoneStore{ld},
+	}, nil
 }
 
 // lock takes the shared semaphore and then the locker, and returns the
 // release of both.
-func (s *Store) lock(ctx context.Context) (func(), error) {
+func (s *lockedDisk) lock(ctx context.Context) (func(), error) {
 	select {
 	case s.sem <- struct{}{}:
 	case <-ctx.Done():

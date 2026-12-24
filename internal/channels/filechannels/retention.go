@@ -207,7 +207,7 @@ func confirmFiling(d *disk, h channels.TombstoneHandle) (bool, error) {
 }
 
 // ConfirmTombstone implements [channels.Store].
-func (s *Store) ConfirmTombstone(ctx context.Context, h channels.TombstoneHandle) error {
+func (s *tombstoneStore) ConfirmTombstone(ctx context.Context, h channels.TombstoneHandle) error {
 	if err := h.Validate(); err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (s *Store) ConfirmTombstone(ctx context.Context, h channels.TombstoneHandle
 // ConfirmTombstones implements [channels.Store]. It reads the names of
 // the batch directories, which carry the anchor, and the filings of the
 // anchor's batches only.
-func (s *Store) ConfirmTombstones(ctx context.Context, a channels.Anchor) error {
+func (s *tombstoneStore) ConfirmTombstones(ctx context.Context, a channels.Anchor) error {
 	if err := a.Validate(); err != nil {
 		return err
 	}
@@ -260,7 +260,7 @@ func (s *Store) ConfirmTombstones(ctx context.Context, a channels.Anchor) error 
 // left out or listed with what was read. A batch whose filing is damaged
 // is left out and logged, so one bad file does not stop retention for
 // every other batch.
-func (s *Store) Tombstones(_ context.Context, before time.Time) ([]channels.TombstoneBatch, error) {
+func (s *tombstoneStore) Tombstones(_ context.Context, before time.Time) ([]channels.TombstoneBatch, error) {
 	hs, err := batches(&s.disk)
 	if err != nil {
 		return nil, err
@@ -309,7 +309,7 @@ func listedBatch(d *disk, h channels.TombstoneHandle, f channels.Filing) (channe
 // only. A filing whose batch is gone, left by a crash between writing the
 // filing and moving the batch, is removed under the lock. A damaged filing
 // is skipped and logged.
-func (s *Store) DueTombstones(ctx context.Context, at time.Time) ([]channels.TombstoneBatch, error) {
+func (s *tombstoneStore) DueTombstones(ctx context.Context, at time.Time) ([]channels.TombstoneBatch, error) {
 	entries, err := s.rfs.ReadDir(filingsDir)
 	if err != nil && !notExist(err) {
 		return nil, fmt.Errorf("filechannels: list filings: %w", err)
@@ -385,7 +385,7 @@ func (d *disk) filingAt(name string) (channels.TombstoneHandle, channels.Filing,
 // lock, so a filing without a batch seen under the lock belongs to no
 // batch: a crash left it, or a purge or restore that stopped part way.
 // A whole-entity batch that kept only its filed trail is left alone.
-func dropLeakedFilings(ctx context.Context, s *Store, hs []channels.TombstoneHandle) error {
+func dropLeakedFilings(ctx context.Context, s *tombstoneStore, hs []channels.TombstoneHandle) error {
 	unlock, err := s.lock(ctx)
 	if err != nil {
 		return err
@@ -432,8 +432,8 @@ func (d *disk) batchGone(h channels.TombstoneHandle) (bool, error) {
 //
 // A crash after step 1 leaves records of a purge that the next Purge of
 // the batch completes. A filing left without its batch is removed by
-// the next Purge or [Store.DueTombstones] that finds it.
-func (s *Store) Purge(
+// the next Purge or Store.DueTombstones that finds it.
+func (s *tombstoneStore) Purge(
 	ctx context.Context, h channels.TombstoneHandle, types []string, by channels.Author, at time.Time,
 ) error {
 	if h.IsZero() {
