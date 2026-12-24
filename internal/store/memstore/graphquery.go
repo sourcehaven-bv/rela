@@ -11,17 +11,17 @@ import (
 
 // GraphQuery delegates to the shared naive implementation; memstore
 // has no index advantage over the generic algorithm.
-func (m *MemStore) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
+func (m graphReads) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
 	return graphquerynaive.Run(ctx, m, q)
 }
 
 // GraphCount delegates to the shared naive implementation.
-func (m *MemStore) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
+func (m graphReads) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
 	return graphquerynaive.Count(ctx, m, q)
 }
 
 // MatchingFaces delegates to the shared naive implementation.
-func (m *MemStore) MatchingFaces(
+func (m graphReads) MatchingFaces(
 	ctx context.Context, q store.GraphQuery, ids []string,
 ) (map[string][]entity.Face, error) {
 	return graphquerynaive.MatchingFaces(ctx, m, q, ids)
@@ -29,7 +29,7 @@ func (m *MemStore) MatchingFaces(
 
 // MatchingFacesBatch answers each probe with MatchingFaces; see
 // [store.GraphQueryer.MatchingFacesBatch].
-func (m *MemStore) MatchingFacesBatch(
+func (m graphReads) MatchingFacesBatch(
 	ctx context.Context, probes []store.FaceProbe,
 ) ([]map[string][]entity.Face, error) {
 	return store.MatchingFacesEach(ctx, m, probes)

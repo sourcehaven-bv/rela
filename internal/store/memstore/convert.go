@@ -10,7 +10,7 @@ import (
 
 var _ store.FamilyReplacer = (*MemStore)(nil)
 
-func replaceEntityFamily(_ context.Context, m *MemStore, id string, replacements []store.FamilyReplacement) error {
+func (m writer) ReplaceEntityFamily(_ context.Context, id string, replacements []store.FamilyReplacement) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
