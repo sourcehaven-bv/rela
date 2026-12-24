@@ -35,22 +35,36 @@ import (
 // readers and pager, the matched counter and the mention index (counted),
 // soft delete (a write, so uncounted), and the transaction view (its reads
 // counted too).
-//
-// Its exported methods are the store read surface it decorates, the
-// optional capabilities above, Unwrap for store.Decorator, and the counter
-// readout (Reset, Cost, Reads, Calls, String). The count moves with
-// store.Store rather than with this type.
-//
-//plimsoll:max-exported-methods=31
 type Counting struct {
-	store.Store
-
-	// counts is shared by pointer with every transaction view, so a read
-	// inside Tx takes the same lock as a read outside it.
-	counts *callCounts
+	*callCounts
+	passthrough
+	countedEntities
+	countedRelations
+	countedGraph
 }
 
-// callCounts is the counter state of a [Counting] and its transaction views.
+// passthrough promotes the wrapped store's methods one level below the
+// counted ones, so a counted read wins and the rest passes through.
+type passthrough struct{ store.Store }
+
+// counted is what every counted group of reads needs: the store that
+// answers, and the counters the answer is charged to.
+type counted struct {
+	inner store.Store
+	*callCounts
+}
+
+// The groups of counted reads: of entities, of relations, and the graph
+// queries.
+type (
+	countedEntities  struct{ counted }
+	countedRelations struct{ counted }
+	countedGraph     struct{ counted }
+)
+
+// callCounts is the counter state of a [Counting] and its readout. A
+// transaction view shares it by pointer with its parent, so a read inside
+// Tx takes the same lock as a read outside it.
 type callCounts struct {
 	mu    sync.Mutex
 	calls map[string]int
@@ -59,79 +73,90 @@ type callCounts struct {
 
 // NewCounting wraps s.
 func NewCounting(s store.Store) *Counting {
-	return &Counting{Store: s, counts: &callCounts{calls: map[string]int{}, rows: map[string]int{}}}
+	return newCounting(s, &callCounts{calls: map[string]int{}, rows: map[string]int{}})
 }
 
-func (c *Counting) hit(method string) {
-	c.counts.mu.Lock()
-	c.counts.calls[method]++
-	c.counts.mu.Unlock()
+func newCounting(s store.Store, counts *callCounts) *Counting {
+	base := counted{inner: s, callCounts: counts}
+	return &Counting{
+		callCounts:       counts,
+		passthrough:      passthrough{s},
+		countedEntities:  countedEntities{base},
+		countedRelations: countedRelations{base},
+		countedGraph:     countedGraph{base},
+	}
+}
+
+func (c *callCounts) hit(method string) {
+	c.mu.Lock()
+	c.calls[method]++
+	c.mu.Unlock()
 }
 
 // addRowsOK charges n returned rows to method unless the call failed. A
 // failed call returns no rows, as a row read with an error is not a row.
-func (c *Counting) addRowsOK(method string, n int, err error) {
+func (c *callCounts) addRowsOK(method string, n int, err error) {
 	if err == nil {
 		c.addRows(method, n)
 	}
 }
 
 // addRows charges n returned rows to method.
-func (c *Counting) addRows(method string, n int) {
+func (c *callCounts) addRows(method string, n int) {
 	if n == 0 {
 		return
 	}
-	c.counts.mu.Lock()
-	c.counts.rows[method] += n
-	c.counts.mu.Unlock()
+	c.mu.Lock()
+	c.rows[method] += n
+	c.mu.Unlock()
 }
 
 // Reset clears the counters.
-func (c *Counting) Reset() {
-	c.counts.mu.Lock()
-	c.counts.calls = map[string]int{}
-	c.counts.rows = map[string]int{}
-	c.counts.mu.Unlock()
+func (c *callCounts) Reset() {
+	c.mu.Lock()
+	c.calls = map[string]int{}
+	c.rows = map[string]int{}
+	c.mu.Unlock()
 }
 
 // Cost returns the read calls and rows since the last Reset.
-func (c *Counting) Cost() Cost {
+func (c *callCounts) Cost() Cost {
 	rows := 0
-	c.counts.mu.Lock()
-	for _, v := range c.counts.rows {
+	c.mu.Lock()
+	for _, v := range c.rows {
 		rows += v
 	}
-	c.counts.mu.Unlock()
+	c.mu.Unlock()
 	return Cost{Calls: c.Reads(), Rows: rows}
 }
 
 // Reads returns the total number of read calls since the last Reset.
-func (c *Counting) Reads() int {
-	c.counts.mu.Lock()
-	defer c.counts.mu.Unlock()
+func (c *callCounts) Reads() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	n := 0
-	for _, v := range c.counts.calls {
+	for _, v := range c.calls {
 		n += v
 	}
 	return n
 }
 
 // Calls returns a copy of the per-method counters.
-func (c *Counting) Calls() map[string]int {
-	c.counts.mu.Lock()
-	defer c.counts.mu.Unlock()
-	out := make(map[string]int, len(c.counts.calls))
-	maps.Copy(out, c.counts.calls)
+func (c *callCounts) Calls() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make(map[string]int, len(c.calls))
+	maps.Copy(out, c.calls)
 	return out
 }
 
 // String renders the counters as "Method=calls/rows Method=calls/rows",
 // sorted, for test failure messages.
-func (c *Counting) String() string {
-	c.counts.mu.Lock()
-	calls := maps.Clone(c.counts.calls)
-	rows := maps.Clone(c.counts.rows)
-	c.counts.mu.Unlock()
+func (c *callCounts) String() string {
+	c.mu.Lock()
+	calls := maps.Clone(c.calls)
+	rows := maps.Clone(c.rows)
+	c.mu.Unlock()
 	keys := make([]string, 0, len(calls))
 	for k := range calls {
 		keys = append(keys, k)
@@ -153,7 +178,7 @@ func (c *Counting) String() string {
 
 // countRows wraps seq so every row it yields without an error is charged
 // to method on c.
-func countRows[T any](c *Counting, method string, seq iter.Seq2[T, error]) iter.Seq2[T, error] {
+func countRows[T any](c *callCounts, method string, seq iter.Seq2[T, error]) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		for v, err := range seq {
 			if err == nil {
@@ -167,7 +192,7 @@ func countRows[T any](c *Counting, method string, seq iter.Seq2[T, error]) iter.
 }
 
 // pointRow charges one row to method when a point read found it.
-func pointRow[T any](c *Counting, method string, v *T, err error) (*T, error) {
+func pointRow[T any](c *callCounts, method string, v *T, err error) (*T, error) {
 	if err == nil && v != nil {
 		c.addRows(method, 1)
 	}
@@ -186,86 +211,90 @@ func itoa(n int) string {
 	return string(d)
 }
 
-func (c *Counting) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, error) {
+func (c countedEntities) GetEntity(ctx context.Context, ref entity.Ref) (*entity.Entity, error) {
 	c.hit("GetEntity")
-	e, err := c.Store.GetEntity(ctx, ref)
-	return pointRow(c, "GetEntity", e, err)
+	e, err := c.inner.GetEntity(ctx, ref)
+	return pointRow(c.callCounts, "GetEntity", e, err)
 }
 
-func (c *Counting) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
+func (c countedEntities) ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
 	c.hit("ListEntities")
-	return countRows(c, "ListEntities", c.Store.ListEntities(ctx, q))
+	return countRows(c.callCounts, "ListEntities", c.inner.ListEntities(ctx, q))
 }
 
-func (c *Counting) ListEntitiesPage(ctx context.Context, q store.EntityQuery) (store.Page[*entity.Entity], error) {
+func (c countedEntities) ListEntitiesPage(
+	ctx context.Context, q store.EntityQuery,
+) (store.Page[*entity.Entity], error) {
 	c.hit("ListEntitiesPage")
-	p, err := c.Store.ListEntitiesPage(ctx, q)
+	p, err := c.inner.ListEntitiesPage(ctx, q)
 	c.addRowsOK("ListEntitiesPage", len(p.Items), err)
 	return p, err
 }
 
-func (c *Counting) CountEntities(ctx context.Context, q store.EntityQuery) (int, error) {
+func (c countedEntities) CountEntities(ctx context.Context, q store.EntityQuery) (int, error) {
 	c.hit("CountEntities")
-	return c.Store.CountEntities(ctx, q)
+	return c.inner.CountEntities(ctx, q)
 }
 
 // IDTakenFolded counts the call; the answer is a bool, not a row.
-func (c *Counting) IDTakenFolded(ctx context.Context, id, except string) (bool, error) {
+func (c countedEntities) IDTakenFolded(ctx context.Context, id, except string) (bool, error) {
 	c.hit("IDTakenFolded")
-	return c.Store.IDTakenFolded(ctx, id, except)
+	return c.inner.IDTakenFolded(ctx, id, except)
 }
 
 // StoredSpellings counts one row per spelling found.
-func (c *Counting) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
+func (c countedEntities) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
 	c.hit("StoredSpellings")
-	out, err := c.Store.StoredSpellings(ctx, ids)
+	out, err := c.inner.StoredSpellings(ctx, ids)
 	c.addRowsOK("StoredSpellings", len(out), err)
 	return out, err
 }
 
-func (c *Counting) HighestID(ctx context.Context, prefix string) (int, error) {
+func (c countedEntities) HighestID(ctx context.Context, prefix string) (int, error) {
 	c.hit("HighestID")
-	return c.Store.HighestID(ctx, prefix)
+	return c.inner.HighestID(ctx, prefix)
 }
 
-func (c *Counting) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
+func (c countedRelations) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
 	c.hit("GetRelation")
-	r, err := c.Store.GetRelation(ctx, k)
-	return pointRow(c, "GetRelation", r, err)
+	r, err := c.inner.GetRelation(ctx, k)
+	return pointRow(c.callCounts, "GetRelation", r, err)
 }
 
-func (c *Counting) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
+func (c countedRelations) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
 	c.hit("ListRelations")
-	return countRows(c, "ListRelations", c.Store.ListRelations(ctx, q))
+	return countRows(c.callCounts, "ListRelations", c.inner.ListRelations(ctx, q))
 }
 
-func (c *Counting) ListRelationsPage(ctx context.Context, q store.RelationQuery) (store.Page[*entity.Relation], error) {
+func (c countedRelations) ListRelationsPage(
+	ctx context.Context, q store.RelationQuery,
+) (store.Page[*entity.Relation], error) {
 	c.hit("ListRelationsPage")
-	p, err := c.Store.ListRelationsPage(ctx, q)
+	p, err := c.inner.ListRelationsPage(ctx, q)
 	c.addRowsOK("ListRelationsPage", len(p.Items), err)
 	return p, err
 }
 
-func (c *Counting) CountRelations(ctx context.Context, q store.RelationQuery) (int, error) {
+func (c countedRelations) CountRelations(ctx context.Context, q store.RelationQuery) (int, error) {
 	c.hit("CountRelations")
-	return c.Store.CountRelations(ctx, q)
+	return c.inner.CountRelations(ctx, q)
 }
 
-func (c *Counting) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
+func (c countedGraph) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
 	c.hit("GraphQuery")
-	return countRows(c, "GraphQuery", c.Store.GraphQuery(ctx, q))
+	return countRows(c.callCounts, "GraphQuery", c.inner.GraphQuery(ctx, q))
 }
 
-func (c *Counting) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
+func (c countedGraph) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
 	c.hit("GraphCount")
-	return c.Store.GraphCount(ctx, q)
+	return c.inner.GraphCount(ctx, q)
 }
 
-func (c *Counting) MatchingFaces(
+func (c countedGraph) MatchingFaces(
 	ctx context.Context, q store.GraphQuery, ids []string,
 ) (map[string][]entity.Face, error) {
 	c.hit("MatchingFaces")
-	faces, err := c.Store.MatchingFaces(ctx, q, ids)
+	faces, err := c.inner.MatchingFaces(ctx, q, ids)
 	n := 0
 	for _, fs := range faces {
 		n += len(fs)
@@ -274,11 +303,11 @@ func (c *Counting) MatchingFaces(
 	return faces, err
 }
 
-func (c *Counting) MatchingFacesBatch(
+func (c countedGraph) MatchingFacesBatch(
 	ctx context.Context, probes []store.FaceProbe,
 ) ([]map[string][]entity.Face, error) {
 	c.hit("MatchingFacesBatch")
-	answers, err := c.Store.MatchingFacesBatch(ctx, probes)
+	answers, err := c.inner.MatchingFacesBatch(ctx, probes)
 	n := 0
 	for _, faces := range answers {
 		for _, fs := range faces {
@@ -291,26 +320,26 @@ func (c *Counting) MatchingFacesBatch(
 
 // GraphQueryHeaders forwards to the wrapped store's native header query, or
 // to the generic projection of GraphQuery — either way one read.
-func (c *Counting) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.Seq2[store.EntityHeader, error] {
+func (c countedGraph) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.Seq2[store.EntityHeader, error] {
 	c.hit("GraphQueryHeaders")
-	return countRows(c, "GraphQueryHeaders", store.GraphQueryHeaders(ctx, c.Store, q))
+	return countRows(c.callCounts, "GraphQueryHeaders", store.GraphQueryHeaders(ctx, c.inner, q))
 }
 
 // CountMatched forwards to the wrapped store's matched counter, or to
 // GraphCount's matched half — either way one read.
-func (c *Counting) CountMatched(ctx context.Context, q store.GraphQuery) (int, error) {
+func (c countedGraph) CountMatched(ctx context.Context, q store.GraphQuery) (int, error) {
 	c.hit("CountMatched")
-	return store.CountMatched(ctx, c.Store, q)
+	return store.CountMatched(ctx, c.inner, q)
 }
 
 // GraphGroupHeaders forwards to the wrapped store's grouped read, counted
 // as one read of the rows it returns. A store without one runs the generic
 // fallback through this decorator, so each of the fallback's own reads is
 // counted.
-func (c *Counting) GraphGroupHeaders(
+func (c countedGraph) GraphGroupHeaders(
 	ctx context.Context, q store.GraphQuery, spec store.GroupSpec,
 ) (store.GroupPage, error) {
-	gp, ok := c.Store.(store.GroupPager)
+	gp, ok := c.inner.(store.GroupPager)
 	if !ok {
 		return store.GraphGroupHeaders(ctx, groupFallback{c}, q, spec)
 	}
@@ -324,8 +353,8 @@ func (c *Counting) GraphGroupHeaders(
 	return page, err
 }
 
-// groupFallback hides [Counting.GraphGroupHeaders] from the generic grouped
-// read, so the fallback reads through the counted [Counting] methods.
+// groupFallback hides the native grouped read from the generic one, so the
+// fallback reads through the counted methods.
 type groupFallback struct{ store.GraphQueryer }
 
 // Rollup forwards to the wrapped store's native roll-up, counted as one
@@ -344,19 +373,21 @@ func (c *Counting) Rollup(ctx context.Context, q store.RollupQuery) (map[string]
 // ListEntityHeaders forwards to the wrapped store's header reader, or to
 // the generic projection when it has none — either way it is counted as
 // one read.
-func (c *Counting) ListEntityHeaders(ctx context.Context, q store.EntityQuery) iter.Seq2[store.EntityHeader, error] {
+func (c countedEntities) ListEntityHeaders(
+	ctx context.Context, q store.EntityQuery,
+) iter.Seq2[store.EntityHeader, error] {
 	c.hit("ListEntityHeaders")
-	return countRows(c, "ListEntityHeaders", store.ListEntityHeaders(ctx, c.Store, q))
+	return countRows(c.callCounts, "ListEntityHeaders", store.ListEntityHeaders(ctx, c.inner, q))
 }
 
 // ListEntityHeadersPage forwards to the wrapped store's header pager, or to
 // the projection of its ListEntitiesPage when it has none. Either way it is
 // counted as one read.
-func (c *Counting) ListEntityHeadersPage(
+func (c countedEntities) ListEntityHeadersPage(
 	ctx context.Context, q store.EntityQuery,
 ) (store.Page[store.EntityHeader], error) {
 	c.hit("ListEntityHeadersPage")
-	p, err := store.ListEntityHeadersPage(ctx, c.Store, q)
+	p, err := store.ListEntityHeadersPage(ctx, c.inner, q)
 	c.addRowsOK("ListEntityHeadersPage", len(p.Items), err)
 	return p, err
 }
@@ -364,20 +395,20 @@ func (c *Counting) ListEntityHeadersPage(
 // MentionSources forwards to the wrapped store's mention index, counted as
 // one read. A store without one fails the call: no index means no answer,
 // not an empty one.
-func (c *Counting) MentionSources(
+func (c countedEntities) MentionSources(
 	ctx context.Context, target string, after entity.Ref, limit int,
 ) ([]entity.Ref, error) {
 	c.hit("MentionSources")
-	refs, err := mentionSourcesOf(ctx, c.Store, target, after, limit)
+	refs, err := mentionSourcesOf(ctx, c.inner, target, after, limit)
 	c.addRowsOK("MentionSources", len(refs), err)
 	return refs, err
 }
 
 // Successors forwards to the wrapped store's retired ids, counted as one
 // read.
-func (c *Counting) Successors(ctx context.Context, ids []string) (map[string]string, error) {
+func (c countedEntities) Successors(ctx context.Context, ids []string) (map[string]string, error) {
 	c.hit("Successors")
-	succ, err := successorsOf(ctx, c.Store, ids)
+	succ, err := successorsOf(ctx, c.inner, ids)
 	c.addRowsOK("Successors", len(succ), err)
 	return succ, err
 }
@@ -397,6 +428,6 @@ func (c *Counting) SoftDelete() store.SoftDeleter {
 // The view shares the parent's counter state, lock included.
 func (c *Counting) Tx(ctx context.Context, fn func(store.Store) error) error {
 	return c.Store.Tx(ctx, func(view store.Store) error {
-		return fn(&Counting{Store: view, counts: c.counts})
+		return fn(newCounting(view, c.callCounts))
 	})
 }
