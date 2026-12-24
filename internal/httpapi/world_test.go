@@ -528,8 +528,7 @@ func TestWorldCapableRoutesDoNotUseUngatedReader(t *testing.T) {
 						usesReader = true
 					}
 					// The reader is also passed BY VALUE into package functions
-					// now (item 4 moved these off App to stay under the
-					// plimsoll cap), so `a.reader.X` is no longer the only
+					// now (item 4 moved these off App), so `a.reader.X` is no longer the only
 					// shape a reader call takes. A bare `reader.X` selector
 					// counts too — without this, extracting a reader-using
 					// loop into a helper silently leaves the guard's view,

@@ -90,7 +90,7 @@ type ConditionPrefilterer interface {
 // is nothing to push: no condition, no matcher wired, or a matcher without the
 // capability.
 //
-// A free function rather than an App method: App is at its plimsoll cap.
+// A free function rather than an App method, to keep App small.
 func nextActionPrefilters(
 	ctx context.Context, meta *metamodel.Metamodel, lookup nextaction.MatcherFunc,
 	id string, src dataentryconfig.NextActionSource,

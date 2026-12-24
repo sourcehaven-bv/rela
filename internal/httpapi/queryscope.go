@@ -72,8 +72,7 @@ func (a *App) SetQueryScopeResolver(fn QueryScopeResolverFunc) error {
 // viewQueryScope resolves the scope for one view, returning the fields to
 // copy onto a [scopeRequest].
 //
-// A package function rather than a method to keep App under its plimsoll load
-// line — the precedent TKT-WRLDAPI records.
+// A package function rather than a method to keep App small.
 //
 // Nil: a nil resolver func (no wiring) yields an unscoped read, which is
 // correct: a deployment whose composition root never supplied a resolver has

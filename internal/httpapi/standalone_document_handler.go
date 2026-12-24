@@ -75,8 +75,7 @@ func gateElevatedDocument(
 // docName is the raw first path segment; it may be empty when the caller hit
 // /api/v1/_documents/ with no name at all.
 //
-// A plain function taking *App rather than a method on it: App sits on its
-// plimsoll load line (see the directive on the type), and this is a leaf
+// A plain function taking *App rather than a method on it: this is a leaf
 // handler with no reason to widen App's surface.
 func handleV1StandaloneDocument(a *App, w http.ResponseWriter, r *http.Request, docName string) {
 	resolved, ok := resolveStandaloneDocument(a, w, r, docName)

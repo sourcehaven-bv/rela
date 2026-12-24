@@ -1394,7 +1394,7 @@ func (a *App) handleV1Documents(w http.ResponseWriter, r *http.Request) {
 // resolveAnchoredDocument about why the cache must not move into it.
 //
 // A plain function taking *App for the same reason handleV1StandaloneDocument
-// is one: App sits on its plimsoll load line.
+// is one: to keep App small.
 func handleV1AnchoredDocument(a *App, w http.ResponseWriter, r *http.Request, docName, entityID string) {
 	resolved, ok := resolveAnchoredDocument(a, w, r, docName, entityID)
 	if !ok {

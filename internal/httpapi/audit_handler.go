@@ -44,7 +44,7 @@ type auditHandler struct {
 // SetAuditLog wires the database audit log into the audit routes. Without
 // it both routes answer 404 and the sidebar offers neither view.
 //
-// A function, not an App method, because App is at its plimsoll method cap.
+// A function, not an App method, to keep App small.
 func SetAuditLog(a *App, log AuditLogReader) error {
 	if log == nil {
 		return errors.New("dataentry: SetAuditLog requires an audit log")

@@ -29,7 +29,7 @@ type realtimeReloader interface {
 // `busy:` card fields and list `busy:` columns against it: an entry that
 // names what realtime.yaml does not declare fails the boot, as any other
 // invalid app.yaml does. Call it before StartWatching.
-// A free function because App's method count is pinned (plimsoll).
+// A free function, to keep App small.
 //
 // Nil: r is rejected — an app without realtime simply does not call this.
 func SetRealtime(a *App, r realtimeReloader) error {

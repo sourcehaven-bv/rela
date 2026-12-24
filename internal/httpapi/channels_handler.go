@@ -145,8 +145,7 @@ type channelsHandler struct {
 
 // SetChannels installs the channel service and describes its routes in the
 // OpenAPI document. Call it before [App.StartWatching] and [App.NewRouter],
-// like [SetLeases]. A package function because App is at its plimsoll
-// method cap.
+// like [SetLeases]. A package function to keep App small.
 //
 // Nil: rejected, as for [SetLeases].
 func SetChannels(a *App, svc *realtime.Service) error {

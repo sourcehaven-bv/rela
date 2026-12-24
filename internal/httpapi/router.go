@@ -138,7 +138,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 
 	inner := http.NewServeMux()
 
-	inner.HandleFunc("/api/help/", a.handleEntityHelp)
+	inner.HandleFunc("/api/help/", entityHelpHandler{schema: a.State}.handleEntityHelp)
 	a.commands.registerCommandRoutes(inner)
 	inner.HandleFunc("/api/git/status", a.gitAPI.handleGitStatus)
 	inner.HandleFunc("/api/git/sync", a.gitAPI.handleGitSync)
@@ -449,7 +449,7 @@ type AssertedIdentity struct {
 
 // assertionVerifier verifies a signed assertion and projects the org/role
 // claims this package stamps onto a Principal. It is the seam for BOTH the
-// production gate ([requireVerifiedJWT], via [App.SetJWTGate]) and the
+// production gate ([requireVerifiedJWT], via App.SetJWTGate) and the
 // deprecated [JWTPrincipalResolver]; both must carry the full claims, or an
 // asserted_role_assignments policy grants nothing (TKT-OJL2GN). Satisfied by an
 // adapter over *jwtauth.Verifier — kept local (and unexported, per the other
@@ -458,7 +458,7 @@ type assertionVerifier interface {
 	VerifyAssertion(ctx context.Context, raw string) (AssertedIdentity, error)
 }
 
-// Deprecated: production wiring uses [requireVerifiedJWT] via [App.SetJWTGate],
+// Deprecated: production wiring uses [requireVerifiedJWT] via App.SetJWTGate,
 // which fails closed. This resolver falls through on a verification failure,
 // which under a header chain is an auth downgrade.
 //

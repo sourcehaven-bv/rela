@@ -327,8 +327,7 @@ func (a *App) reloadConfig() error {
 
 // readConfig reads app.yaml from disk and checks it, including its
 // `channels:` section against the realtime config in force. The caller
-// holds a.reloadMu. A free function because App's method count is pinned
-// (plimsoll).
+// holds a.reloadMu. A free function, to keep App small.
 func readConfig(a *App) (*Config, *configError) {
 	cfgData, err := a.cfgLoader.Load(context.Background(), ConfigFile)
 	if err != nil {
@@ -749,19 +748,4 @@ func (st *sseStream) typeVisible(ctx context.Context, entityType string) bool {
 	visible := rqr.AllowAll || rqr.Query != nil
 	st.verdicts[entityType] = visible
 	return visible
-}
-
-// noCacheMiddleware sets no-cache headers on dynamic responses so browsers
-// fetch fresh data after a reload. /static/ bypasses it.
-//
-// API responses are per-principal: when a principal header is configured,
-// `Vary` names it so a cache that ignores no-store still keys on identity.
-func (a *App) noCacheMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-		if a.principalHeader != "" {
-			w.Header().Add("Vary", a.principalHeader)
-		}
-		next.ServeHTTP(w, r)
-	})
 }

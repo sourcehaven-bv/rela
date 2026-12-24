@@ -25,8 +25,7 @@ const opAttachFile = "attach_file"
 // ([storeScriptFile]). The entitymanager records the property write, as for
 // an upload.
 //
-// A type of its own rather than App methods: App is at its plimsoll method
-// cap.
+// A type of its own rather than App methods, to keep App small.
 type attachFiler struct {
 	a *App
 }

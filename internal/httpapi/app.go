@@ -119,144 +119,12 @@ type appEntityWriter interface {
 // (TKT-WE0S2K). Readers go through a.State(). reloadMu serializes the
 // reload itself.
 //
-// TODO(TKT-R68TV8): App is a god-object. Decompose toward the
-// 40-method load line — extract the API/serialization/relation services into
-// their own types. Ratchet this number DOWN as methods move out; never up
-// EXCEPT for a new required route handler (App owns one method per registered
-// HTTP route by the router's design). The sync route cluster (16 methods)
-// moved to syncHandler (170 → 154; sync itself was later removed); the
-// command cluster (11 methods) moved to commandHandler (154 → 143); the
-// attachment cluster (12 methods) moved to attachmentHandler / package
-// functions (143 → 131); the write nucleus —
-// entity/relation CRUD, clone, conflict-resolve, and the modern relations
-// reconciler (18 methods) — moved to writeHandler (131 → 114); the Lua
-// action handler joined it (115 → 114, from a base that had absorbed the
-// DEC-O59WM4 script-read helpers), completing the write surface: every
-// write path now lives on or routes through writeHandler. The
-// views cluster — view traversal, section building, the /_views,
-// /_sidepanel, /_sidebar handlers, and the form-resolution helpers (16
-// methods) — moved to viewsHandler, three receiver-free helpers became
-// package functions, and the dead ungated server-rendered nav path (5
-// methods, #1043) was deleted (114 → 90).
+// # What App owns
 //
-// The directive lags the real count (TKT-N0IKN9 tracks decomposing App); it is
-// a ratchet target, not a budget to spend. SetUserState took it from 98 to 99 —
-// it follows the existing SetSecurityConfig / SetJWTGate setter idiom rather
-// than becoming a 12th positional NewApp parameter — and the CalDAV alias
-// setter that landed alongside it took the count to 100, a later one to 101,
-// and redactedForSuggestion to 102 — the field-redaction seam the next-action
-// candidate path needs, which has to reach affordanceService.
-//
-// TKT-BDG8U9 adds [App.SetRemoteMCP] on the same terms — the public opt-in
-// setter for the remote MCP endpoint, matching that setter idiom. The rest of
-// that feature deliberately stays OFF App: `registerMCPRoute` takes its
-// handler as a parameter and `toolForPath` is a package function, so the
-// mount cost one method rather than three.
-//
-// TKT-N8XQ2R adds SetNextActionMatchers on the same terms (103 -> 104):
-// the predicate compiler backing a source's `condition:` lives above this
-// package, so it arrives through the same setter idiom rather than a 13th
-// positional NewApp parameter. The compiling and matching themselves stay OFF
-// App entirely — conditionlint owns them and appbuild bridges — so the feature
-// cost one method, not a subsystem.
-// TKT-DN37J2 adds setWorlds on the same terms, and the same discipline
-// held for the rest: `resolveWorld`, `attachWorld` and `worldCapablePath` are
-// all package functions taking what they need, so request-level world
-// selection cost ONE method rather than four.
-//
-// The theme/settings/palette cluster (12 methods — /_theme/logo CRUD, the
-// /_theme export/import pair, and the /_settings + /_palette CRUD) left App
-// for a handler type (TKT-8AJ1PM, 104 → 92); those handlers now live in
-// internal/dataentry (TKT-9A12WUZ).
-//
-// The search-query pipeline (5 methods — executeQuery and its free-text
-// branch, the list `?q=` id-set helper, and the sort / property-filter passes
-// they share) moved to queryService, and the dead isRelationLinked was deleted
-// (TKT-SJ0LRS, 92 → 86).
-//
-// TKT-WRLDAPI item 4 (world-scoped relations) cost ZERO methods, and that was
-// not free discipline — it was written as five methods first and plimsoll
-// failed the build. They became package functions taking their seams
-// explicitly (`worldOutgoingForEntity`, `worldNeighborsForPage`,
-// `includeCandidates`, `defaultWorldCandidates`, `worldCandidates`, plus
-// `SetWorldNeighbors`), which reads better anyway: the seams a world-scoped
-// link read depends on are named in the signature rather than reached through
-// this struct. The load line doing its job is worth recording, because the
-// habit it interrupts is the one that produced the pre-extraction 104.
-//
-// The merge of FEAT-9CD2MX with develop adds setWorlds on top of develop's
-// extractions (86 → 87). Neither side grew it carelessly — the worlds side
-// cost exactly one method and said why above — but the integration is where
-// the count actually moves, so it is recorded here rather than in either
-// branch.
-//
-// 87 → 88 for SetComments (TKT-FIO205). The commentary routes themselves live
-// on commentsHandler (the exportHandler pattern), so the subsystem cost App
-// exactly one method: the public wiring setter, which belongs here alongside
-// SetCalDAVAliases and SetUserState. Still a ratchet target — see TKT-N0IKN9.
-//
-// SetComments is also App's 21st EXPORTED method, one past the default line of
-// 20. It is a wiring setter in the established shape (SetCalDAVAliases,
-// SetUserState, setWorlds), and the alternative — reaching into App from
-// appbuild to assign the field — would trade a named seam for a hidden one.
-// The routes themselves are on commentsHandler, so the public surface grew by
-// exactly the one setter. Ratchet target, as above.
-//
-// TKT-EVR2TU adds [App.SetQueryScopeResolver] on the same terms (21 -> 22):
-// the scope compiler backing `query_scopes:` lives above this package, so it
-// arrives through the same setter idiom. The rest stayed OFF App exactly as
-// the next-action feature did — `viewQueryScope`, `queryScopeParam` and
-// `scopedSortedEntitiesScoped` are package functions taking what they need,
-// and the compiling lives in internal/scopes with appbuild bridging. The
-// feature cost one method, not a subsystem. Ratchet target, as above.
-//
-// 89 -> 90 for SetViewConditions (TKT-LPLZ1V), and 22 -> 23 exported, on the
-// same terms: it is a wiring setter in the established shape, and the
-// alternative — appbuild assigning the field directly — trades a named seam
-// for a hidden one.
-//
-// The subsystem cost App exactly that one method, and not by luck. The
-// condition lookup was written as an App method first and plimsoll failed the
-// build; it became a package function taking its seams explicitly
-// (`viewCondition`), which reads better for the reason TKT-WRLDAPI's note
-// gives — what a lookup depends on is named in the signature rather than
-// reached through this struct. Recorded because the load line interrupting
-// that habit is the whole point of it. Ratchet target, as above.
-//
-// 91 -> 92 and 23 -> 24 exported for SetPiles (TKT-K3RJLH), on the same
-// terms as SetComments: one wiring setter, with the routes on pilesHandler.
-// Ratchet target, as above.
-//
-// The next-action cluster (the /_next_action handlers, the engine builder,
-// the candidate and pick_one reads, and the userState / nextActionMatchers
-// fields) moved to nextActionHandler, and redactedForSuggestion became a
-// package function (92 -> 80). SetUserState and SetNextActionMatchers merged
-// into one wiring setter, [App.SetNextActions] (23 -> 22 exported; the
-// exported pin had lagged at 24).
-//
-// The SSE cluster (handleSSE, runSSELoop, freshReadGate, the store-event
-// bridge and the sseTiming field) moved to sseHandler, with the per-type
-// verdict cache on sseStream; the git status and sync handlers moved to
-// gitHandler, and StartGitFetch now delegates to it (80 -> 72).
-//
-// The configuration endpoints (/_schema, /_schema/..., /_config, the OpenAPI
-// spec, /_templates) and scanAppsOrLog moved to schemaHandler, which also
-// took the templater field; the conflict list and detail moved to
-// conflictsHandler; /_analyze moved to analyzeHandler with the analyze field;
-// and /_commands moved onto commandHandler (72 -> 62).
-//
-// The entity read side moved off App in two parts (62 -> 42). The list
-// pipeline (listPage, scopedSortedEntities, applyRelationFilters, and the
-// former package functions scopedSortedEntitiesScoped and scopeListCondition)
-// moved to listPipeline, which its consumers outside the entity routes (nav,
-// dashboard, export, gantt, next-action) now call directly. The entity routes,
-// their relation sub-resources, includes, the entity ETag, /_search and
-// /_position (with resolveScope and markIncomingFace) moved to
-// entityReadHandler. /_documents stays: its routes dispatch to package
-// functions that take *App, and it is not part of the entity read surface.
-//
-//plimsoll:max-methods=42
-//plimsoll:max-exported-methods=22
+// App is the composition of the server: it holds the collaborators, wires the
+// handlers and publishes the reloadable snapshot. Most route families have a
+// handler type of their own. The per-request identity and origin checks are
+// on the embedded requestGuard.
 type App struct {
 	// Primitives — immutable after NewApp.
 	fs    storage.FS
@@ -444,7 +312,7 @@ type App struct {
 	// field-resolver collaborators.
 	attachments *attachmentHandler
 	// export owns the view-export routes (transform list, entity/list export).
-	// Extracted from App (TKT-JF5JI8) to keep App under its plimsoll method cap.
+	// Extracted from App (TKT-JF5JI8).
 	export *exportHandler
 
 	// write owns the entity/relation CRUD + clone + conflict-resolve write
@@ -571,24 +439,7 @@ type App struct {
 	// no-op. See [PauseConfigReload].
 	reloadPaused atomic.Int32
 
-	// security holds the configured Host/Origin allowlists. Set via
-	// SetSecurityConfig before NewRouter; nil disables the middlewares
-	// (only sensible in unit tests where no HTTP layer is exercised).
-	security *security
-
-	// principalResolver is the per-request audit Principal resolver.
-	// Set via SetPrincipalResolver before NewRouter; nil falls back
-	// to defaultPrincipalResolver (Tool=data-entry, User=unknown).
-	// cmd/rela-server chains an env resolver + a header resolver
-	// here when --principal-header is set.
-	principalResolver PrincipalResolver
-
-	// jwtGate, when non-nil, enforces fail-closed verified-JWT identity on
-	// the data API: every /api/ request must carry a valid assertion or is
-	// denied 401. Set via SetJWTGate before NewRouter. Mutually exclusive
-	// with a header/env principal chain — cmd/rela-server refuses to start
-	// with both, so a JWT failure can never downgrade to a spoofable header.
-	jwtGate *JWTGateConfig
+	requestGuard
 
 	// mcpHandler, when non-nil, serves the remote MCP endpoint at
 	// [MCPPath]. Built once by SetRemoteMCP (before NewRouter) from an
@@ -605,16 +456,6 @@ type App struct {
 	// (TKT-CJL604). Nil unless [EnableCollab] ran: the desktop and the CLI
 	// serve no co-editing.
 	collab *collabHandler
-
-	// principalHeader is the name of the HTTP header that carries the
-	// principal identity (the --principal-header flag value), or ""
-	// when no header is configured. Used by noCacheMiddleware to emit
-	// `Vary: <header>` on /api/ responses — under ACL those responses
-	// are per-principal, and a shared cache keyed only on the URL
-	// would serve principal A's filtered list to principal B
-	// (TKT-VMD8 AC10, RR-VDTW). Set via SetPrincipalHeader before
-	// NewRouter.
-	principalHeader string
 
 	// fieldResolver decides per-entity field, option, and
 	// relation-meta affordances surfaced as `_fields` / `_relations`
@@ -707,9 +548,7 @@ func (a *App) luaWriteDeps() lua.WriteDeps {
 // (visibility.FieldRedactor), closing over App.affordances via a closure so it
 // stays valid after test builders rebind the service. It is the one source of
 // the affRedactor used by the script reader, the export handler, and the view
-// pipeline. A package function rather than an App method so it doesn't add to
-// App's plimsoll method count (the type is at its load line — see the struct
-// doc; DRY here must not cost a ratchet).
+// pipeline. A package function, to keep App small.
 func appRedactor(a *App) visibility.FieldRedactor {
 	return affRedactor{aff: func() affordanceService { return a.affordances }}
 }
@@ -730,8 +569,7 @@ func (a *App) scriptReader(redactor visibility.FieldRedactor) lua.EntityReader {
 // familiesOption is the resolver option every App-wired resolver takes, so a
 // Family lists faces in declaration order on every read tier (G18).
 //
-// A free function rather than an App method: App is at its plimsoll method
-// load line.
+// A free function rather than an App method, to keep App small.
 func familiesOption(a *App) visibility.ResolverOption {
 	return visibility.WithFamilies((&appFamilies{app: a}).scope)
 }
@@ -1027,8 +865,8 @@ type versionTagWiring struct {
 
 // SetVersionTags gives scripts the version tag bindings (TKT-VO6VG9):
 // writer backs rela.tag_version and rela.untag_version in action scripts
-// only, reader backs rela.version_by_tag on every script read surface. A package function because App is at
-// its plimsoll method cap. Call it before serving.
+// only, reader backs rela.version_by_tag on every script read surface. A
+// package function to keep App small. Call it before serving.
 //
 // Nil: either may be nil, and the bindings it backs are then absent
 // (writer) or raise as on a backend without history (reader).
@@ -1038,8 +876,7 @@ func SetVersionTags(a *App, writer lua.VersionTagWriter, reader visibility.Versi
 
 // SetOAuthTokens gives action scripts rela.oauth (TKT-01KZSO). Only an
 // action whose `capabilities.tokens` names a connection sees the binding. A
-// package function because App is at its plimsoll method cap. Call it before
-// serving.
+// package function to keep App small. Call it before serving.
 //
 // Nil: accepted; rela.oauth then reports not_configured.
 func SetOAuthTokens(a *App, t lua.OAuthTokens) { a.oauth = t }
@@ -1051,8 +888,8 @@ type luaHostWiring struct {
 }
 
 // SetLuaHost gives the App's script runtimes the host config and Lua seams
-// of the services it serves (appbuild.LuaHost). A package function because
-// App is at its plimsoll method cap. Call it before serving.
+// of the services it serves (appbuild.LuaHost). A package function to keep
+// App small. Call it before serving.
 //
 // Nil host: accepted for an App outside tenant mode; the runtime then reads
 // the project's .rela directory. In tenant mode script.NewWriterRuntime
@@ -1116,58 +953,9 @@ func (a *App) scriptTracer(redactor visibility.FieldRedactor) tracer.Tracer {
 	return vt
 }
 
-// SetSecurityConfig configures the HTTP security middlewares applied by
-// NewRouter. It must be called before NewRouter.
-func (a *App) SetSecurityConfig(cfg SecurityConfig) error {
-	s, err := newSecurity(cfg)
-	if err != nil {
-		return err
-	}
-	a.security = s
-	return nil
-}
-
 // SetCalDAVAliases installs the CalDAV alias service. Without it the CalDAV
 // routes are not registered.
 func (a *App) SetCalDAVAliases(s *caldavalias.Service) { a.caldavAliases = s }
-
-// SetPrincipalResolver installs a custom [PrincipalResolver] used by
-// the router's audit-stamp middleware. Must be called before
-// [App.NewRouter]; later changes do not affect built routers.
-// cmd/rela-server chains [EnvPrincipalResolver] and [HeaderPrincipalResolver]
-// so `$RELA_DEV_USER` overrides the header, which overrides the
-// default. Passing nil restores [defaultPrincipalResolver] behavior.
-func (a *App) SetPrincipalResolver(r PrincipalResolver) {
-	a.principalResolver = r
-}
-
-// SetPrincipalHeader records the name of the HTTP header that carries
-// the principal identity so API responses can declare `Vary` on it.
-// Call alongside [App.SetPrincipalResolver] (before [App.NewRouter])
-// when wiring a [HeaderPrincipalResolver]; leave unset otherwise.
-func (a *App) SetPrincipalHeader(name string) {
-	a.principalHeader = name
-
-	dataentryconfig.ForbidWebhookHeader(name)
-}
-
-// SetJWTGate enables fail-closed verified-JWT identity. Must be called before
-// [App.NewRouter]. Every [isAPIPath] request must then carry an assertion that
-// verifies, or it is denied 401 (see [requireVerifiedJWT]). It replaces the
-// principal resolver for API requests, so callers must not also install a
-// header/env chain via [App.SetPrincipalResolver].
-// It returns an error when a required field such as HeaderName is missing.
-// A typed-nil verifier cannot be detected here; callers must not pass one.
-func (a *App) SetJWTGate(cfg JWTGateConfig) error {
-	if cfg.Verifier == nil {
-		return errors.New("dataentry: jwt gate requires a non-nil Verifier")
-	}
-	if cfg.HeaderName == "" {
-		return errors.New("dataentry: jwt gate requires a non-empty HeaderName")
-	}
-	a.jwtGate = &cfg
-	return nil
-}
 
 // NewApp creates and initializes an App. Callers pass in the
 // primitives (fs, paths, meta, store) plus the services that depend
@@ -1708,8 +1496,7 @@ func newViewsHandler(app *App, st store.Store, logo *logoStore) *viewsHandler {
 // it and setWorlds calls it again, because the schema's default world
 // is only known once the worlds are set.
 //
-// A free function rather than an App method: App is at its plimsoll method
-// load line.
+// A free function rather than an App method, to keep App small.
 func wireValidation(app *App, meta *metamodel.Metamodel, world store.WorldScope) error {
 	gatedReader := lateGatedReader{app: app}
 	readDeps := lua.ReadDeps{
