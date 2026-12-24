@@ -50,17 +50,6 @@ type ScriptErrorLua struct {
 	File string `json:"file,omitempty"`
 }
 
-// allowFullScriptDetail asks the App's security layer whether r is
-// trusted enough for the rich envelope. Defaults to false when no
-// security has been wired (unit tests that bypass NewRouter), which
-// keeps tests honest about exercising the gate.
-func (a *App) allowFullScriptDetail(r *http.Request) bool {
-	if a.security == nil {
-		return false
-	}
-	return a.security.AllowFullScriptDetail(r)
-}
-
 // buildScriptErrorEnvelope renders a *lua.ScriptError as the structured
 // wire envelope, for the action and analyze surfaces. fullDetail, from
 // security.AllowFullScriptDetail, decides whether Source, Stack and

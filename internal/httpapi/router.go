@@ -138,7 +138,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 
 	inner := http.NewServeMux()
 
-	inner.HandleFunc("/api/help/", a.handleEntityHelp)
+	inner.HandleFunc("/api/help/", entityHelpHandler{schema: a.State}.handleEntityHelp)
 	a.commands.registerCommandRoutes(inner)
 	inner.HandleFunc("/api/git/status", a.gitAPI.handleGitStatus)
 	inner.HandleFunc("/api/git/sync", a.gitAPI.handleGitSync)

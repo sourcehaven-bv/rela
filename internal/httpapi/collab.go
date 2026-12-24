@@ -246,10 +246,10 @@ func (c *CollabRelay) Shutdown(ctx context.Context) error {
 	return c.srv.Shutdown(ctx)
 }
 
-// EnableCollab admits a's requests to relay. A package function because
-// App is at its plimsoll method cap. Call it after [App.SetSecurityConfig]
-// and before serving. Retire ends the connections a admitted, which then
-// reconnect to the new generation.
+// EnableCollab admits a's requests to relay. A package function to keep App
+// small. Call it after [App.SetSecurityConfig] and before serving. Retire
+// ends the connections a admitted, which then reconnect to the new
+// generation.
 //
 // Nil: relay rejected — leave collab off by not calling this.
 func EnableCollab(a *App, relay *CollabRelay) error {

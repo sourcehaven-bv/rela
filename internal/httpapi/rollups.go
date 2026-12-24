@@ -17,8 +17,8 @@ import (
 )
 
 // rollupSource computes roll-up properties (TKT-6I2OPG) for one request.
-// The functions here are free functions over it rather than App methods:
-// App is at its plimsoll method load line.
+// The functions here are free functions over it rather than App methods, to
+// keep App small.
 type rollupSource struct {
 	// schema is the published schema; it is loaded once per call.
 	schema func() *Schema

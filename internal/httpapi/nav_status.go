@@ -33,8 +33,8 @@ const navStatusCountVar = "{count}"
 // principal-independent"); a count is about data, so it depends on who asks.
 // Keeping the counts here keeps that property of the sidebar true.
 //
-// A package function taking the App rather than a method: App is at its
-// plimsoll load line, and this needs only what it names.
+// A package function taking the App rather than a method, to keep App small,
+// and this needs only what it names.
 func handleV1NavStatus(a *App, w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeV1Error(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")

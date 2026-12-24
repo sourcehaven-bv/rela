@@ -42,8 +42,7 @@ const markdownMIME = "text/markdown"
 // and the world), and the audit record that ties the stored bytes to their
 // source.
 //
-// A type of its own rather than App methods: App is at its plimsoll method
-// cap.
+// A type of its own rather than App methods, to keep App small.
 type attachRenderer struct {
 	a *App
 }
