@@ -9,7 +9,7 @@ import (
 // loadEntityMeta reads the state an index meta describes. The face is
 // filename/index-authoritative — entity frontmatter carries no face
 // key — so it is stamped here after the read (TKT-DOFYR1).
-func (s *FSStore) loadEntityMeta(m entityMeta) (*entity.Entity, error) {
+func (s *state) loadEntityMeta(m entityMeta) (*entity.Entity, error) {
 	key := s.layout.entityFileKey(m.Type, stateKey(m.ID, m.Face))
 	e, err := s.codec.readEntityFile(key, m.ID, m.Type)
 	if err != nil {
@@ -25,7 +25,7 @@ func (s *FSStore) loadEntityMeta(m entityMeta) (*entity.Entity, error) {
 
 // loadRelationMeta reads the relation an index meta describes, stamping
 // the identity-bearing tail face from the index.
-func (s *FSStore) loadRelationMeta(m relationMeta) (*entity.Relation, error) {
+func (s *state) loadRelationMeta(m relationMeta) (*entity.Relation, error) {
 	r, err := s.codec.readRelationFile(s.layout.relationFileKeyMeta(m), m.From, m.Type, m.To)
 	if err != nil {
 		return nil, err

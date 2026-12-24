@@ -22,7 +22,7 @@ import (
 //
 // A mark does not touch the entity or relation files. It records the id in
 // .rela/pending-deletes.json and moves the family's index entries into
-// FSStore.marked, so every read (all of which go through the index) stops
+// state.marked, so every read (all of which go through the index) stops
 // seeing them. Files stay where they are until PurgeMarked removes them.
 //
 // Why a list file rather than renaming or rewriting the files: it survives a
@@ -52,26 +52,26 @@ type pendingDelete struct {
 }
 
 // SoftDelete implements [store.SoftDeleteProvider].
-func (s *FSStore) SoftDelete() store.SoftDeleter { return softDeleter{s: s} }
+func (s *FSStore) SoftDelete() store.SoftDeleter {
+	return softDeleter{state: s.writes.state, lock: s.lockTx}
+}
 
 // SoftDelete on the transaction view skips txMu, which the open Tx holds.
-func (t txStore) SoftDelete() store.SoftDeleter { return softDeleter{s: t.FSStore, inTx: true} }
+func (t txStore) SoftDelete() store.SoftDeleter {
+	return softDeleter{state: t.state, lock: func() func() { return func() {} }}
+}
 
+// softDeleter implements [store.SoftDeleter] over the index.
 type softDeleter struct {
-	s    *FSStore
-	inTx bool
+	*state
+
+	// lock serializes a write with any open Tx and returns its release. On
+	// the view of a Tx it does nothing, as that Tx holds txMu already.
+	lock func() func()
 }
 
-func (d softDeleter) lock() func() {
-	if d.inTx {
-		return func() {}
-	}
-	return d.s.lockTx()
-}
-
-func (d softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.DeleteResult, error) {
-	defer d.lock()()
-	s := d.s
+func (s softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.DeleteResult, error) {
+	defer s.lock()()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -89,7 +89,7 @@ func (d softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.Delet
 	}
 	rels := make([]*entity.Relation, 0, len(related))
 	for _, rm := range related {
-		rels = append(rels, loadRelationOrKey(s, rm))
+		rels = append(rels, s.loadRelationOrKey(rm))
 	}
 
 	fam := &fsMarked{at: time.Now().UTC(), by: by, entities: family, relations: map[string]relationMeta{}}
@@ -100,7 +100,7 @@ func (d softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.Delet
 	// written, the delete fails and nothing is hidden.
 	next := copyMarked(s.marked)
 	next[id] = fam
-	if err := writePendingDeletes(s, next); err != nil {
+	if err := s.writePendingDeletes(next); err != nil {
 		return nil, err
 	}
 	s.marked = next
@@ -112,21 +112,20 @@ func (d softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.Delet
 		s.notifyFaceDelete(meta.ID, meta.Face)
 	}
 	s.notifyLastFaceDelete(id)
-	forgetRelations(s, related)
+	s.forgetRelations(related)
 	s.emitFamilyDeleted(family, related)
 	return &store.DeleteResult{DeletedEntities: states, DeletedRelations: rels}, nil
 }
 
-func (d softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, error) {
-	defer d.lock()()
-	s := d.s
+func (s softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, error) {
+	defer s.lock()()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	fam, ok := s.marked[id]
 	// A family whose files were all removed outside the store has nothing
 	// to bring back; the purge clears what is left of it.
-	if !ok || len(fam.entities) == 0 || !familyDeclared(s, fam) {
+	if !ok || len(fam.entities) == 0 || !s.familyDeclared(fam) {
 		return nil, store.ErrNotFound
 	}
 	next := copyMarked(s.marked)
@@ -141,7 +140,7 @@ func (d softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, 
 		}
 		back = append(back, rm)
 	}
-	if err := writePendingDeletes(s, next); err != nil {
+	if err := s.writePendingDeletes(next); err != nil {
 		return nil, err
 	}
 	s.marked = next
@@ -165,7 +164,7 @@ func (d softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, 
 		key := rm.key()
 		s.relations[key] = rm
 		s.relationOrder = storeutil.SortedInsert(s.relationOrder, key)
-		result.DeletedRelations = append(result.DeletedRelations, loadRelationOrKey(s, rm))
+		result.DeletedRelations = append(result.DeletedRelations, s.loadRelationOrKey(rm))
 	}
 
 	for _, meta := range fam.entities {
@@ -179,14 +178,13 @@ func (d softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, 
 	return result, nil
 }
 
-func (d softDeleter) ListMarked(_ context.Context) ([]store.MarkedEntity, error) {
-	s := d.s
+func (s softDeleter) ListMarked(_ context.Context) ([]store.MarkedEntity, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	out := make([]store.MarkedEntity, 0, len(s.marked))
 	for id, fam := range s.marked {
-		if !familyDeclared(s, fam) {
+		if !s.familyDeclared(fam) {
 			continue
 		}
 		me := store.MarkedEntity{ID: id, DeletedAt: fam.at, DeletedBy: fam.by}
@@ -208,14 +206,13 @@ func (d softDeleter) ListMarked(_ context.Context) ([]store.MarkedEntity, error)
 	return out, nil
 }
 
-func (d softDeleter) MarkedFaces(_ context.Context, ids []string) (map[string][]entity.Face, error) {
-	s := d.s
+func (s softDeleter) MarkedFaces(_ context.Context, ids []string) (map[string][]entity.Face, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := map[string][]entity.Face{}
 	for _, id := range ids {
 		fam, ok := s.marked[id]
-		if !ok || !familyDeclared(s, fam) {
+		if !ok || !s.familyDeclared(fam) {
 			continue
 		}
 		for _, meta := range fam.entities {
@@ -225,14 +222,13 @@ func (d softDeleter) MarkedFaces(_ context.Context, ids []string) (map[string][]
 	return out, nil
 }
 
-func (d softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteResult, error) {
-	defer d.lock()()
-	s := d.s
+func (s softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteResult, error) {
+	defer s.lock()()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	fam, ok := s.marked[id]
-	if !ok || !familyDeclared(s, fam) {
+	if !ok || !s.familyDeclared(fam) {
 		return nil, store.ErrNotFound
 	}
 	next := copyMarked(s.marked)
@@ -257,7 +253,7 @@ func (d softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteRes
 		}
 	}
 	for _, rm := range doomed {
-		result.DeletedRelations = append(result.DeletedRelations, loadRelationOrKey(s, rm))
+		result.DeletedRelations = append(result.DeletedRelations, s.loadRelationOrKey(rm))
 	}
 
 	// Relation files first, then entity files, the same order a hard delete
@@ -276,11 +272,11 @@ func (d softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteRes
 		}
 		s.echoes.Forget(s.layout.absPath(key))
 	}
-	if err := s.removeAttachmentDir(id); err != nil {
+	if err := s.attach.removeDir(id); err != nil {
 		slog.Warn("fsstore: purged entity's attachment directory could not be removed",
 			"entity", id, "error", err)
 	}
-	if err := writePendingDeletes(s, next); err != nil {
+	if err := s.writePendingDeletes(next); err != nil {
 		return nil, err
 	}
 	s.marked = next
@@ -290,8 +286,8 @@ func (d softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteRes
 // applyPendingDeletes re-hides the families listed in pending-deletes.json
 // when the store opens. An entry whose files are gone is dropped. Called from
 // New, before the store is shared.
-func applyPendingDeletes(s *FSStore) error {
-	entries, err := readPendingDeletes(s)
+func (s opener) applyPendingDeletes() error {
+	entries, err := s.readPendingDeletes()
 	if err != nil || len(entries) == 0 {
 		return err
 	}
@@ -311,13 +307,13 @@ func applyPendingDeletes(s *FSStore) error {
 		for _, rm := range related {
 			fam.relations[rm.key()] = rm
 		}
-		forgetRelations(s, related)
+		s.forgetRelations(related)
 		s.marked[pd.ID] = fam
 	}
 	return nil
 }
 
-func readPendingDeletes(s *FSStore) ([]pendingDelete, error) {
+func (s opener) readPendingDeletes() ([]pendingDelete, error) {
 	if s.cacheKey == "" {
 		return nil, nil
 	}
@@ -337,7 +333,7 @@ func readPendingDeletes(s *FSStore) ([]pendingDelete, error) {
 
 // writePendingDeletes replaces the list with marked. With no cache
 // directory configured, marks live in memory only.
-func writePendingDeletes(s *FSStore, marked map[string]*fsMarked) error {
+func (s *state) writePendingDeletes(marked map[string]*fsMarked) error {
 	if s.cacheKey == "" {
 		return nil
 	}
@@ -361,7 +357,7 @@ func writePendingDeletes(s *FSStore, marked map[string]*fsMarked) error {
 // bring back an edge to an entity that is gone, or to a new entity that took
 // its id. The file goes too, because a reopen rebuilds a family's hidden
 // edges from the relation files on disk. Called under s.mu.
-func dropMarkedEdges(s *FSStore, id string) error {
+func (s writer) dropMarkedEdges(id string) error {
 	for _, fam := range s.marked {
 		for key, rm := range fam.relations {
 			if rm.From != id && rm.To != id {
@@ -379,14 +375,14 @@ func dropMarkedEdges(s *FSStore, id string) error {
 }
 
 // markedFamilyOf returns the marked family holding id, if any.
-func markedFamilyOf(s *FSStore, id string) (*fsMarked, bool) {
+func (s *state) markedFamilyOf(id string) (*fsMarked, bool) {
 	fam, ok := s.marked[id]
 	return fam, ok
 }
 
 // markedTaken reports whether a marked family holds id, case-folded like
 // idTaken. except skips one family, for a rename that only changes casing.
-func markedTaken(s *FSStore, id, except string) bool {
+func (s *state) markedTaken(id, except string) bool {
 	folded := storeutil.FoldID(id)
 	for markedID := range s.marked {
 		if except != "" && storeutil.FoldID(markedID) == storeutil.FoldID(except) {
@@ -401,12 +397,12 @@ func markedTaken(s *FSStore, id, except string) bool {
 
 // revealedRelation returns the hidden edge k when ctx reveals one of its
 // endpoints (see [store.WithRevealed]). Caller holds mu.
-func revealedRelation(ctx context.Context, s *FSStore, k entity.RelationKey) (relationMeta, bool) {
+func (s *state) revealedRelation(ctx context.Context, k entity.RelationKey) (relationMeta, bool) {
 	if !store.RevealedFor(ctx, k.From, k.To) {
 		return relationMeta{}, false
 	}
 	for _, id := range store.RevealedIDs(ctx) {
-		if fam, marked := markedFamilyOf(s, id); marked {
+		if fam, marked := s.markedFamilyOf(id); marked {
 			if rm, ok := fam.relations[keyOf(k)]; ok {
 				return rm, true
 			}
@@ -417,10 +413,10 @@ func revealedRelation(ctx context.Context, s *FSStore, k entity.RelationKey) (re
 
 // revealedRelations returns the hidden relations of the entities ctx reveals
 // (see [store.WithRevealed]) that satisfy match. Caller holds mu.
-func revealedRelations(ctx context.Context, s *FSStore, match func(*entity.Relation) bool) []relationMeta {
+func (s *state) revealedRelations(ctx context.Context, match func(*entity.Relation) bool) []relationMeta {
 	var out []relationMeta
 	for _, id := range store.RevealedIDs(ctx) {
-		fam, ok := markedFamilyOf(s, id)
+		fam, ok := s.markedFamilyOf(id)
 		if !ok {
 			continue
 		}
@@ -440,7 +436,7 @@ func revealedRelations(ctx context.Context, s *FSStore, match func(*entity.Relat
 // marked, so declaring the type again keeps it hidden, but its files
 // cannot be located while the type is undeclared. Unmark, purge and the
 // list skip it until then. Caller holds mu.
-func familyDeclared(s *FSStore, fam *fsMarked) bool {
+func (s *state) familyDeclared(fam *fsMarked) bool {
 	for _, meta := range fam.entities {
 		if !s.layout.declared(meta.Type) {
 			return false
@@ -451,7 +447,7 @@ func familyDeclared(s *FSStore, fam *fsMarked) bool {
 
 // markedEntityMetas lists the entities the marked families hold. Their
 // files are still on disk.
-func markedEntityMetas(s *FSStore) []entityMeta {
+func (s *state) markedEntityMetas() []entityMeta {
 	var out []entityMeta
 	for _, fam := range s.marked {
 		out = append(out, fam.entities...)
@@ -461,8 +457,8 @@ func markedEntityMetas(s *FSStore) []entityMeta {
 
 // watchMarkedEntity keeps an external edit to a marked entity's file inside
 // its family instead of letting it reappear. Reports whether it did.
-func watchMarkedEntity(s *FSStore, meta entityMeta, removed bool) bool {
-	fam, ok := markedFamilyOf(s, meta.ID)
+func (s *externalWatcher) watchMarkedEntity(meta entityMeta, removed bool) bool {
+	fam, ok := s.markedFamilyOf(meta.ID)
 	if !ok {
 		return false
 	}
@@ -481,10 +477,10 @@ func watchMarkedEntity(s *FSStore, meta entityMeta, removed bool) bool {
 
 // watchMarkedRelation does the same for a relation file touching a marked
 // entity.
-func watchMarkedRelation(s *FSStore, rm relationMeta, removed bool) bool {
-	fam, ok := markedFamilyOf(s, rm.From)
+func (s *externalWatcher) watchMarkedRelation(rm relationMeta, removed bool) bool {
+	fam, ok := s.markedFamilyOf(rm.From)
 	if !ok {
-		fam, ok = markedFamilyOf(s, rm.To)
+		fam, ok = s.markedFamilyOf(rm.To)
 	}
 	if !ok {
 		for _, other := range s.marked {
@@ -505,7 +501,7 @@ func watchMarkedRelation(s *FSStore, rm relationMeta, removed bool) bool {
 	return true
 }
 
-func loadRelationOrKey(s *FSStore, rm relationMeta) *entity.Relation {
+func (s *state) loadRelationOrKey(rm relationMeta) *entity.Relation {
 	r, err := s.loadRelationMeta(rm)
 	if err != nil {
 		r = entity.NewRelation(rm.From, rm.Type, rm.To)

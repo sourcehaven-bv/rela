@@ -15,7 +15,7 @@ import (
 // syncIndex builds the entity and relation index from the directory
 // listings. Every open scans, so the index cannot go stale. The scan lists
 // directories and reads no file bodies.
-func (s *FSStore) syncIndex() error {
+func (s opener) syncIndex() error {
 	if err := s.scanEntityDirs(); err != nil {
 		return err
 	}
@@ -24,7 +24,7 @@ func (s *FSStore) syncIndex() error {
 
 // scanEntityDirs walks the entity type directories concurrently and
 // populates the index from directory structure alone (no file reads).
-func (s *FSStore) scanEntityDirs() error {
+func (s opener) scanEntityDirs() error {
 	typeDirs, err := s.rooted.ReadDir(s.layout.entitiesKey)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -111,7 +111,7 @@ func scanTypeDir(rooted *rooted.FS, entitiesKey, dirName, entityType string) ([]
 
 // scanRelationDir lists the relations directory and parses relation keys
 // from filenames (FROM--TYPE--TO.md). No file reads needed.
-func (s *FSStore) scanRelationDir() error {
+func (s opener) scanRelationDir() error {
 	files, err := s.rooted.ReadDir(s.layout.relationsKey)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -172,7 +172,7 @@ func parseRelationFilename(name string) (from, relType, to string) {
 
 // newestEntityFileMtime returns the newest mtime across all entity files.
 // Uses stat only — no file reads.
-func (s *FSStore) newestEntityFileMtime() time.Time {
+func (s lifecycle) newestEntityFileMtime() time.Time {
 	var newest time.Time
 	for _, meta := range s.entities {
 		key := s.layout.entityFileKey(meta.Type, stateKey(meta.ID, meta.Face))
@@ -187,7 +187,7 @@ func (s *FSStore) newestEntityFileMtime() time.Time {
 
 // newestRelationFileMtime returns the newest mtime across all relation files.
 // Uses stat only — no file reads.
-func (s *FSStore) newestRelationFileMtime() time.Time {
+func (s lifecycle) newestRelationFileMtime() time.Time {
 	var newest time.Time
 	for _, meta := range s.relations {
 		key := s.layout.relationFileKeyMeta(meta)
@@ -201,7 +201,7 @@ func (s *FSStore) newestRelationFileMtime() time.Time {
 }
 
 // entitiesDirMtime returns the latest mtime across all entity type subdirectories.
-func (s *FSStore) entitiesDirMtime() time.Time {
+func (s lifecycle) entitiesDirMtime() time.Time {
 	var latest time.Time
 
 	info, err := s.rooted.Stat(s.layout.entitiesKey)
@@ -228,7 +228,7 @@ func (s *FSStore) entitiesDirMtime() time.Time {
 }
 
 // relationsDirMtime returns the mtime of the relations directory.
-func (s *FSStore) relationsDirMtime() time.Time {
+func (s lifecycle) relationsDirMtime() time.Time {
 	info, err := s.rooted.Stat(s.layout.relationsKey)
 	if err != nil {
 		return time.Time{}
