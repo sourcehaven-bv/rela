@@ -61,9 +61,9 @@ type Deps struct {
 	Files FileChecker
 }
 
-// Service is the channel service. Its own methods describe, list, read and
-// open channels. The embedded parts hold the operations on messages, over
-// the same opener.
+// Service is the channel service. Its own methods work on channels and
+// on the caller's inbox, markers and subscriptions. The embedded parts hold
+// the operations on messages, over the same opener.
 type Service struct {
 	*opener
 	messageWriter

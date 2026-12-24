@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -19,7 +20,8 @@ const fullMessage = `{"seq":2,"rev":3,"type":"text","author":{"user":"alice"},"a
 	`"_actions":["edit"],"edit_until":"2026-01-07T03:04:05Z","release_after":"2026-01-08T03:04:05Z"}`
 
 // TestMessageView_WireShape pins the keys of a message view and their
-// order: the embedded thread stays flat on the wire.
+// order: the embedded thread stays flat on the wire. A new field, also one of
+// [channels.Thread], fails the full case until its key is added here.
 func TestMessageView_WireShape(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{"full": fullMessage, "empty": `{"seq":0,"rev":0}`} {
@@ -27,6 +29,12 @@ func TestMessageView_WireShape(t *testing.T) {
 			t.Parallel()
 			var m MessageView
 			require.NoError(t, json.Unmarshal([]byte(want), &m))
+			v := reflect.ValueOf(m)
+			for _, f := range reflect.VisibleFields(v.Type()) {
+				if name == "full" {
+					require.False(t, v.FieldByIndex(f.Index).IsZero(), "fullMessage does not set %s; add its key", f.Name)
+				}
+			}
 			got, err := json.Marshal(m)
 			require.NoError(t, err)
 			require.Equal(t, want, string(got))
