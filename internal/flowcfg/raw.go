@@ -30,7 +30,7 @@ type rawFlow struct {
 	Manage        *rawManage    `yaml:"manage"`
 	Initial       string        `yaml:"initial"`
 	States        yaml.Node     `yaml:"states"`
-	// OutsideEdits is `outside_edits:`, compiled by [editLoader.outsideEdits].
+	// OutsideEdits is `outside_edits:`, compiled by editLoader.outsideEdits.
 	OutsideEdits yaml.Node `yaml:"outside_edits"`
 }
 
