@@ -3452,6 +3452,12 @@
       "reason": "Design: config shapes mirror app.yaml on purpose. TKT-ROK3IMR added direction to relation fields in all three types, which renamed this clump.",
       "at": "2026-12-22T18:15:00Z",
       "title": "The fields direction, property, relation, render, span, … and widget appear together in 3 types across 3 components."
+    },
+    "concepts.data_clump-4b178559855b": {
+      "state": "accepted",
+      "reason": "Design: metamodel.PropertyDef is the schema's property, realtime.PropertyDescription describes a message property, and apiwire's ChannelPropertySchema mirrors that on the wire, as the rule against leaking internal types asks. The clump is not new. The detector reports its 20 biggest clumps, and TKT-N0IKN9 splits FSStore and MemStore, which removes theirs, so this one moved up from place 21.",
+      "at": "2026-12-24T01:30:00Z",
+      "title": "The fields accept, list, max, required and values appear together in 3 types across 3 components."
     }
   },
   "labels": {},
