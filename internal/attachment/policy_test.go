@@ -65,8 +65,8 @@ func TestPolicy_ScanCommandRejectsOnPositive(t *testing.T) {
 	// A configured scan command IS the intent to scan, fail-closed.
 	m := policyMeta(
 		metamodel.PropertyDef{
-			Type:        metamodel.PropertyTypeFile,
-			FileOptions: metamodel.FileOptions{ScanCmd: []string{"false"}}, // always "infected"
+			Type:    metamodel.PropertyTypeFile,
+			ScanCmd: []string{"false"}, // always "infected"
 		},
 		nil,
 	)
@@ -83,8 +83,8 @@ func TestPolicy_ScanCommandCleanPasses(t *testing.T) {
 	}
 	m := policyMeta(
 		metamodel.PropertyDef{
-			Type:        metamodel.PropertyTypeFile,
-			FileOptions: metamodel.FileOptions{ScanCmd: []string{"true"}}, // always clean
+			Type:    metamodel.PropertyTypeFile,
+			ScanCmd: []string{"true"}, // always clean
 		},
 		nil,
 	)
@@ -104,7 +104,7 @@ func TestPolicy_ScanOffSkipsGlobalCommand(t *testing.T) {
 	}
 	// Global scan_cmd `false` would reject, but the property opts out → passes.
 	m := policyMeta(
-		metamodel.PropertyDef{Type: metamodel.PropertyTypeFile, FileOptions: metamodel.FileOptions{Scan: metamodel.ScanOff}},
+		metamodel.PropertyDef{Type: metamodel.PropertyTypeFile, Scan: metamodel.ScanOff},
 		&metamodel.AttachmentsConfig{ScanCmd: []string{"false"}},
 	)
 	r := newRunner(t)
@@ -126,7 +126,7 @@ func TestPolicy_TransformRewritesBytes(t *testing.T) {
 			Type: metamodel.PropertyTypeFile,
 			// `cat {in}` echoes the input → identity, but proves the transform
 			// path runs and replaces the stream.
-			FileOptions: metamodel.FileOptions{Transform: []metamodel.TransformStep{{Cmd: []string{"cat", templateIn}}}},
+			Transform: []metamodel.TransformStep{{Cmd: []string{"cat", templateIn}}},
 		},
 		nil,
 	)
@@ -164,11 +164,9 @@ func TestPolicy_ScanRunsBeforeTransform(t *testing.T) {
 	// the rejection (a transform error would have a different message).
 	m := policyMeta(
 		metamodel.PropertyDef{
-			Type: metamodel.PropertyTypeFile,
-			FileOptions: metamodel.FileOptions{
-				ScanCmd:   []string{"false"},
-				Transform: []metamodel.TransformStep{{Cmd: []string{"cat"}}},
-			},
+			Type:      metamodel.PropertyTypeFile,
+			ScanCmd:   []string{"false"},
+			Transform: []metamodel.TransformStep{{Cmd: []string{"cat"}}},
 		},
 		nil,
 	)

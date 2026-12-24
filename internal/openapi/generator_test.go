@@ -13,7 +13,7 @@ func TestGenerator_Generate(t *testing.T) {
 			"ticket": {
 				Label:       "Ticket",
 				LabelPlural: "Tickets",
-				TypeDocs:    metamodel.TypeDocs{Description: "A work item"},
+				Description: "A work item",
 				Properties: map[string]metamodel.PropertyDef{
 					"title":  {Type: "string", Required: true},
 					"status": {Type: "ticket-status"},

@@ -66,7 +66,7 @@ func runImagePolicy(
 }
 
 func fileProp(steps ...metamodel.TransformStep) metamodel.PropertyDef {
-	return metamodel.PropertyDef{Type: metamodel.PropertyTypeFile, FileOptions: metamodel.FileOptions{Transform: steps}}
+	return metamodel.PropertyDef{Type: metamodel.PropertyTypeFile, Transform: steps}
 }
 
 func imageStep(reencode string) metamodel.TransformStep {

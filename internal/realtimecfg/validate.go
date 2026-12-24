@@ -1130,13 +1130,11 @@ func facesRestricted(p *acl.Policy, entityType string) bool {
 // not a validator method because the validator is at its method budget.
 func fileSpec(key, name string, raw *rawProperty, add func(key, problem string)) *FileSpec {
 	spec := &FileSpec{MaxFiles: 1, MaxSize: realtimelimits.MaxFileBytes, Policy: metamodel.PropertyDef{
-		Type: metamodel.PropertyTypeFile,
-		FileOptions: metamodel.FileOptions{
-			Accept:    slices.Clone(raw.Accept),
-			Scan:      raw.Scan,
-			ScanCmd:   slices.Clone(raw.ScanCmd),
-			Transform: slices.Clone(raw.Transform),
-		},
+		Type:      metamodel.PropertyTypeFile,
+		Accept:    slices.Clone(raw.Accept),
+		Scan:      raw.Scan,
+		ScanCmd:   slices.Clone(raw.ScanCmd),
+		Transform: slices.Clone(raw.Transform),
 	}}
 	if raw.Max != nil {
 		if *raw.Max < 1 || *raw.Max > realtimelimits.MaxFilesPerMessage {

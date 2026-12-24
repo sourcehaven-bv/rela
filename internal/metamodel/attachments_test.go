@@ -47,7 +47,7 @@ func fileMetaCmd(globalCmd, propCmd []string, propScan ScanPolicy, hasFileProp b
 	}
 	props := map[string]PropertyDef{}
 	if hasFileProp {
-		props["doc"] = PropertyDef{Type: PropertyTypeFile, FileOptions: FileOptions{ScanCmd: propCmd, Scan: propScan}}
+		props["doc"] = PropertyDef{Type: PropertyTypeFile, ScanCmd: propCmd, Scan: propScan}
 	} else {
 		props["name"] = PropertyDef{Type: PropertyTypeString}
 	}
@@ -173,7 +173,7 @@ func TestHasConfiguredScan_NotInverseOfUnconfigured(t *testing.T) {
 	m := &Metamodel{
 		Entities: map[string]EntityDef{
 			"thing": {Properties: map[string]PropertyDef{
-				"scanned":   {Type: PropertyTypeFile, FileOptions: FileOptions{ScanCmd: []string{"clamdscan", "{in}"}}},
+				"scanned":   {Type: PropertyTypeFile, ScanCmd: []string{"clamdscan", "{in}"}},
 				"unscanned": {Type: PropertyTypeFile},
 			}},
 		},

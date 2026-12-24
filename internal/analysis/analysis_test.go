@@ -699,10 +699,10 @@ func TestFindUniqueViolations_ExternalRef(t *testing.T) {
 	meta := &metamodel.Metamodel{
 		Entities: map[string]metamodel.EntityDef{
 			"ticket": {Label: "Ticket", Properties: map[string]metamodel.PropertyDef{
-				"jira": {Type: metamodel.PropertyTypeExternalRef, ExternalRefOptions: metamodel.ExternalRefOptions{System: "jira"}},
+				"jira": {Type: metamodel.PropertyTypeExternalRef, System: "jira"},
 			}},
 			"bug": {Label: "Bug", Properties: map[string]metamodel.PropertyDef{
-				"issue": {Type: metamodel.PropertyTypeExternalRef, ExternalRefOptions: metamodel.ExternalRefOptions{System: "jira"}},
+				"issue": {Type: metamodel.PropertyTypeExternalRef, System: "jira"},
 			}},
 		},
 	}

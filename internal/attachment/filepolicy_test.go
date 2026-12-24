@@ -18,20 +18,20 @@ func TestPolicyFor(t *testing.T) {
 		wantAccept []string
 		wantScan   []string
 	}{
-		{"nil meta", nil, metamodel.PropertyDef{FileOptions: metamodel.FileOptions{ScanCmd: []string{"p"}}}, nil, []string{"p"}},
-		{"nil meta, scan off", nil, metamodel.PropertyDef{FileOptions: metamodel.FileOptions{ScanCmd: []string{"p"}, Scan: metamodel.ScanOff}}, nil, nil},
+		{"nil meta", nil, metamodel.PropertyDef{ScanCmd: []string{"p"}}, nil, []string{"p"}},
+		{"nil meta, scan off", nil, metamodel.PropertyDef{ScanCmd: []string{"p"}, Scan: metamodel.ScanOff}, nil, nil},
 		{"inherits global", &metamodel.Metamodel{Attachments: global}, metamodel.PropertyDef{},
 			[]string{"image/png"}, []string{"g"}},
 		{"accept replaces global", &metamodel.Metamodel{Attachments: global},
-			metamodel.PropertyDef{FileOptions: metamodel.FileOptions{Accept: []string{"application/pdf"}}}, []string{"application/pdf"}, []string{"g"}},
+			metamodel.PropertyDef{Accept: []string{"application/pdf"}}, []string{"application/pdf"}, []string{"g"}},
 		{"image uses the image types", &metamodel.Metamodel{Attachments: global},
 			metamodel.PropertyDef{Type: metamodel.PropertyTypeFile, Display: &metamodel.PropertyDisplay{Image: true}},
 			metamodel.ImageMIMETypes, []string{"g"}},
 		{"image keeps a narrower accept", nil,
-			metamodel.PropertyDef{Type: metamodel.PropertyTypeFile, FileOptions: metamodel.FileOptions{Accept: []string{"image/png"}},
+			metamodel.PropertyDef{Type: metamodel.PropertyTypeFile, Accept: []string{"image/png"},
 				Display: &metamodel.PropertyDisplay{Image: true}},
 			[]string{"image/png"}, nil},
-		{"scan off", &metamodel.Metamodel{Attachments: global}, metamodel.PropertyDef{FileOptions: metamodel.FileOptions{Scan: metamodel.ScanOff}},
+		{"scan off", &metamodel.Metamodel{Attachments: global}, metamodel.PropertyDef{Scan: metamodel.ScanOff},
 			[]string{"image/png"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

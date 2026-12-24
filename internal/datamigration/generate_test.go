@@ -184,10 +184,7 @@ func TestGenerate_ExternalRefStubs(t *testing.T) {
 	from := metaV1()
 	from.Entities["task"].Properties["jira"] = metamodel.PropertyDef{Type: "string"}
 	live := metaV1()
-	live.Entities["task"].Properties["jira"] = metamodel.PropertyDef{
-		Type:               metamodel.PropertyTypeExternalRef,
-		ExternalRefOptions: metamodel.ExternalRefOptions{System: "jira"},
-	}
+	live.Entities["task"].Properties["jira"] = metamodel.PropertyDef{Type: metamodel.PropertyTypeExternalRef, System: "jira"}
 	d, err := Generate(metamodel.NewShapeProjection(from), metamodel.NewShapeProjection(live), "jira refs", testNow())
 	if err != nil || d == nil {
 		t.Fatalf("Generate: %v, %v", d, err)
@@ -205,10 +202,7 @@ func TestGenerate_ExternalRefStubs(t *testing.T) {
 	}
 
 	moved := metaV1()
-	moved.Entities["task"].Properties["jira"] = metamodel.PropertyDef{
-		Type:               metamodel.PropertyTypeExternalRef,
-		ExternalRefOptions: metamodel.ExternalRefOptions{System: "linear"},
-	}
+	moved.Entities["task"].Properties["jira"] = metamodel.PropertyDef{Type: metamodel.PropertyTypeExternalRef, System: "linear"}
 	d, err = Generate(metamodel.NewShapeProjection(live), metamodel.NewShapeProjection(moved), "move system", testNow())
 	if err != nil || d == nil {
 		t.Fatalf("Generate: %v, %v", d, err)

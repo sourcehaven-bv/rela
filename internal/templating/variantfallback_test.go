@@ -24,7 +24,7 @@ func (m mapTemplates) EntityTemplates(_ context.Context, entityType string) ([]*
 
 func TestEntityTemplateFor_FallsBackToAbstractType(t *testing.T) {
 	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
-		"isms.task": {TypeInheritance: metamodel.TypeInheritance{Extends: "task"}},
+		"isms.task": {Extends: "task"},
 		"person":    {},
 	}}
 	store := mapTemplates{

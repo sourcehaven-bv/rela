@@ -20,7 +20,7 @@ func TestStringShaped(t *testing.T) {
 		{"decimal", m, PropertyDef{Type: PropertyTypeDecimal}, false},
 		{"decimal shadowed by a custom type name", &Metamodel{Types: map[string]CustomType{"decimal": {}}},
 			PropertyDef{Type: PropertyTypeDecimal}, false},
-		{"external ref", m, PropertyDef{Type: PropertyTypeExternalRef, ExternalRefOptions: ExternalRefOptions{System: "x"}}, false},
+		{"external ref", m, PropertyDef{Type: PropertyTypeExternalRef, System: "x"}, false},
 		{"string list", m, PropertyDef{Type: PropertyTypeString, List: true}, false},
 		{"nil metamodel, string", nil, PropertyDef{Type: PropertyTypeString}, true},
 		{"nil metamodel, custom type", nil, PropertyDef{Type: "status"}, false},

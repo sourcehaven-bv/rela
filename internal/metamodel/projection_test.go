@@ -15,7 +15,7 @@ func baseMetamodel() *Metamodel {
 		Entities: map[string]EntityDef{
 			"ticket": {
 				Label:           "Ticket",
-				TypeColors:      TypeColors{Color: "#ff0000"}, // churny (render-irrelevant to a stored value)
+				Color:           "#ff0000", // churny (render-irrelevant to a stored value)
 				DisplayProperty: "title",
 				PropertyOrder:   []string{"title", "status"},
 				Properties: map[string]PropertyDef{
