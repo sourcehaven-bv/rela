@@ -1306,15 +1306,20 @@ relations:
     default: $user
 ```
 
-`$user` needs `user_entity_type` in `acl.yaml`. The field starts empty when:
+`$user` needs `user_entity_type` in `acl.yaml`. Without it the field starts
+empty. The field also starts empty when:
 
 - the user has no entity;
 - the entity does not exist, or the user may not read it;
-- the entity's type does not fit the field.
+- the entity's type does not fit the field;
+- the default could not be looked up. The form then shows a warning.
 
-Only an outgoing relation takes a default, and only one field per relation in a
-form. The id cannot name a face. Editing an existing item never applies the
-default, and saving checks the user's rights as always.
+A value from a template, from a list's `assign` or from the link that opened the
+form wins over the default. Editing an existing item never applies the default,
+and saving checks the user's rights as always.
+
+Loading fails when an incoming relation has a default, when two fields of a form
+set one for the same relation, or when the id names a face.
 
 **Relation widget types:**
 
@@ -8740,7 +8745,7 @@ ui:
   deck:
     quick_entry:
       targets:
-        - prefix: task             # one unique word; case does not count
+        - prefix: task             # letters, digits, - and _; case does not count
           form: create_task_quick  # a create form
           list: inbox              # optional: the list whose assign fills the form
         - prefix: idea
@@ -8748,24 +8753,44 @@ ui:
       shortcut: CmdOrCtrl+Shift+Space   # optional, desktop app only
 ```
 
-With a single target, `form:` and `list:` can stand directly under
-`quick_entry:`, without `targets:` and without a prefix.
+A project with one target can also put `form:` and `list:` directly under
+`quick_entry:`, without `targets:`. That target has no prefix, so use `q`,
+`/quick` or its "New" entry.
 
 - In the command palette (`Cmd+K` or `Ctrl+K`), `task: buy milk` and Enter
   create a task named "buy milk". Shift+Enter opens the filled form instead.
-- Press `q` on any page, or open `/quick`, to start directly in create mode.
-  Text without a prefix goes to the first target.
-- Enter also opens the form when it cannot save the item as the form would, for
-  example when a required field is still empty.
-- A target whose type the user may not create is not shown.
+- Press `q`, or open `/quick`, to start directly in create mode. `q` does
+  nothing while a text field has the focus or a dialog is open. Text without a
+  prefix goes to the first target the user may create. The arrow keys choose
+  another.
 - In the desktop app, the shortcut works even when another application is in
-  front. It opens a small window on the active project. The window closes
-  after a save, unless there is a warning to read. Pressing the shortcut again
-  brings an open window to the front. When you switch projects, the shortcut
-  moves to the new project and an open window closes.
+  front. It opens a small window on the active project, in create mode, for all
+  targets. The window closes after a save, unless there is a warning to read.
+  Pressing the shortcut again brings an open window to the front. When you
+  switch projects, the shortcut moves to the new project and an open window
+  closes.
 
-The palette also finds the lists and pages in the user's sidebar, offers a "New"
-entry per target, and shows the `toolbar_actions` of those lists.
+The text goes to the title property of the type, or else to the first plain text
+field of the form. Enter opens the form instead of saving when:
+
+- no text was typed;
+- a required field is still empty, or the user must type the id;
+- the defaults cannot be loaded, or a relation default gives nothing;
+- the server refuses the item.
+
+A user without an entity is the exception to a default that gives nothing. The
+item is then saved with that relation empty, and a message names the field.
+
+A target is not shown when the user may not create its type, or when the
+workspace is read-only.
+
+The palette also offers a "New" entry per target, which opens the form. While
+the user types, it finds matching lists and pages from their sidebar, and the
+`toolbar_actions` of those lists that they may run.
+
+Loading fails when `targets:` is empty or stands next to `form:` or `list:`,
+when a prefix is missing, invalid or used twice, or when a form or list does not
+exist.
 
 When `list:` is set, the form is filled in with that list's `assign`, so a new
 item lands in the list. The list must have an `assign` block and the same
