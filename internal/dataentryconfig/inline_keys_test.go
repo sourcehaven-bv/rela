@@ -10,6 +10,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// notEncoded marks a type that is never encoded as JSON.
+const notEncoded = "-"
+
 // TestInlineGroupsKeepKeys pins the keys of the types whose fields sit in
 // inline groups, and the order of those keys. A group must not nest its keys
 // under its own name, and must not move them.
@@ -62,13 +65,23 @@ func TestInlineGroupsKeepKeys(t *testing.T) {
 				"matrix_columns tone_by colors rows_label columns_label rows_order columns_order " +
 				"match width hide_empty permission scope records",
 		},
+		{
+			name:  "Config",
+			value: &Config{},
+			json:  notEncoded,
+			yaml: "version app git palette styles forms lists queries views entity_views " +
+				"kanbans calendars gantts sankeys grids documents feeds caldav dashboard " +
+				"dashboards commands actions webhooks navigation spaces builtins pages " +
+				"next_action_bands next_actions next_action_surfaces account piles " +
+				"relation_toggles header_buttons list_buttons entity_panels channels ui",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setEveryField(reflect.ValueOf(tc.value).Elem())
 			if got := yamlKeys(t, tc.value); got != tc.yaml {
 				t.Errorf("YAML keys are %q, want %q", got, tc.yaml)
 			}
-			if got := jsonKeys(t, tc.value); got != tc.json {
+			if got := jsonKeys(t, tc.value); tc.json != notEncoded && got != tc.json {
 				t.Errorf("JSON keys are %q, want %q", got, tc.json)
 			}
 		})
