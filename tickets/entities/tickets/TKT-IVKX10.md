@@ -27,3 +27,17 @@ conversions.
 The PostgreSQL run produced 137 diagrams for 137 requests. A missing identity
 can be rejected before the handler runs. Keep the weekly issue open until the
 scanner confirms which handler traces still need coverage.
+
+## 24 December 2026 follow-up for GitHub #34
+
+Most of the 35 findings had been accepted before under other ids: the move of
+the handlers to `internal/httpapi` changed them. Most of the others were entry
+points or guards missing from the traces. An entry point called from its own
+package was not drawn, so archplan reported it as never called. The diagram step now always draws
+declared entry points, as it did for guards. The write mode guard was declared
+on a function that runs once at startup; the declaration moved to the check
+that runs per request.
+
+New requests cover changesets, event subscriptions, a webhook, copies and the
+relations of a policy and of a hidden risk. The other findings are accepted in
+`.archplan/baseline.json`, each with a reason.

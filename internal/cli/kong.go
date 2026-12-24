@@ -50,8 +50,8 @@ var (
 )
 
 // GlobalFlags are the flags every command accepts. kong embeds them in [CLI],
-// so they parse as top-level flags and read as cli.Project, cli.RunAs and so
-// on. Keeping them in one struct keeps [CLI] at one field per subcommand.
+// so they parse as top-level flags and read as cli.Project, cli.RunAs and
+// so on.
 //
 // `--run-as` and `--tenant` are global because they name the identity and the
 // tenant of every command that acts, and a per-command flag would have to be
@@ -65,68 +65,9 @@ type GlobalFlags struct {
 	Tenant  string `name:"tenant" env:"RELA_TENANT" help:"Org id of the tenant to act in, in tenant mode (RELA_TENANT_MODE=1; required there for every data command)."`
 }
 
-// CLI is the kong-parsed root.
-//
-// 49 exported fields (4 global flags + 45 subcommands) — a documented
-// structural exception to the 20-field load line, not a ratchet target
-// (TKT-NS3XPE). The count is dictated by kong's one-field-per-subcommand
-// binding convention: the subcommand fields are dispatched by kong and read
-// by nothing else, and the 4 globals are read once, in runKong. The width is
-// therefore not a coupling surface, and the pinned directive still prevents
-// unmanaged growth. Same treatment AGENTS.md gives the store
-// implementations' mandated interface.
-//
-// Raised 46 → 47 for `secrets` (TKT-RX7I97). Splitting was preferred per
-// AGENTS.md and rejected: the field count is one-per-subcommand, so the only
-// way to shed fields is to nest EXISTING commands (the history/restore/purge
-// six are the obvious candidates), and that renames user-facing commands —
-// out of scope for a secrets-hygiene change. `secrets` is itself a sub-struct
-// holding its subcommand, so it adds one field rather than one per verb.
-//
-// Raised 47 → 48 for `dev` (TKT-1U8XYN), a sub-struct grouping developer
-// tooling (`dev seed` today), so later developer commands nest under it
-// rather than adding fields here.
-//
-// Raised 48 → 49 for `classification` (TKT-8UCV32), a sub-struct holding
-// sync and lint, so later verbs (report) nest under it.
-//
-// Raised 49 → 50 for `history-tag` (TKT-VO6VG9). It sits beside history,
-// restore and history-purge, which are top-level too; nesting one history
-// verb under a sub-struct would split that family across two shapes.
-//
-// Raised 50 → 51 for `token` (TKT-01KZSO): a verb family of its own, like
-// secrets, with no existing group to nest under.
-//
-// Raised 51 → 52 for `lease` (TKT-B610IP): a verb family of its own
-// (claim, renew, release, list), like token, with no existing group to nest
-// under.
-//
-// Raised 52 → 54 for `channel` and `--run-as` (TKT-76G6M7). `channel` is a
-// verb family of its own (list, read, post, edit, remove, create, watch),
-// like lease. `--run-as` is a global flag because it names the identity of
-// every command that acts as one, and a per-command flag would have to be
-// repeated on each of them.
-//
-// Raised 54 → 55 for `reconcile` (TKT-0Y566OJ), a verb family that compares
-// this project with a remote rela.
-//
-// Lowered to 51 when the global flags moved into the embedded [GlobalFlags]
-// (TKT-M3SHYE0), which made room for `--tenant` without raising the line.
-//
-// Raised 51 → 52 for `test` (TKT-UO8UIGO), which runs the project's Lua
-// tests on in-memory worlds; it is a top-level verb like `validate`.
-//
-// Raised 52 → 53 for `audit` (TKT-USQBMG6), which verifies, prunes and
-// imports the database audit log; a top-level verb like `history-purge`.
-//
-// Raised 53 → 54 for `records` (TKT-EV8U8T4), a verb family like `lease`.
-//
-// Raised 54 → 55 for `config` (TKT-I38VRBP), the read-only view of the config
-// pipeline, a verb family like `acl`.
-//
-// Raised 55 → 56 for `proposals` (TKT-K5NDTA8), a verb family like `lease`.
-//
-//plimsoll:max-fields=56
+// CLI is the kong-parsed root. kong reads the embedded groups as if their
+// fields stood here, and `rela --help` lists the commands in field order. A
+// command that fits no group stays a field of CLI.
 type CLI struct {
 	GlobalFlags `embed:""`
 
@@ -146,28 +87,52 @@ type CLI struct {
 	// with no grant check — the operator's shell is the trust boundary, as
 	// for `db migrate` and `history-purge`.
 
-	// Subcommands.
-	Version    VersionCmd    `cmd:"" help:"Print version information."`
-	Init       InitCmd       `cmd:"" help:"Initialize a new rela project."`
-	Apps       AppsCmd       `cmd:"" help:"Manage custom data-entry apps."`
-	Migrate    MigrateCmd    `cmd:"" help:"Migrate project files to current schema."`
-	Completion CompletionCmd `cmd:"" help:"Generate shell completion scripts."`
-	Mcp        McpCmd        `cmd:"" name:"mcp" help:"Start the MCP server."`
-	Db         DBCmd         `cmd:"" name:"db" help:"Manage the project database (postgres and sqlite builds)."`
-	Dev        DevCmd        `cmd:"" help:"Developer tooling (seed generated data)."`
-	Flow       FlowCmd       `cmd:"" help:"Run an interactive Lua flow, or check the flows in flows.yaml."`
-	Validate   ValidateCmd   `cmd:"" help:"Validate project configuration files."`
-	Test       TestCmd       `cmd:"" help:"Run the project's Lua tests (tests/*.test.lua) on in-memory worlds."`
+	ProjectCommands      `embed:""`
+	EntityCommands       `embed:""`
+	GraphCommands        `embed:""`
+	SchemaCommands       `embed:""`
+	Rename               RenameCmd `cmd:"" help:"Rename entities or relations."`
+	HistoryCommands      `embed:""`
+	Token                TokenCmd `cmd:"" help:"Manage the OAuth tokens connector scripts use (sqlite or postgres build)."`
+	Audit                AuditCmd `cmd:"" help:"Verify, prune or import the database audit log (sqlite or postgres build)."`
+	HistoryAdminCommands `embed:""`
+	AttachmentCommands   `embed:""`
+	ScriptCommands       `embed:""`
+	Renumber             RenumberCmd `cmd:"" help:"Renumber managed order properties on orderable relations."`
+	Secrets              SecretsCmd  `cmd:"" help:"Inspect how project secrets are supplied."`
+	Records              RecordsCmd  `cmd:"" help:"Append, list and aggregate record rows, and expire them past retention."`
+	SharingCommands      `embed:""`
+}
 
+// ProjectCommands set up, serve and check a project.
+type ProjectCommands struct {
+	Version        VersionCmd        `cmd:"" help:"Print version information."`
+	Init           InitCmd           `cmd:"" help:"Initialize a new rela project."`
+	Apps           AppsCmd           `cmd:"" help:"Manage custom data-entry apps."`
+	Migrate        MigrateCmd        `cmd:"" help:"Migrate project files to current schema."`
+	Completion     CompletionCmd     `cmd:"" help:"Generate shell completion scripts."`
+	Mcp            McpCmd            `cmd:"" name:"mcp" help:"Start the MCP server."`
+	Db             DBCmd             `cmd:"" name:"db" help:"Manage the project database (postgres and sqlite builds)."`
+	Dev            DevCmd            `cmd:"" help:"Developer tooling (seed generated data)."`
+	Flow           FlowCmd           `cmd:"" help:"Run an interactive Lua flow, or check the flows in flows.yaml."`
+	Validate       ValidateCmd       `cmd:"" help:"Validate project configuration files."`
+	Test           TestCmd           `cmd:"" help:"Run the project's Lua tests (tests/*.test.lua) on in-memory worlds."`
 	Classification ClassificationCmd `cmd:"" help:"Maintain classification.yaml, the data classification overlay."`
+}
 
-	Show      ShowCmd      `cmd:"" help:"Show entity details."`
-	List      ListCmd      `cmd:"" help:"List entities."`
-	Create    CreateCmd    `cmd:"" help:"Create a new entity."`
-	Update    UpdateCmd    `cmd:"" help:"Update an entity."`
-	Delete    DeleteCmd    `cmd:"" help:"Delete an entity."`
-	Link      LinkCmd      `cmd:"" help:"Create a relation between entities."`
-	Unlink    UnlinkCmd    `cmd:"" help:"Remove a relation between entities."`
+// EntityCommands read and write entities and relations.
+type EntityCommands struct {
+	Show   ShowCmd   `cmd:"" help:"Show entity details."`
+	List   ListCmd   `cmd:"" help:"List entities."`
+	Create CreateCmd `cmd:"" help:"Create a new entity."`
+	Update UpdateCmd `cmd:"" help:"Update an entity."`
+	Delete DeleteCmd `cmd:"" help:"Delete an entity."`
+	Link   LinkCmd   `cmd:"" help:"Create a relation between entities."`
+	Unlink UnlinkCmd `cmd:"" help:"Remove a relation between entities."`
+}
+
+// GraphCommands walk, export, import and format the whole graph.
+type GraphCommands struct {
 	Trace     TraceCmd     `cmd:"" help:"Trace dependencies between entities."`
 	Graph     GraphCmd     `cmd:"" help:"Export graph to Graphviz DOT format."`
 	Export    ExportCmd    `cmd:"" help:"Export entities in JSON, CSV, or YAML format."`
@@ -175,37 +140,53 @@ type CLI struct {
 	Import    ImportCmd    `cmd:"" help:"Import entities and relations from JSON, YAML or CSV, or through a mapping in imports/."`
 	Fmt       FmtCmd       `cmd:"" help:"Format entity and relation files."`
 	Normalize NormalizeCmd `cmd:"" help:"Normalize markdown headers in entity files."`
-	Schema    SchemaCmd    `cmd:"" help:"View the metamodel schema."`
-	Template  TemplateCmd  `cmd:"" help:"Manage entity and relation templates."`
-	Analyze   AnalyzeCmd   `cmd:"" help:"Analyze the entity graph."`
-	ACL       ACLCmd       `cmd:"" name:"acl" help:"Audit the ACL policy (acl.yaml)."`
-	Config    ConfigCmd    `cmd:"" help:"Show how the configuration is built from its steps (read-only)."`
-	Rename    RenameCmd    `cmd:"" help:"Rename entities or relations."`
-	History   HistoryCmd   `cmd:"" help:"Show an entity's version history (postgres build)."`
-	Restore   RestoreCmd   `cmd:"" help:"Restore an entity to a past version (postgres build)."`
+}
 
+// SchemaCommands show and check the schema, templates, policy and configuration.
+type SchemaCommands struct {
+	Schema   SchemaCmd   `cmd:"" help:"View the metamodel schema."`
+	Template TemplateCmd `cmd:"" help:"Manage entity and relation templates."`
+	Analyze  AnalyzeCmd  `cmd:"" help:"Analyze the entity graph."`
+	ACL      ACLCmd      `cmd:"" name:"acl" help:"Audit the ACL policy (acl.yaml)."`
+	Config   ConfigCmd   `cmd:"" help:"Show how the configuration is built from its steps (read-only)."`
+}
+
+// HistoryCommands show and restore past versions.
+type HistoryCommands struct {
+	History         HistoryCmd         `cmd:"" help:"Show an entity's version history (postgres build)."`
+	Restore         RestoreCmd         `cmd:"" help:"Restore an entity to a past version (postgres build)."`
 	RelationHistory RelationHistoryCmd `cmd:"" name:"relation-history" help:"Show a relation's version history (postgres build)."`
 	RelationRestore RelationRestoreCmd `cmd:"" name:"relation-restore" help:"Restore a relation to a past version (postgres build)."`
+}
 
-	Token                TokenCmd                `cmd:"" help:"Manage the OAuth tokens connector scripts use (sqlite or postgres build)."`
-	Audit                AuditCmd                `cmd:"" help:"Verify, prune or import the database audit log (sqlite or postgres build)."`
+// HistoryAdminCommands tag and purge stored versions.
+type HistoryAdminCommands struct {
 	HistoryTag           HistoryTagCmd           `cmd:"" name:"history-tag" help:"Set, move or delete a version tag on an entity (postgres or sqlite build)."`
 	HistoryPurge         HistoryPurgeCmd         `cmd:"" name:"history-purge" help:"Hard-delete an entity's version history for compliance (postgres build; irreversible)."`
 	RelationHistoryPurge RelationHistoryPurgeCmd `cmd:"" name:"relation-history-purge" help:"Hard-delete a relation's version history for compliance (postgres build; irreversible)."`
-	Attach               AttachCmd               `cmd:"" help:"Attach file(s) to an entity."`
-	Attachments          AttachmentsCmd          `cmd:"" help:"List attachments for an entity."`
-	Detach               DetachCmd               `cmd:"" help:"Remove the attachment from an entity property."`
-	Gc                   GcCmd                   `cmd:"" name:"gc" help:"Garbage collect orphaned files."`
-	Script               ScriptCmd               `cmd:"" help:"Execute a Lua script against the graph."`
-	Scheduler            SchedulerCmd            `cmd:"" help:"Run scheduled Lua tasks."`
-	Renumber             RenumberCmd             `cmd:"" help:"Renumber managed order properties on orderable relations."`
-	Secrets              SecretsCmd              `cmd:"" help:"Inspect how project secrets are supplied."`
-	Records              RecordsCmd              `cmd:"" help:"Append, list and aggregate record rows, and expire them past retention."`
-	Lease                LeaseCmd                `cmd:"" help:"Claim, renew, release and list advisory leases on entities."`
-	Channel              ChannelCmd              `cmd:"" help:"List, read, post to and watch the realtime channels on an entity."`
-	Reconcile            ReconcileCmd            `cmd:"" help:"Compare this project with a remote rela."`
-	Proposals            ProposalsCmd            `cmd:"" help:"Maintain the changes that automated writers proposed."`
-	Remote               RemoteCmd               `cmd:"" help:"Pull from the remotes in remotes.yaml."`
+}
+
+// AttachmentCommands manage the files attached to entities.
+type AttachmentCommands struct {
+	Attach      AttachCmd      `cmd:"" help:"Attach file(s) to an entity."`
+	Attachments AttachmentsCmd `cmd:"" help:"List attachments for an entity."`
+	Detach      DetachCmd      `cmd:"" help:"Remove the attachment from an entity property."`
+	Gc          GcCmd          `cmd:"" name:"gc" help:"Garbage collect orphaned files."`
+}
+
+// ScriptCommands run Lua scripts.
+type ScriptCommands struct {
+	Script    ScriptCmd    `cmd:"" help:"Execute a Lua script against the graph."`
+	Scheduler SchedulerCmd `cmd:"" help:"Run scheduled Lua tasks."`
+}
+
+// SharingCommands coordinate work with other users, agents and remotes.
+type SharingCommands struct {
+	Lease     LeaseCmd     `cmd:"" help:"Claim, renew, release and list advisory leases on entities."`
+	Channel   ChannelCmd   `cmd:"" help:"List, read, post to and watch the realtime channels on an entity."`
+	Reconcile ReconcileCmd `cmd:"" help:"Compare this project with a remote rela."`
+	Proposals ProposalsCmd `cmd:"" help:"Maintain the changes that automated writers proposed."`
+	Remote    RemoteCmd    `cmd:"" help:"Pull from the remotes in remotes.yaml."`
 }
 
 // VersionCmd needs no services.

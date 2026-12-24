@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
 // The siblings roll-up has pgstore's shape. A climb is the along walk of
@@ -32,13 +31,6 @@ type siblingNode struct {
 // rollupSiblings is [Store.Rollup] for a siblings query.
 func rollupSiblings(ctx context.Context, s *Store, q store.RollupQuery) (map[string]store.RollupResult, error) {
 	w := q.Siblings
-	for _, nodes := range []map[string]store.AlongNode{w.Parents, w.Siblings} {
-		for _, node := range nodes {
-			if err := graphquerynaive.CheckEndpointShape(node.Gate); err != nil {
-				return nil, err
-			}
-		}
-	}
 	sqlText, args, ok := buildSiblingsSQL(q)
 	climb, stmts, climbOK := siblingClimbSQL(q)
 	if !ok || !climbOK {

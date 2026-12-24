@@ -432,39 +432,9 @@ type Watcher interface {
 
 // Server wraps the MCP server with rela-specific state.
 //
-// TODO(TKT-N0IKN9): Server started this arc over the 40-method load line;
-// it is under it now (25 methods). The directive stays pinned to the actual
-// count so extraction gains cannot silently erode; ratchet it further as
-// the remaining handler clusters move out.
-//
-// 48 → 49: [Server.HTTPHandler] (TKT-BDG8U9). It belongs on Server — it
-// exposes THIS server over a second transport, the peer of [Server.Serve] —
-// and it is the only method the remote endpoint added: the stateless-transport
-// choice lives inside it, and the wiring site holds an http.Handler rather
-// than reaching for the SDK.
-//
-// 49 → 38 (TKT-YUETL7): the type-name helpers moved to typeResolver (they
-// need only the metamodel) and the trace/export tool handlers moved to
-// traceHandler / exportHandler (store + tracer, and store + resolver,
-// respectively). Each is a field below, wired from Deps in [NewServer];
-// registerTools points the affected AddTool lines at the field's methods.
-//
-// 38 → 25 (TKT-MGNE5L): the lua tools moved to luaHandler (the sole user of
-// Lua deps / ProjectRoot), the schema tools + resource reads
-// to schemaResourceHandler (store + metamodel), and the prompt handlers to
-// promptHandler (store + metamodel + tracer + resolver). register* stay on
-// Server and point at the fields' methods. The remaining handlers genuinely
-// span deps — the next TKT-N0IKN9 slice.
-//
-// 25 → 27 (TKT-NU247U): [Server.ReloadDeps] and the unexported deps accessor.
-// Both are the reload seam itself — ReloadDeps is the capability, and deps()
-// is what makes every handler read the CURRENT snapshot instead of one baked
-// in at construction. The six handler-group accessors that would also have
-// landed here are free functions ([group], [setDeps], [bind]) precisely to
-// keep this number from moving further; ratchet it back down with the
-// remaining handler clusters.
-//
-//plimsoll:max-methods=27
+// Handler clusters live on their own types (see [handlerSet]), wired from
+// Deps in [NewServer]. The register* functions point the tool registrations
+// at them.
 type Server struct {
 	mcp       *mcpgo.Server
 	logger    *slog.Logger

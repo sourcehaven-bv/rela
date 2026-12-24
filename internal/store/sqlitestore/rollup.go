@@ -44,6 +44,9 @@ func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]sto
 	if err := store.ValidateRollupQuery(q); err != nil {
 		return nil, err
 	}
+	if err := graphquerynaive.CheckRollupShape(q); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(rollupTimeout.Load()))
 	defer cancel()
 	if q.Siblings != nil {
@@ -51,14 +54,6 @@ func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]sto
 	}
 	if q.Along != nil {
 		return rollupAlong(ctx, s, q)
-	}
-	if err := graphquerynaive.CheckEndpointShape(q.Related); err != nil {
-		return nil, err
-	}
-	for _, step := range q.Path {
-		if err := graphquerynaive.CheckEndpointShape(step.Through); err != nil {
-			return nil, err
-		}
 	}
 	out := map[string]store.RollupResult{}
 	if len(q.Sources) == 0 {

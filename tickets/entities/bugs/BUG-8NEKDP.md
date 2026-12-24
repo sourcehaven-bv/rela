@@ -7,11 +7,15 @@ priority: medium
 status: wont-fix
 ---
 
-> Closed as working as designed (2026-12-20). A query scope or list
-> `condition:` that reads a property some role can hide with `visible:` is an
-> accepted channel: the read gate runs first, so the scope only narrows rows
-> the reader may already read, and `appbuild.QueryScopeVisibilityConflicts`
-> warns the operator at load. See the doc comment on that function.
+> Closed as working as designed (2026-12-20). A query scope that reads a
+> property some role can hide with `visible:` is an accepted channel: the read
+> gate runs first, so the scope only narrows rows the reader may already read,
+> and `appbuild.QueryScopeVisibilityConflicts` warns the operator at load. See
+> the doc comment on that function.
+>
+> This does not cover a list `condition:`. That judges the redacted row
+> (`applyViewCondition`), so a hidden value cannot decide whether a row
+> appears. Keep that redaction.
 
 ## Reproduction
 
