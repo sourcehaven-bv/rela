@@ -17,7 +17,7 @@ import (
 //
 // # Single-entity reads
 //
-// [ScriptReader.GetAddress] and [ScriptReader.Family] go through the wrapped
+// ScriptReader.GetAddress and ScriptReader.Family go through the wrapped
 // Reader's [Resolver]. A script names an entity by address and no type, so
 // the reader first reads the STORED type from one content-free header, then
 // calls the typed resolver with it. Claiming the stored type keeps the

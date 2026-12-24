@@ -80,7 +80,7 @@ func (a *addressReader) ResolveHeaders(ctx context.Context, refs []entity.Ref) m
 	return a.res.ResolveHeaders(a.bind(ctx), worldIn(ctx, a.world), refs)
 }
 
-// ResolveHeadersErr is [ScriptReader.ResolveHeaders] with a failed header
+// ResolveHeadersErr is ScriptReader.ResolveHeaders with a failed header
 // read, or an unset world, returned instead of answered as misses. See
 // [Resolver.ResolveHeadersErr].
 func (a *addressReader) ResolveHeadersErr(

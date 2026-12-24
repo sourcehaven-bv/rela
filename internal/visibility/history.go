@@ -60,7 +60,7 @@ func (r *UnrestrictedReader) WithHistory(
 // EntityVersions returns the version timeline of the entity face addr names,
 // oldest first, for a caller who may read that face now (TKT-EC7F65).
 //
-// The face is resolved by the same gated read as [ScriptReader.GetAddress],
+// The face is resolved by the same gated read as ScriptReader.GetAddress,
 // so a hidden, missing or deleted entity is [store.ErrNotFound], and the
 // timeline is the lineage of the face that read served. A store that keeps no
 // history answers [store.ErrHistoryUnsupported] before the address is looked
