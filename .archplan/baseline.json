@@ -2553,6 +2553,18 @@
       "at": "2026-11-05T15:03:17Z",
       "title": "The fields border_color, color, default_sort, description, extends, … and properties appear together in 2 types across 2 components."
     },
+    "concepts.data_clump-2561ecc52e82": {
+      "state": "accepted",
+      "reason": "Design: apiwire's PropertyDef mirrors metamodel.PropertyDef on purpose, as the rule against leaking storage types asks. The clump is not new: TKT-0BB8P9Z moved system into ExternalRefOptions, which renamed it (was concepts.data_clump-671cd149d671).",
+      "at": "2026-12-24T01:33:29Z",
+      "title": "The fields default, description, display, labels, list, … and values appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-d4a6a4e20997": {
+      "state": "accepted",
+      "reason": "Design: both types write JSON Schema keywords, one for the OpenAPI document and one for realtime properties, so the names come from that standard. The clump is not new. The detector reports its 20 biggest clumps, and TKT-0BB8P9Z shrinks one, so this one moved up.",
+      "at": "2026-12-24T02:50:00Z",
+      "title": "The fields additional_properties, description, enum, format, items, … and required appear together in 2 types across 2 components."
+    },
     "types.synonyms-2e9a694c3bb2": {
       "state": "accepted",
       "reason": "Design: flows.yaml states mirror channel session states on purpose; both compile onto the shared internal/flow engine, TKT-XHANLJU",
@@ -3471,11 +3483,11 @@
       "at": "2026-12-24T00:38:47Z",
       "title": "The entry point handleV1Sidebar is never called in the traces."
     },
-    "concepts.data_clump-2561ecc52e82": {
+    "concepts.data_clump-4b178559855b": {
       "state": "accepted",
-      "reason": "Design: apiwire's PropertyDef mirrors metamodel.PropertyDef on purpose, as the rule against leaking storage types asks. The clump is not new: TKT-0BB8P9Z moved system into ExternalRefOptions, which renamed it (was concepts.data_clump-671cd149d671).",
-      "at": "2026-12-24T01:33:29Z",
-      "title": "The fields default, description, display, labels, list, … and values appear together in 2 types across 2 components."
+      "reason": "Design: metamodel.PropertyDef is the schema's property, realtime.PropertyDescription describes a message property, and apiwire's ChannelPropertySchema mirrors that on the wire, as the rule against leaking internal types asks. The clump is not new. The detector reports its 20 biggest clumps, and TKT-N0IKN9 splits FSStore and MemStore, which removes theirs, so this one moved up from place 21.",
+      "at": "2026-12-24T01:30:00Z",
+      "title": "The fields accept, list, max, required and values appear together in 3 types across 3 components."
     }
   },
   "labels": {},

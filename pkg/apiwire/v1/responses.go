@@ -1140,10 +1140,22 @@ type AppConfig struct {
 
 // QuickEntry is [AppConfig.QuickEntry]: the form a quick capture opens, an
 // optional list whose `assign:` fills its defaults, and the desktop hotkey.
+//
+// Targets holds every form of a project with several, the default first. Form
+// and List then repeat the first one, for a client that does not read Targets.
 type QuickEntry struct {
-	Form     string `json:"form"`
-	List     string `json:"list,omitempty"`
-	Shortcut string `json:"shortcut,omitempty"`
+	Form     string             `json:"form"`
+	List     string             `json:"list,omitempty"`
+	Shortcut string             `json:"shortcut,omitempty"`
+	Targets  []QuickEntryTarget `json:"targets,omitempty"`
+}
+
+// QuickEntryTarget is one form of [QuickEntry.Targets]. The user picks it by
+// typing Prefix and a colon before the text.
+type QuickEntryTarget struct {
+	Prefix string `json:"prefix"`
+	Form   string `json:"form"`
+	List   string `json:"list,omitempty"`
 }
 
 // AppAbout is [AppConfig.About].

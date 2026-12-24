@@ -22,4 +22,7 @@ palette. Accept several quick entry targets and retain single-form config. Use
 the first target for text without a prefix.
 - Verify the browser and desktop shortcuts, no-user case and restricted roles.
 
-The assign change covers the first item. The rest remains open.
+- The guide describes the form default and the quick entry targets.
+
+The assign change covers the first item. TKT-EQ25XCT covers the server part of
+the second. The rest remains open.

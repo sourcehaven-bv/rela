@@ -1057,6 +1057,8 @@ func validateForms(cfg *Config, meta *metamodel.Metamodel) []string {
 			}
 		}
 
+		errs = append(errs, checkRelationDefaults(formID, form, meta)...)
+
 		// Side-panel sections carry ViewSectionField, the same struct used by
 		// views — so they carry `span` too, and executeSidePanel renders them
 		// through the same buildSections path. Nothing else in this file

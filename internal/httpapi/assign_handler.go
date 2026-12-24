@@ -22,7 +22,8 @@ import (
 // assignPath serves list and page `assign:` blocks (TKT-FGE5G3I).
 //
 // GET  ?list=ID or ?page=ID&target=ID answers the resolved values, which the
-// SPA uses as a create form's prefill.
+// SPA uses as a create form's prefill. ?form=ID answers the relation defaults
+// of a form in the same shape; see [formDefaults].
 // POST {list|page, target, entities} writes them to each entity and answers
 // per entity whether the write landed and, for a list, whether the entity now
 // belongs to the list.
@@ -40,6 +41,8 @@ type assignRequest struct {
 	Page     string   `json:"page,omitempty"`
 	Target   string   `json:"target,omitempty"`
 	Entities []string `json:"entities,omitempty"`
+	// Form is for a GET only: a form default is never written to a row.
+	Form string `json:"form,omitempty"`
 }
 
 // assignValues is the resolved block: the GET answer and the PATCH body of
@@ -84,7 +87,7 @@ func handleV1Assign(a *App, w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
-		req = assignRequest{List: q.Get("list"), Page: q.Get("page"), Target: q.Get("target")}
+		req = assignRequest{List: q.Get("list"), Page: q.Get("page"), Target: q.Get("target"), Form: q.Get("form")}
 	case http.MethodPost:
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxAssignBody+1))
 		if err != nil || len(body) > maxAssignBody {
@@ -93,6 +96,10 @@ func handleV1Assign(a *App, w http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			writeV1Error(w, r, http.StatusBadRequest, "invalid_json", "Invalid JSON body", err.Error())
+			return
+		}
+		if req.Form != "" {
+			writeV1Error(w, r, http.StatusBadRequest, "bad_request", "form is for a GET only", "")
 			return
 		}
 		if len(req.Entities) == 0 || len(req.Entities) > maxAssignEntities {
@@ -107,7 +114,11 @@ func handleV1Assign(a *App, w http.ResponseWriter, r *http.Request) {
 	}
 
 	s := a.State()
-	vals, status, code, err := resolveAssign(r.Context(), a, s, req, time.Now())
+	resolve := resolveAssign
+	if req.Form != "" {
+		resolve = resolveFormDefaults
+	}
+	vals, status, code, err := resolve(r.Context(), a, s, req, time.Now())
 	if err != nil {
 		if status >= http.StatusInternalServerError {
 			writeInternalError(w, r, code, "Assign failed", err)
@@ -215,13 +226,16 @@ func assignValuesOf(
 			continue
 		}
 		relDef, _ := s.Meta.GetRelationDef(rel)
-		if relDef != nil && relDef.MaxOutgoing != nil && *relDef.MaxOutgoing == 1 {
-			vals.Relations[rel] = assignRelationOps{Data: []assignPeer{peer}}
-		} else {
-			vals.Relations[rel] = assignRelationOps{Add: []assignPeer{peer}}
-		}
+		vals.Relations[rel] = assignOps(relDef, peer)
 	}
 	return vals, nil
+}
+
+func assignOps(def *metamodel.RelationDef, peer assignPeer) assignRelationOps {
+	if def != nil && def.MaxOutgoing != nil && *def.MaxOutgoing == 1 {
+		return assignRelationOps{Data: []assignPeer{peer}}
+	}
+	return assignRelationOps{Add: []assignPeer{peer}}
 }
 
 func assignProperty(
