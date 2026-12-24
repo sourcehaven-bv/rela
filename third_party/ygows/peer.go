@@ -58,6 +58,9 @@ type peer struct {
 	identity          any           // ConnectionConfig.Identity, handed to OnPeerUpdate; set and read on the read loop
 	hocuspocusFraming bool          // #104: docName-prefixed framing for this connection
 	inputClosed       atomic.Bool   // set before the server closes, or starts to close, the connection while the read loop runs; the read loop drops input from then on
+	// askedForRest is set from a SyncStep1 sent after a trip of
+	// Server.MaxIntegrateScan until the peer's next SyncStep2.
+	askedForRest atomic.Bool
 	// ctx is the request context ServeHTTP served this connection on, which
 	// Server.OnTokenAuthContext receives; closeConn and ServeHTTP's return
 	// cancel it.
@@ -280,10 +283,10 @@ func (p *peer) handleMessage(data []byte) {
 // room already holds everything in it and 0 otherwise, which is how
 // @hocuspocus/server answers when the update decodes. Two differences: (1) an
 // update the room does not fully apply (ApplyUpdateV1 fails: its V1 bytes do
-// not decode, or it overflows MaxPendingItems) is answered 0, where
-// @hocuspocus/server answers 1, since Yjs has no pending cap and y-protocols
-// swallows the decode error; 1 would tell the client the room holds an edit it
-// does not. Whatever part of such an update did integrate is still broadcast,
+// not decode, it overflows MaxPendingItems, or it passes MaxIntegrateScan) is
+// answered 0, where @hocuspocus/server answers 1, since Yjs has no pending cap
+// and y-protocols swallows the decode error; 1 would tell the client the room
+// holds an edit it does not. Whatever part of such an update did integrate is still broadcast,
 // on either framing. (2) A read-only peer's SyncStep2 whose update does not
 // decode is answered 0, where @hocuspocus/server closes with 4403, which would
 // stop @hocuspocus/provider from reconnecting. A sync message whose own framing
@@ -294,6 +297,9 @@ func (p *peer) applySyncUpdate(subType int, update, payload []byte) {
 			p.sendSyncStatus(subType == ygsync.MsgSyncStep2 && p.roomHolds(update))
 		}
 		return
+	}
+	if subType == ygsync.MsgSyncStep2 {
+		p.askedForRest.Store(false)
 	}
 	applied, held, closeWith := p.applyPeerUpdate(update)
 	if !applied {
@@ -315,7 +321,8 @@ var errRoomClosed = errors.New("ygo/websocket: room closed")
 // applyToRoom applies update to the room's document and reports whether the
 // room already held all of it. Exceeding MaxPendingItems rejects the update
 // before integration. A malformed delete set can still fail after items have
-// integrated. In that case peers receive only what landed.
+// integrated. In that case peers receive only what landed. If MaxIntegrateScan
+// stops a partially applied update, ask for the rest once per SyncStep2.
 func (p *peer) applyToRoom(update []byte) (bool, error) {
 	rm := p.room
 	rm.mu.Lock()
@@ -330,9 +337,13 @@ func (p *peer) applyToRoom(update []byte) (bool, error) {
 		rm.applying--
 		rm.mu.Unlock()
 	}()
-	landed, held, err := crdt.ApplyUpdateV1Held(p.room.doc, update, p)
+	opts := crdt.ApplyOptions{MaxIntegrateScan: p.server.MaxIntegrateScan}
+	landed, held, err := crdt.ApplyUpdateV1With(p.room.doc, update, p, opts)
 	if err != nil && landed != nil {
 		p.broadcastSync(ygsync.EncodeUpdate(landed))
+		if errors.Is(err, crdt.ErrIntegrateScanBudget) && p.askedForRest.CompareAndSwap(false, true) {
+			p.sendSync(ygsync.EncodeSyncStep1(rm.doc))
+		}
 	}
 	return held, err
 }
