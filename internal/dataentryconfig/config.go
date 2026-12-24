@@ -101,94 +101,26 @@ func (d Direction) IsIncoming() bool {
 
 // Config is the top-level configuration for a data entry application.
 //
-// The plimsoll directive is a documented format-mirror exception, not a
-// ratchet target: each exported field IS one top-level key of
-// app.yaml, so the count tracks the config format's documented
-// sections (a new view kind legitimately adds one) rather than god-object
-// accretion. Splitting it would churn the YAML shape for no design gain —
-// a breaking change to every project's config file, made to satisfy a lint.
-// Grouping fields into embedded `yaml:",inline"` structs would keep the YAML
-// shape, but the grouping is arbitrary (does `dashboard` belong with the
-// views or the behavior keys?) and it touches every call site that reads a
-// field. Config is decoded from YAML and never encoded whole (`/_config`
-// builds its own wire type), so the grouping would buy nothing.
-// A genuinely new top-level key therefore raises the pin by one; `account`
-// (TKT-MJTD12), `pages` (TKT-ITQ0HL), `piles` (TKT-K3RJLH), `channels`
-// (TKT-91BK6F), `header_buttons` (TKT-31822PN), `list_buttons`
-// (TKT-UP0AYVN) and `relation_toggles` (TKT-OQQ48UH) are the most recent.
-//
-// The exported methods are mostly one-line section accessors of the
-// uiconf.Source interface; `queries` (TKT-DWE6MJO) added two.
-//
-//plimsoll:max-fields=36
-//plimsoll:max-exported-methods=22
+// Its fields mirror the top-level keys of app.yaml. Keys that belong together
+// sit in an inline group; a new key joins the group it fits.
 type Config struct {
-	Version string                       `yaml:"version"`
-	App     AppConfig                    `yaml:"app"`
-	Git     *git.Config                  `yaml:"git,omitempty"`
-	Palette *PaletteConfig               `yaml:"palette,omitempty"`
-	Styles  map[string]map[string]string `yaml:"styles"`
-	Forms   map[string]Form              `yaml:"forms"`
-	Lists   map[string]List              `yaml:"lists"`
+	Version  string      `yaml:"version"`
+	App      AppConfig   `yaml:"app"`
+	Git      *git.Config `yaml:"git,omitempty"`
+	Branding `yaml:",inline"`
+	Forms    map[string]Form `yaml:"forms"`
+	Lists    map[string]List `yaml:"lists"`
 	// Queries are named, server-owned selections apps read by name.
-	Queries     map[string]Query            `yaml:"queries,omitempty" json:"-"`
-	Views       map[string]ViewConfig       `yaml:"views"`
-	EntityViews map[string]EntityViewConfig `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
-	Kanbans     map[string]Kanban           `yaml:"kanbans"`
-	Calendars   map[string]Calendar         `yaml:"calendars,omitempty" json:"calendars,omitempty"`
-	Gantts      map[string]Gantt            `yaml:"gantts,omitempty" json:"gantts,omitempty"`
-	Sankeys     map[string]Sankey           `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
-	Grids       map[string]Grid             `yaml:"grids,omitempty" json:"grids,omitempty"`
-	Documents   map[string]DocumentConfig   `yaml:"documents,omitempty"`
-	Feeds       map[string]Feed             `yaml:"feeds,omitempty" json:"feeds,omitempty"`
-	CalDAV      CalDAVConfig                `yaml:"caldav,omitempty" json:"caldav,omitzero"`
-	Dashboard   *DashboardConfig            `yaml:"dashboard,omitempty"`
-	// Dashboards are named dashboards, each the shape of Dashboard, reached
-	// by `dashboard: <name>` and at /dashboard/<name>. Dashboard stays the
-	// default dashboard; the two coexist. The name "default" is reserved.
-	Dashboards map[string]DashboardConfig `yaml:"dashboards,omitempty" json:"dashboards,omitempty"`
-	Commands   map[string]CommandConfig   `yaml:"commands,omitempty"`
-	Actions    map[string]Action          `yaml:"actions,omitempty"`
-	Webhooks   map[string]Webhook         `yaml:"webhooks,omitempty" json:"webhooks,omitempty"`
-	Navigation []NavigationEntry          `yaml:"navigation"`
+	Queries          map[string]Query `yaml:"queries,omitempty" json:"-"`
+	ViewCatalog      `yaml:",inline"`
+	Publications     `yaml:",inline"`
+	DashboardSet     `yaml:",inline"`
+	Operations       `yaml:",inline"`
+	NavigationConfig `yaml:",inline"`
 
-	// Spaces are named entry points, each with its own navigation, home and
-	// Create menu; list order is switcher order. Mutually exclusive with a
-	// non-empty Navigation. See [Space].
-	Spaces []Space `yaml:"spaces,omitempty" json:"spaces,omitempty"`
+	NextActionConfig `yaml:",inline"`
 
-	// Builtins hides or gates the built-in sidebar rows (Search, Inbox, Flow
-	// tasks, Flow runs, Analysis) of the top-level sidebar. Mutually
-	// exclusive with Spaces, which set [Space.Builtins]. Nil: accepted,
-	// means every row is shown. See [BuiltinConfig].
-	Builtins Builtins `yaml:"builtins,omitempty" json:"builtins,omitempty"`
-
-	// Pages are tabbed screens, keyed by page id, that a `page:` navigation
-	// entry links to. See [Page].
-	Pages map[string]Page `yaml:"pages,omitempty" json:"pages,omitempty"`
-
-	// NextActionBands is the operator's ordered priority vocabulary; list
-	// order IS priority order, highest first. See nextaction.go.
-	NextActionBands []NextActionBand `yaml:"next_action_bands,omitempty" json:"next_action_bands,omitempty"`
-	// NextActions are the suggestion sources, keyed by source id. The id is
-	// half the suggestion key and the unit of muting, so it is stable
-	// operator-facing vocabulary, not an implementation detail.
-	NextActions map[string]NextActionSource `yaml:"next_actions,omitempty" json:"next_actions,omitempty"`
-	// NextActionSurfaces switches suggestions on or off per surface kind.
-	// Nil: accepted, means the defaults of [Config.NextActionsEnabled].
-	NextActionSurfaces map[NextActionSurface]bool `yaml:"next_action_surfaces,omitempty" json:"next_action_surfaces,omitempty"`
-
-	// Account configures the SPA's account menu. Nil: accepted, means no
-	// account links and no avatar. See [AccountConfig].
-	Account *AccountConfig `yaml:"account,omitempty" json:"account,omitempty"`
-
-	// Piles configures what a pile panel offers. Nil: accepted, means piles
-	// offer no actions and every registered transform. See [PilesConfig].
-	Piles *PilesConfig `yaml:"piles,omitempty" json:"piles,omitempty"`
-
-	// RelationToggles are entity page buttons that link the current user
-	// to the entity, keyed by name. See [RelationToggle].
-	RelationToggles map[string]RelationToggle `yaml:"relation_toggles,omitempty" json:"relation_toggles,omitempty"`
+	PersonalConfig `yaml:",inline"`
 
 	// PageChrome holds `header_buttons:`, `list_buttons:` and
 	// `entity_panels:`, which hide built-in buttons and panels. Inline: the
@@ -205,6 +137,110 @@ type Config struct {
 	// `ui.deck:`. rela keeps each block raw and never serves it; see
 	// [UISection] and [RegisterUI].
 	UI UISections `yaml:"ui,omitempty" json:"-"`
+}
+
+// Branding holds the colors of the app: the palette, and the color of each
+// property value. It is embedded inline in [Config], so its keys sit at the top
+// level of the file.
+type Branding struct {
+	Palette *PaletteConfig               `yaml:"palette,omitempty"`
+	Styles  map[string]map[string]string `yaml:"styles"`
+}
+
+// ViewCatalog holds the views of entities other than lists, keyed by view name,
+// and the page settings of each entity type. It is embedded inline in [Config],
+// so its keys sit at the top level of the file.
+type ViewCatalog struct {
+	Views       map[string]ViewConfig       `yaml:"views"`
+	EntityViews map[string]EntityViewConfig `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
+	Kanbans     map[string]Kanban           `yaml:"kanbans"`
+	Calendars   map[string]Calendar         `yaml:"calendars,omitempty" json:"calendars,omitempty"`
+	Gantts      map[string]Gantt            `yaml:"gantts,omitempty" json:"gantts,omitempty"`
+	Sankeys     map[string]Sankey           `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
+	Grids       map[string]Grid             `yaml:"grids,omitempty" json:"grids,omitempty"`
+}
+
+// Publications holds what leaves the app in another format: rendered documents,
+// calendar feeds and CalDAV collections. It is embedded inline in [Config], so
+// its keys sit at the top level of the file.
+type Publications struct {
+	Documents map[string]DocumentConfig `yaml:"documents,omitempty"`
+	Feeds     map[string]Feed           `yaml:"feeds,omitempty" json:"feeds,omitempty"`
+	CalDAV    CalDAVConfig              `yaml:"caldav,omitempty" json:"caldav,omitzero"`
+}
+
+// DashboardSet holds the default dashboard and the named ones. It is embedded
+// inline in [Config], so its keys sit at the top level of the file.
+type DashboardSet struct {
+	Dashboard *DashboardConfig `yaml:"dashboard,omitempty"`
+	// Dashboards are named dashboards, each the shape of Dashboard, reached
+	// by `dashboard: <name>` and at /dashboard/<name>. Dashboard stays the
+	// default dashboard; the two coexist. The name "default" is reserved.
+	Dashboards map[string]DashboardConfig `yaml:"dashboards,omitempty" json:"dashboards,omitempty"`
+}
+
+// Operations holds what the app can run, keyed by id: shell commands, actions
+// and inbound webhooks. It is embedded inline in [Config], so its keys sit at the
+// top level of the file.
+type Operations struct {
+	Commands map[string]CommandConfig `yaml:"commands,omitempty"`
+	Actions  map[string]Action        `yaml:"actions,omitempty"`
+	Webhooks map[string]Webhook       `yaml:"webhooks,omitempty" json:"webhooks,omitempty"`
+}
+
+// NavigationConfig holds how a user reaches the views: the sidebar, or the
+// spaces that each have one, the built-in rows, and the tabbed pages. It is
+// embedded inline in [Config], so its keys sit at the top level of the file.
+type NavigationConfig struct {
+	Navigation []NavigationEntry `yaml:"navigation"`
+
+	// Spaces are named entry points, each with its own navigation, home and
+	// Create menu; list order is switcher order. Mutually exclusive with a
+	// non-empty Navigation. See [Space].
+	Spaces []Space `yaml:"spaces,omitempty" json:"spaces,omitempty"`
+
+	// Builtins hides or gates the built-in sidebar rows (Search, Inbox, Flow
+	// tasks, Flow runs, Analysis) of the top-level sidebar. Mutually
+	// exclusive with Spaces, which set [Space.Builtins]. Nil: accepted,
+	// means every row is shown. See [BuiltinConfig].
+	Builtins Builtins `yaml:"builtins,omitempty" json:"builtins,omitempty"`
+
+	// Pages are tabbed screens, keyed by page id, that a `page:` navigation
+	// entry links to. See [Page].
+	Pages map[string]Page `yaml:"pages,omitempty" json:"pages,omitempty"`
+}
+
+// NextActionConfig holds the next-action suggestions: their priorities, their
+// sources, and the surfaces that show them. It is embedded inline in [Config],
+// so its keys sit at the top level of the file.
+type NextActionConfig struct {
+	// NextActionBands is the operator's ordered priority vocabulary; list
+	// order IS priority order, highest first. See nextaction.go.
+	NextActionBands []NextActionBand `yaml:"next_action_bands,omitempty" json:"next_action_bands,omitempty"`
+	// NextActions are the suggestion sources, keyed by source id. The id is
+	// half the suggestion key and the unit of muting, so it is stable
+	// operator-facing vocabulary, not an implementation detail.
+	NextActions map[string]NextActionSource `yaml:"next_actions,omitempty" json:"next_actions,omitempty"`
+	// NextActionSurfaces switches suggestions on or off per surface kind.
+	// Nil: accepted, means the defaults of [Config.NextActionsEnabled].
+	NextActionSurfaces map[NextActionSurface]bool `yaml:"next_action_surfaces,omitempty" json:"next_action_surfaces,omitempty"`
+}
+
+// PersonalConfig holds what the UI offers a user around their own account: the
+// account menu, their piles, and the buttons that link them to an entity. It is
+// embedded inline in [Config], so its keys sit at the top level of the file.
+type PersonalConfig struct {
+	// Account configures the SPA's account menu. Nil: accepted, means no
+	// account links and no avatar. See [AccountConfig].
+	Account *AccountConfig `yaml:"account,omitempty" json:"account,omitempty"`
+
+	// Piles configures what a pile panel offers. Nil: accepted, means piles
+	// offer no actions and every registered transform. See [PilesConfig].
+	Piles *PilesConfig `yaml:"piles,omitempty" json:"piles,omitempty"`
+
+	// RelationToggles are entity page buttons that link the current user
+	// to the entity, keyed by name. See [RelationToggle].
+	RelationToggles map[string]RelationToggle `yaml:"relation_toggles,omitempty" json:"relation_toggles,omitempty"`
 }
 
 // EntityViewConfig declares UX bindings for a metamodel entity type. An
@@ -1001,23 +1037,13 @@ type RelationProperty struct {
 // predates this feature but was never rendered; the SPA now adopts it as a
 // fallback for Header (used only when Header is empty) so existing configs that
 // happen to set it get a header region without a rewrite.
-//
-// The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a list in app.yaml.
-//
-//plimsoll:max-fields=24
 type List struct {
 	EntityType string `yaml:"entity_type" json:"entity"`
 	// ListTypes holds the extra row types and where the create button
 	// leads. See [ListTypes].
-	ListTypes   `yaml:",inline"`
-	Title       string `yaml:"title" json:"title"`
-	Header      string `yaml:"header" json:"header,omitempty"`
-	Footer      string `yaml:"footer" json:"footer,omitempty"`
-	Description string `yaml:"description" json:"description,omitempty"`
-	// EmptyMessage replaces the text an empty list shows ("No People
-	// found."). Empty: the SPA builds that text from the type's plural label.
-	EmptyMessage   string          `yaml:"empty_message,omitempty" json:"empty_message,omitempty"`
+	ListTypes      `yaml:",inline"`
+	Title          string `yaml:"title" json:"title"`
+	ListText       `yaml:",inline"`
 	Columns        []ListColumn    `yaml:"columns" json:"columns"`
 	Sort           []SortSpec      `yaml:"sort,omitempty" json:"default_sort,omitempty"`
 	Filters        []FilterConfig  `yaml:"filters" json:"filters,omitempty"`
@@ -1052,27 +1078,9 @@ type List struct {
 	// nothing and a typo showing archived records to everyone.
 	QueryScope string `yaml:"query_scope,omitempty" json:"query_scope,omitempty"`
 
-	CreateForm string   `yaml:"create_form" json:"create_form,omitempty"`
-	EditForm   string   `yaml:"edit_form" json:"edit_form,omitempty"`
-	DetailView string   `yaml:"detail_view" json:"detail_view,omitempty"`
-	PageSize   int      `yaml:"page_size" json:"page_size,omitempty"`
-	Actions    []string `yaml:"actions,omitempty" json:"actions,omitempty"`
-
-	// ToolbarActions are ids of actions offered as buttons in the list's page
-	// header, beside the create button. They run WITHOUT a selected row,
-	// through the same entity-less POST /_action/{id} path as a navigation
-	// entry's `action:`, so each must name a script action that is not
-	// entity-bound (no `available_on:`) and has a label (validateActions).
-	//
-	// A list key rather than an `available_on: {lists: ...}` scope on the
-	// action: available_on makes an action entity-bound, and every surface
-	// that references an action by id (list `actions:`, navigation `action:`,
-	// `piles.actions`) names it from the surface side.
-	//
-	// Placement, not authorization: the list response offers a button as
-	// `_actions["action:<id>"]` only to principals holding the action's
-	// `permission:`, and the action endpoint re-checks it on every run.
-	ToolbarActions []string `yaml:"toolbar_actions,omitempty" json:"toolbar_actions,omitempty"`
+	ListForms   `yaml:",inline"`
+	PageSize    int `yaml:"page_size" json:"page_size,omitempty"`
+	ListActions `yaml:",inline"`
 
 	// ExportRender is an optional Lua script (relative path under scripts/,
 	// e.g. "docs/ticket_report.lua") that renders THIS LIST for export. When
@@ -1089,12 +1097,7 @@ type List struct {
 	// view and escape the row cap. Empty → built-in column table.
 	ExportRender string `yaml:"export_render,omitempty" json:"export_render,omitempty"`
 
-	// GroupBy splits the list into sections by one property. Nil means the
-	// list is flat and paged. See [ListGroupBy].
-	GroupBy *ListGroupBy `yaml:"group_by,omitempty" json:"group_by,omitempty"`
-	// Order is the list's `order:`. [ListOrderManual] lets each user drag
-	// the rows into their own order (TKT-AVNEX5T). Empty: the list sort.
-	Order string `yaml:"order,omitempty" json:"order,omitempty"`
+	ListArrangement `yaml:",inline"`
 	// Suggestions switches next-action suggestions on or off for this view,
 	// overriding next_action_surfaces. Nil: accepted, means inherit. See
 	// [Config.NextActionsEnabled].
@@ -1103,6 +1106,62 @@ type List struct {
 	// form's prefill, a drop on the list's sidebar entry, and an action's
 	// `assign:`. Nil: the list assigns nothing. See [Assign].
 	Assign *Assign `yaml:"assign,omitempty" json:"assign,omitempty"`
+}
+
+// ListText holds the text shown around the rows, and in place of them when
+// there are none. It is embedded inline in [List], so its keys sit directly on
+// the list in YAML and JSON.
+type ListText struct {
+	Header      string `yaml:"header" json:"header,omitempty"`
+	Footer      string `yaml:"footer" json:"footer,omitempty"`
+	Description string `yaml:"description" json:"description,omitempty"`
+	// EmptyMessage replaces the text an empty list shows ("No People
+	// found."). Empty: the SPA builds that text from the type's plural label.
+	EmptyMessage string `yaml:"empty_message,omitempty" json:"empty_message,omitempty"`
+}
+
+// ListForms names the forms that create and edit a row, and the view a row
+// opens. It is embedded inline in [List], so its keys sit directly on the list in
+// YAML and JSON.
+type ListForms struct {
+	CreateForm string `yaml:"create_form" json:"create_form,omitempty"`
+	EditForm   string `yaml:"edit_form" json:"edit_form,omitempty"`
+	DetailView string `yaml:"detail_view" json:"detail_view,omitempty"`
+}
+
+// ListActions holds the action ids a list offers, on its rows and in its page
+// header. It is embedded inline in [List], so its keys sit directly on the list
+// in YAML and JSON.
+type ListActions struct {
+	Actions []string `yaml:"actions,omitempty" json:"actions,omitempty"`
+
+	// ToolbarActions are ids of actions offered as buttons in the list's page
+	// header, beside the create button. They run WITHOUT a selected row,
+	// through the same entity-less POST /_action/{id} path as a navigation
+	// entry's `action:`, so each must name a script action that is not
+	// entity-bound (no `available_on:`) and has a label (validateActions).
+	//
+	// A list key rather than an `available_on: {lists: ...}` scope on the
+	// action: available_on makes an action entity-bound, and every surface
+	// that references an action by id (list `actions:`, navigation `action:`,
+	// `piles.actions`) names it from the surface side.
+	//
+	// Placement, not authorization: the list response offers a button as
+	// `_actions["action:<id>"]` only to principals holding the action's
+	// `permission:`, and the action endpoint re-checks it on every run.
+	ToolbarActions []string `yaml:"toolbar_actions,omitempty" json:"toolbar_actions,omitempty"`
+}
+
+// ListArrangement holds how the rows are laid out beyond the list's sort: in
+// sections, or in an order each user drags. It is embedded inline in [List], so
+// its keys sit directly on the list in YAML and JSON.
+type ListArrangement struct {
+	// GroupBy splits the list into sections by one property. Nil means the
+	// list is flat and paged. See [ListGroupBy].
+	GroupBy *ListGroupBy `yaml:"group_by,omitempty" json:"group_by,omitempty"`
+	// Order is the list's `order:`. [ListOrderManual] lets each user drag
+	// the rows into their own order (TKT-AVNEX5T). Empty: the list sort.
+	Order string `yaml:"order,omitempty" json:"order,omitempty"`
 }
 
 // ListColumn defines a column in a list view. A column is one of four
@@ -1309,29 +1368,17 @@ func (c *Config) HasPropertyFilterControl(entityType, property string) bool {
 // list info regions. Unlike List there is no Description fallback: that alias
 // exists only because List.Description predated the feature and was already
 // present in configs, and a Kanban has no such legacy field to accommodate.
-//
-// The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a kanban in app.yaml.
-// `cell_colors` (TKT-83S9G0Z) is the most recent.
-//
-//plimsoll:max-fields=23
 type Kanban struct {
 	EntityType     string `yaml:"entity_type" json:"entity"`
 	Title          string `yaml:"title" json:"title"`
-	Header         string `yaml:"header" json:"header,omitempty"`
-	Footer         string `yaml:"footer" json:"footer,omitempty"`
+	KanbanText     `yaml:",inline"`
 	ColumnProperty string `yaml:"column_property" json:"column_property"`
 	// ColumnsFrom takes the columns from a single-valued relation instead of
 	// an enum property (TKT-KJ3Q07). Exclusive with ColumnProperty.
-	ColumnsFrom      *KanbanColumnsFrom `yaml:"columns_from,omitempty" json:"columns_from,omitempty"`
-	Columns          []KanbanColumn     `yaml:"columns,omitempty" json:"columns,omitempty"`
-	SwimlaneProperty string             `yaml:"swimlane_property,omitempty" json:"swimlane_property,omitempty"`
-	Swimlanes        []KanbanSwimlane   `yaml:"swimlanes,omitempty" json:"swimlanes,omitempty"`
-	// CellColors gives a cell of a swimlane board a background color, keyed
-	// by column value and then by lane value, so the board reads as a heat
-	// map (TKT-83S9G0Z). See [KanbanCellColor].
-	CellColors map[string]map[string]KanbanCellColor `yaml:"cell_colors,omitempty" json:"cell_colors,omitempty"`
-	Card       KanbanCard                            `yaml:"card" json:"card"`
+	ColumnsFrom *KanbanColumnsFrom `yaml:"columns_from,omitempty" json:"columns_from,omitempty"`
+	Columns     []KanbanColumn     `yaml:"columns,omitempty" json:"columns,omitempty"`
+	KanbanLanes `yaml:",inline"`
+	Card        KanbanCard `yaml:"card" json:"card"`
 	// Layout is "" (columns side by side) or [LayoutWall]. A wall shows the
 	// cards as a wrapping grid. Without columns it is one grid of all cards;
 	// with ColumnsFrom the cards without a target form a pile on top, the
@@ -1341,22 +1388,8 @@ type Kanban struct {
 	// ColumnSummary adds one line per entry under each column heading, such
 	// as a count of the cards or the sum of an amount (TKT-SVLQQ6). Computed
 	// by the SPA over the cards the reader can see.
-	ColumnSummary []Summary `yaml:"column_summary,omitempty" json:"column_summary,omitempty"`
-	EditForm      string    `yaml:"edit_form,omitempty" json:"edit_form,omitempty"`
-	CreateForm    string    `yaml:"create_form,omitempty" json:"create_form,omitempty"`
-	// QuickAdd puts a title input at the foot of every column and swimlane
-	// cell (TKT-IP4273S). Enter creates a card with the title, the column
-	// value and the swimlane value set, through the ordinary create API.
-	// Config load refuses it when a create with only those values cannot
-	// fill a required property; see validateKanbanQuickAdd.
-	QuickAdd bool `yaml:"quick_add,omitempty" json:"quick_add,omitempty"`
-	// AddColumn offers a control after the last column that adds a column
-	// (TKT-1X5G3BP). A column of an enum board is a value of the column
-	// property, so a new one is a config write: the SPA saves it through
-	// the Configure API, and only shows the control to a principal who may
-	// configure. Config load allows it only on a column_property board
-	// whose property declares its own values; see validateKanbanAddColumn.
-	AddColumn      bool            `yaml:"add_column,omitempty" json:"add_column,omitempty"`
+	ColumnSummary  []Summary `yaml:"column_summary,omitempty" json:"column_summary,omitempty"`
+	KanbanEditing  `yaml:",inline"`
 	Filters        []FilterConfig  `yaml:"filters,omitempty" json:"filters,omitempty"`
 	FilterControls []FilterControl `yaml:"filter_controls,omitempty" json:"filter_controls,omitempty"`
 	// Condition is [List.Condition] for a board. The SPA names the board
@@ -1382,6 +1415,47 @@ type Kanban struct {
 	// shows, so each must be an llm action with a `batch:` block on the
 	// board's entity type, with a label.
 	Actions []string `yaml:"actions,omitempty" json:"actions,omitempty"`
+}
+
+// KanbanText holds the markdown shown above and below a board. It is embedded
+// inline in [Kanban], so its keys sit directly on the board in YAML and JSON.
+type KanbanText struct {
+	Header string `yaml:"header" json:"header,omitempty"`
+	Footer string `yaml:"footer" json:"footer,omitempty"`
+}
+
+// KanbanLanes holds the rows of a board and the colors of the cells they form
+// with the columns. It is embedded inline in [Kanban], so its keys sit directly
+// on the board in YAML and JSON.
+type KanbanLanes struct {
+	SwimlaneProperty string           `yaml:"swimlane_property,omitempty" json:"swimlane_property,omitempty"`
+	Swimlanes        []KanbanSwimlane `yaml:"swimlanes,omitempty" json:"swimlanes,omitempty"`
+	// CellColors gives a cell of a swimlane board a background color, keyed
+	// by column value and then by lane value, so the board reads as a heat
+	// map (TKT-83S9G0Z). See [KanbanCellColor].
+	CellColors map[string]map[string]KanbanCellColor `yaml:"cell_colors,omitempty" json:"cell_colors,omitempty"`
+}
+
+// KanbanEditing holds what a user can edit from the board: the forms that open
+// and create a card, and the controls that add a card or a column in place. It
+// is embedded inline in [Kanban], so its keys sit directly on the board in YAML
+// and JSON.
+type KanbanEditing struct {
+	EditForm   string `yaml:"edit_form,omitempty" json:"edit_form,omitempty"`
+	CreateForm string `yaml:"create_form,omitempty" json:"create_form,omitempty"`
+	// QuickAdd puts a title input at the foot of every column and swimlane
+	// cell (TKT-IP4273S). Enter creates a card with the title, the column
+	// value and the swimlane value set, through the ordinary create API.
+	// Config load refuses it when a create with only those values cannot
+	// fill a required property; see validateKanbanQuickAdd.
+	QuickAdd bool `yaml:"quick_add,omitempty" json:"quick_add,omitempty"`
+	// AddColumn offers a control after the last column that adds a column
+	// (TKT-1X5G3BP). A column of an enum board is a value of the column
+	// property, so a new one is a config write: the SPA saves it through
+	// the Configure API, and only shows the control to a principal who may
+	// configure. Config load allows it only on a column_property board
+	// whose property declares its own values; see validateKanbanAddColumn.
+	AddColumn bool `yaml:"add_column,omitempty" json:"add_column,omitempty"`
 }
 
 // Kanban layouts and card styles; "" is the default for both.
@@ -1826,24 +1900,15 @@ func (f KanbanCardField) DisplayLabel() string {
 // NavigationEntry defines a sidebar navigation item or a group of items.
 // It is a union type: either a direct item (Label + List/Dashboard/Kanban)
 // or a group (Group + Items). Nested groups are not supported.
-//
-// The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a navigation entry in
-// app.yaml, so a new entry kind raises the pin by one.
-//
-//plimsoll:max-fields=24
 type NavigationEntry struct {
 	// Direct item fields
-	Label     string       `yaml:"label,omitempty" json:"label,omitempty"`
-	List      string       `yaml:"list,omitempty" json:"list,omitempty"`
-	Dashboard DashboardRef `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
-	Kanban    string       `yaml:"kanban,omitempty" json:"kanban,omitempty"`
-	Calendar  string       `yaml:"calendar,omitempty" json:"calendar,omitempty"`
-	Gantt     string       `yaml:"gantt,omitempty" json:"gantt,omitempty"`
-	Sankey    string       `yaml:"sankey,omitempty" json:"sankey,omitempty"`
-	Grid      string       `yaml:"grid,omitempty" json:"grid,omitempty"`
-	AppPages  `yaml:",inline"`
-	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
+	Label       string       `yaml:"label,omitempty" json:"label,omitempty"`
+	List        string       `yaml:"list,omitempty" json:"list,omitempty"`
+	Dashboard   DashboardRef `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
+	Kanban      string       `yaml:"kanban,omitempty" json:"kanban,omitempty"`
+	NavDataView `yaml:",inline"`
+	AppPages    `yaml:",inline"`
+	Action      string `yaml:"action,omitempty" json:"action,omitempty"`
 	// Document names a STANDALONE document (one with no entity_type) under
 	// documents:. Entity-anchored documents cannot appear here — they need
 	// an entry id the sidebar has no way to supply. Enforced by
@@ -1858,22 +1923,7 @@ type NavigationEntry struct {
 	// the name is all the config can say.
 	Pile string `yaml:"pile,omitempty" json:"pile,omitempty"`
 
-	// Entities names an entity type whose members the sidebar lists, one link
-	// per entity (TKT-PEKL8L). Only valid inside a group, and without a
-	// Label: the entities' display names are the labels.
-	//
-	// The server serves the definition only; the SPA reads the rows through
-	// the ACL-scoped list endpoint, so the sidebar payload stays free of
-	// per-principal data.
-	Entities string `yaml:"entities,omitempty" json:"entities,omitempty"`
-
-	// QueryScope names a `query_scopes:` entry on the Entities type; empty
-	// applies the type's default. Only valid with Entities.
-	QueryScope string `yaml:"query_scope,omitempty" json:"query_scope,omitempty"`
-
-	// Sort orders the Entities links; empty falls back to the type's
-	// default_sort (see [EffectiveNavSort]). Only valid with Entities.
-	Sort []SortSpec `yaml:"sort,omitempty" json:"sort,omitempty"`
+	NavEntities `yaml:",inline"`
 
 	// Icon overrides the icon derived from the entry's kind. Without it every
 	// list entry gets the same list glyph and every board the same board one,
@@ -1922,6 +1972,45 @@ type NavigationEntry struct {
 	// validateNavStatus.
 	Status []NavStatusRule `yaml:"status,omitempty" json:"status,omitempty"`
 
+	NavGroup `yaml:",inline"`
+}
+
+// NavDataView names the calendar, gantt, sankey or record grid a navigation
+// entry opens. It is embedded inline in [NavigationEntry], so its keys sit
+// directly on the entry in YAML and JSON.
+type NavDataView struct {
+	Calendar string `yaml:"calendar,omitempty" json:"calendar,omitempty"`
+	Gantt    string `yaml:"gantt,omitempty" json:"gantt,omitempty"`
+	Sankey   string `yaml:"sankey,omitempty" json:"sankey,omitempty"`
+	Grid     string `yaml:"grid,omitempty" json:"grid,omitempty"`
+}
+
+// NavEntities holds the keys of an entry that lists the entities of one type:
+// the type, which of them, and in what order. It is embedded inline in
+// [NavigationEntry], so its keys sit directly on the entry in YAML and JSON.
+type NavEntities struct {
+	// Entities names an entity type whose members the sidebar lists, one link
+	// per entity (TKT-PEKL8L). Only valid inside a group, and without a
+	// Label: the entities' display names are the labels.
+	//
+	// The server serves the definition only; the SPA reads the rows through
+	// the ACL-scoped list endpoint, so the sidebar payload stays free of
+	// per-principal data.
+	Entities string `yaml:"entities,omitempty" json:"entities,omitempty"`
+
+	// QueryScope names a `query_scopes:` entry on the Entities type; empty
+	// applies the type's default. Only valid with Entities.
+	QueryScope string `yaml:"query_scope,omitempty" json:"query_scope,omitempty"`
+
+	// Sort orders the Entities links; empty falls back to the type's
+	// default_sort (see [EffectiveNavSort]). Only valid with Entities.
+	Sort []SortSpec `yaml:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// NavGroup holds the keys that make a navigation entry a group: its heading and
+// the entries in it. It is embedded inline in [NavigationEntry], so its keys sit
+// directly on the entry in YAML and JSON.
+type NavGroup struct {
 	// Group fields
 	Group     string            `yaml:"group,omitempty" json:"group,omitempty"`
 	Collapsed bool              `yaml:"collapsed,omitempty" json:"collapsed,omitempty"`
@@ -1940,7 +2029,7 @@ type NavigationEntry struct {
 }
 
 // NavItemsFrom says which rows fill a generated navigation group. See
-// [NavigationEntry.ItemsFrom].
+// [NavGroup.ItemsFrom].
 type NavItemsFrom struct {
 	// List names the list whose rows become the entries: the rows that list
 	// shows the principal, in its order. Required.
@@ -2286,11 +2375,6 @@ type DashboardConfig struct {
 // DashboardCard defines a single card on the dashboard. Its rows come from a
 // configured list (`list:`) or from a search query (`query:`); exactly one is
 // set.
-//
-// The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a card in app.yaml.
-//
-//plimsoll:max-fields=25
 type DashboardCard struct {
 	Title string `yaml:"title" json:"title"`
 	// List names a `lists:` entry. The card shows exactly the rows that list
@@ -2309,26 +2393,7 @@ type DashboardCard struct {
 	Sort     []SortSpec   `yaml:"sort,omitempty" json:"sort,omitempty"`
 	Limit    int          `yaml:"limit,omitempty" json:"limit,omitempty"`
 
-	// Rows and MatrixColumns name the properties a matrix card counts by. In
-	// YAML the column axis is `columns: <property>`; a sequence under the same
-	// key is a table card's column list (see UnmarshalYAML).
-	Rows          string `yaml:"rows,omitempty" json:"rows,omitempty"`
-	MatrixColumns string `yaml:"-" json:"matrix_columns,omitempty"`
-	// ToneBy names an enum property whose most severe value colors a matrix
-	// cell. Severity is the declared order: the last value is the most severe.
-	ToneBy string `yaml:"tone_by,omitempty" json:"tone_by,omitempty"`
-	// Colors maps a ToneBy value to a tone (success, warning, error, info,
-	// new) or a palette color name.
-	Colors map[string]string `yaml:"colors,omitempty" json:"colors,omitempty"`
-	// RowsLabel and ColumnsLabel title a matrix card's axes. Empty means the
-	// property's schema label, or its name when it has none (TKT-BRAM1A).
-	RowsLabel    string `yaml:"rows_label,omitempty" json:"rows_label,omitempty"`
-	ColumnsLabel string `yaml:"columns_label,omitempty" json:"columns_label,omitempty"`
-	// RowsOrder and ColumnsOrder are `asc` (the default) or `desc`. Desc
-	// reverses an axis, so the highest value of an integer, or the last
-	// declared value of an enum, comes first.
-	RowsOrder    string `yaml:"rows_order,omitempty" json:"rows_order,omitempty"`
-	ColumnsOrder string `yaml:"columns_order,omitempty" json:"columns_order,omitempty"`
+	CardMatrix `yaml:",inline"`
 	// Match names a query scope on the list's type. A ratio card shows how
 	// many of the list's rows it matches.
 	Match string `yaml:"match,omitempty" json:"match,omitempty"`
@@ -2383,6 +2448,32 @@ type DashboardCard struct {
 	//
 	// Nil: accepted; the card then reads a list: or a query:.
 	Records *DashboardRecords `yaml:"records,omitempty" json:"records,omitempty"`
+}
+
+// CardMatrix holds the keys of a matrix card: the properties of its two axes,
+// their titles and order, and how its cells are colored. It is embedded inline
+// in [DashboardCard], so its keys sit directly on the card in YAML and JSON.
+type CardMatrix struct {
+	// Rows and MatrixColumns name the properties a matrix card counts by. In
+	// YAML the column axis is `columns: <property>`; a sequence under the same
+	// key is a table card's column list (see UnmarshalYAML).
+	Rows          string `yaml:"rows,omitempty" json:"rows,omitempty"`
+	MatrixColumns string `yaml:"-" json:"matrix_columns,omitempty"`
+	// ToneBy names an enum property whose most severe value colors a matrix
+	// cell. Severity is the declared order: the last value is the most severe.
+	ToneBy string `yaml:"tone_by,omitempty" json:"tone_by,omitempty"`
+	// Colors maps a ToneBy value to a tone (success, warning, error, info,
+	// new) or a palette color name.
+	Colors map[string]string `yaml:"colors,omitempty" json:"colors,omitempty"`
+	// RowsLabel and ColumnsLabel title a matrix card's axes. Empty means the
+	// property's schema label, or its name when it has none (TKT-BRAM1A).
+	RowsLabel    string `yaml:"rows_label,omitempty" json:"rows_label,omitempty"`
+	ColumnsLabel string `yaml:"columns_label,omitempty" json:"columns_label,omitempty"`
+	// RowsOrder and ColumnsOrder are `asc` (the default) or `desc`. Desc
+	// reverses an axis, so the highest value of an integer, or the last
+	// declared value of an enum, comes first.
+	RowsOrder    string `yaml:"rows_order,omitempty" json:"rows_order,omitempty"`
+	ColumnsOrder string `yaml:"columns_order,omitempty" json:"columns_order,omitempty"`
 }
 
 // DashboardRecords is the source of a `display: line` card: one series per

@@ -2487,6 +2487,24 @@
       "at": "2026-12-13T14:00:00Z",
       "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
     },
+    "concepts.data_clump-4b178559855b": {
+      "state": "accepted",
+      "reason": "Design: realtime and wire property descriptions mirror the metamodel PropertyDef on purpose. Not new: the check lists only the largest clumps, and this one moved up when TKT-6Z1Q5OD split the clump of the two Config types.",
+      "at": "2026-12-24T02:20:00Z",
+      "title": "The fields accept, list, max, required and values appear together in 3 types across 3 components."
+    },
+    "types.synonyms-be8ecfd5893c": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-IHCN13V and TKT-6Z1Q5OD grouped the fields of both Config types; these are the groups that hold the views.",
+      "at": "2026-12-24T03:00:00Z",
+      "title": "ViewCatalog (dataentryconfig) and ConfigViews (apiwire) share most of their fields."
+    },
+    "types.synonyms-e80b98497d0f": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-IHCN13V and TKT-6Z1Q5OD grouped the fields of both Config types; these are the groups that hold the navigation.",
+      "at": "2026-12-24T03:00:00Z",
+      "title": "NavigationConfig (dataentryconfig) and ConfigNavigation (apiwire) share most of their fields."
+    },
     "concepts.data_clump-20d34b0c29c1": {
       "state": "accepted",
       "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-2MDJRGW added sankeys to both, which grew the shared fields.",
