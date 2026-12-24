@@ -53,37 +53,13 @@ import (
 // `internal/appbuild` (enforced by arch-lint). The wiring site
 // (`internal/cli`) constructs a Deps from focused services and supplies
 // it to [NewServer]; tests build a Deps literal directly.
-//
-// 20 → 21 for Records (TKT-EV8U8T4): one optional capability, like Leases.
-// 21 → 22 for Proposals (TKT-VZWBK1G): the same.
-//
-//plimsoll:max-fields=22
 type Deps struct {
-	// Store is the READ handle for every MCP read surface — tools,
-	// resources, prompts and analyze alike. It is deliberately
-	// the narrow [GraphReader], not `store.Store`: writes go through
-	// EntityManager, so MCP never needs the wide composite, and typing
-	// the field this way makes an ungated raw read *unavailable* rather
-	// than merely discouraged (the TKT-80EWGM "make the mistake
-	// impossible" pattern, applied to reads).
-	//
-	// The wiring site decides what this is. Both wirings pass
-	// [appbuild.Services.GatedReads]' reader. Under `rela mcp` (stdio)
-	// with no acl.yaml that is [visibility.Unrestricted]: the filesystem
-	// is the trust boundary there, so a gate would defend nothing, but
-	// addresses still resolve the same way. Under a policy it is a
-	// visibility-wrapped reader that resolves the ctx principal per call.
-	// Either way the handlers are identical; gating is entirely a wiring
-	// decision (DEC-ZBI39P).
-	Store GraphReader
-	// Related computes over an entity's related rows; see [RelatedReads].
-	Related       RelatedReads
-	Meta          *metamodel.Metamodel
-	Tracer        tracer.Tracer
-	Searcher      search.Searcher
-	Validator     validator.Validator
-	EntityManager EntityWriter
-	Config        config.Loader
+	// Reads holds the gated graph readers; see [ReadDeps].
+	Reads ReadDeps
+	// Writes holds the entity writer and the proposal writer; see [WriteDeps].
+	Writes WriteDeps
+	Meta   *metamodel.Metamodel
+	Config config.Loader
 	// Lua backs the lua_* tools; see [LuaDeps].
 	Lua         LuaDeps
 	Watcher     Watcher
@@ -92,26 +68,8 @@ type Deps struct {
 	Comments CommentDeps
 	// Commands backs the action and conversion tools; see [CommandDeps].
 	Commands CommandDeps
-	// World is the world the list and count surfaces (list_entities, the
-	// schema resource's counts, the overview prompt, search) read in when a
-	// call names none. It is required; wiring passes
-	// worlds.Compiled.DefaultWorld.
-	World store.WorldScope
-	// Families selects one row per entity whichever face it stores, for the
-	// schema analysis counts. It is required; wiring passes
-	// worlds.Compiled.Families. It is never a read world.
-	Families store.WorldScope
-
 	// Watch backs the watch tool. Both of its fields are required.
 	Watch WatchDeps
-
-	// Worlds lets a read tool name the world it reads in, and serves
-	// list_worlds.
-	//
-	// Nil: accepted. The stdio server does not resolve worlds, so a tool
-	// call naming a world other than the generated `default` is refused
-	// there.
-	Worlds WorldSelector
 
 	// Leases backs the lease tools, the lease show_entity carries, and the
 	// lease wake of watch.
@@ -139,16 +97,6 @@ type Deps struct {
 	// types.
 	Records RecordService
 
-	// Proposals backs the writes of a client in proposal mode and the
-	// changeset tools. Wiring that sets it passes an EntityManager that
-	// sends the writes of such a client to the same proposals.
-	//
-	// Nil: accepted. Such a client is refused every write, no changeset tool
-	// is registered and no tool takes a `changeset`. Wiring assigns it only
-	// when the service exists. A reload that takes it to nil makes the
-	// registered tools refuse.
-	Proposals ProposalWriter
-
 	// BindIdentity is the request-edge step the server runs after it stamps
 	// its fallback principal (see [WithPrincipal]): it resolves that
 	// principal once and attaches its ACL request scope to the call's ctx.
@@ -163,6 +111,67 @@ type Deps struct {
 	// Channels backs the channel tools and the read_channel wake of watch;
 	// see [ChannelDeps].
 	Channels ChannelDeps
+}
+
+// ReadDeps holds the gated graph readers of [Deps], and the worlds they read
+// in. The readers come from one [appbuild.Services.GatedReads]
+// bundle, so they all apply the same gate.
+type ReadDeps struct {
+	// Store is the READ handle for every MCP read surface — tools,
+	// resources, prompts and analyze alike. It is deliberately
+	// the narrow [GraphReader], not `store.Store`: writes go through
+	// EntityManager, so MCP never needs the wide composite, and typing
+	// the field this way makes an ungated raw read *unavailable* rather
+	// than merely discouraged (the TKT-80EWGM "make the mistake
+	// impossible" pattern, applied to reads).
+	//
+	// The wiring site decides what this is. Both wirings pass
+	// [appbuild.Services.GatedReads]' reader. Under `rela mcp` (stdio)
+	// with no acl.yaml that is [visibility.Unrestricted]: the filesystem
+	// is the trust boundary there, so a gate would defend nothing, but
+	// addresses still resolve the same way. Under a policy it is a
+	// visibility-wrapped reader that resolves the ctx principal per call.
+	// Either way the handlers are identical; gating is entirely a wiring
+	// decision (DEC-ZBI39P).
+	Store GraphReader
+	// Related computes over an entity's related rows; see [RelatedReads].
+	Related   RelatedReads
+	Tracer    tracer.Tracer
+	Searcher  search.Searcher
+	Validator validator.Validator
+	// World is the world the list and count surfaces (list_entities, the
+	// schema resource's counts, the overview prompt, search) read in when a
+	// call names none. It is required; wiring passes
+	// worlds.Compiled.DefaultWorld.
+	World store.WorldScope
+	// Families selects one row per entity whichever face it stores, for the
+	// schema analysis counts. It is required; wiring passes
+	// worlds.Compiled.Families. It is never a read world.
+	Families store.WorldScope
+
+	// Worlds lets a read tool name the world it reads in, and serves
+	// list_worlds.
+	//
+	// Nil: accepted. The stdio server does not resolve worlds, so a tool
+	// call naming a world other than the generated `default` is refused
+	// there.
+	Worlds WorldSelector
+}
+
+// WriteDeps holds the entity writer and the proposal writer. The wiring site
+// takes both fields from the same proposal bundle when proposals are on.
+type WriteDeps struct {
+	// EntityManager is the write path of the entity and relation tools.
+	EntityManager EntityWriter
+	// Proposals backs the writes of a client in proposal mode and the
+	// changeset tools. Wiring that sets it passes an EntityManager that
+	// sends the writes of such a client to the same proposals.
+	//
+	// Nil: accepted. Such a client is refused every write, no changeset tool
+	// is registered and no tool takes a `changeset`. Wiring assigns it only
+	// when the service exists. A reload that takes it to nil makes the
+	// registered tools refuse.
+	Proposals ProposalWriter
 }
 
 // CommandDeps groups the tools that run a schema-declared command on an
@@ -196,11 +205,11 @@ type LuaDeps struct {
 }
 
 // RelatedReads computes over an entity's related rows under the caller's
-// gate. Both come from the same gated read bundle as [Deps.Store].
+// gate. Both come from the same gated read bundle as [ReadDeps.Store].
 type RelatedReads struct {
 	// Conditions lets the store answer a list_entities filter (TKT-Z099FGY).
 	// The wiring site supplies one that lowers for the reader behind
-	// [Deps.Store], which gates the traversals.
+	// [ReadDeps.Store], which gates the traversals.
 	//
 	// Nil: accepted. list_entities then refuses every filter.
 	Conditions ConditionLowerer
@@ -364,18 +373,18 @@ type EntityWriter interface {
 // signal that lua.WithCache tolerates.
 func (d Deps) validate() error {
 	switch {
-	case d.Store == nil:
-		return errors.New("mcp: Deps.Store is required")
+	case d.Reads.Store == nil:
+		return errors.New("mcp: Deps.Reads.Store is required")
 	case d.Meta == nil:
 		return errors.New("mcp: Deps.Meta is required")
-	case d.Tracer == nil:
-		return errors.New("mcp: Deps.Tracer is required")
-	case d.Searcher == nil:
-		return errors.New("mcp: Deps.Searcher is required")
-	case d.Validator == nil:
-		return errors.New("mcp: Deps.Validator is required")
-	case d.EntityManager == nil:
-		return errors.New("mcp: Deps.EntityManager is required")
+	case d.Reads.Tracer == nil:
+		return errors.New("mcp: Deps.Reads.Tracer is required")
+	case d.Reads.Searcher == nil:
+		return errors.New("mcp: Deps.Reads.Searcher is required")
+	case d.Reads.Validator == nil:
+		return errors.New("mcp: Deps.Reads.Validator is required")
+	case d.Writes.EntityManager == nil:
+		return errors.New("mcp: Deps.Writes.EntityManager is required")
 	case d.Config == nil:
 		return errors.New("mcp: Deps.Config is required")
 	case d.Watcher == nil:
@@ -384,10 +393,10 @@ func (d Deps) validate() error {
 		return errors.New("mcp: Deps.Watch.Changes is required")
 	case d.Watch.Rebind == nil:
 		return errors.New("mcp: Deps.Watch.Rebind is required")
-	case !d.World.IsSet():
-		return errors.New("mcp: Deps.World is required (worlds.Compiled.DefaultWorld)")
-	case !d.Families.IsSet():
-		return errors.New("mcp: Deps.Families is required (worlds.Compiled.Families)")
+	case !d.Reads.World.IsSet():
+		return errors.New("mcp: Deps.Reads.World is required (worlds.Compiled.DefaultWorld)")
+	case !d.Reads.Families.IsSet():
+		return errors.New("mcp: Deps.Reads.Families is required (worlds.Compiled.Families)")
 	}
 	if err := d.Channels.validate(); err != nil {
 		return err
@@ -571,16 +580,20 @@ func (d Deps) handlers() handlerSet {
 	types := typeResolver{meta: d.Meta}
 	return handlerSet{
 		types:     types,
-		trace:     traceHandler{store: d.Store, tracer: d.Tracer, meta: d.Meta},
+		trace:     traceHandler{store: d.Reads.Store, tracer: d.Reads.Tracer, meta: d.Meta},
 		lua:       luaHandler{writeDeps: d.Lua.WriteDeps, cache: d.Lua.Cache, projectRoot: d.Lua.ProjectRoot},
-		schemaRes: schemaResourceHandler{store: d.Store, meta: d.Meta, world: d.World},
-		prompts:   promptHandler{store: d.Store, meta: d.Meta, tracer: d.Tracer, types: types, world: d.World},
-		attach:    attachmentHandler{store: d.Store, deps: d.Attachments},
-		comments:  commentHandler{reader: d.Comments.Reader, adder: d.Comments.Adder, writer: d.Comments.Writer},
-		actions:   actionHandler{runner: d.Commands.Actions},
-		convs:     conversionHandler{conv: d.Commands.Conversions, store: d.Store, watcher: d.Watcher, meta: d.Meta},
-		leases:    leaseHandler{svc: d.Leases},
-		records:   recordHandler{svc: d.Records},
+		schemaRes: schemaResourceHandler{store: d.Reads.Store, meta: d.Meta, world: d.Reads.World},
+		prompts: promptHandler{
+			store: d.Reads.Store, meta: d.Meta, tracer: d.Reads.Tracer, types: types, world: d.Reads.World,
+		},
+		attach:   attachmentHandler{store: d.Reads.Store, deps: d.Attachments},
+		comments: commentHandler{reader: d.Comments.Reader, adder: d.Comments.Adder, writer: d.Comments.Writer},
+		actions:  actionHandler{runner: d.Commands.Actions},
+		convs: conversionHandler{
+			conv: d.Commands.Conversions, store: d.Reads.Store, watcher: d.Watcher, meta: d.Meta,
+		},
+		leases:  leaseHandler{svc: d.Leases},
+		records: recordHandler{svc: d.Records},
 		channels: channelHandler{
 			reader: d.Channels.Reader, sessions: d.Channels.Sessions, writer: d.Channels.Writer,
 			creator: d.Channels.Creator, inbox: d.Channels.Inbox, marker: d.Channels.Marker, files: d.Channels.Files,
@@ -726,7 +739,7 @@ func NewServer(deps Deps, version string, opts ...Option) (*Server, error) {
 	mcpServer := mcpgo.NewServer(
 		&mcpgo.Implementation{Name: "rela", Version: version},
 		&mcpgo.ServerOptions{
-			Instructions: serverInstructions(deps.Meta, s.channelTools, deps.Proposals != nil),
+			Instructions: serverInstructions(deps.Meta, s.channelTools, deps.Writes.Proposals != nil),
 		},
 	)
 

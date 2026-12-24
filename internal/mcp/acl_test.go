@@ -29,7 +29,7 @@ import (
 // `rela mcp` itself wires acl.NopACL — the filesystem is the trust boundary
 // for a local stdio transport, so a gate there would defend nothing. What
 // these prove is the property that makes a *networked* wiring safe: handlers
-// read exclusively through Deps.Store / Deps.Tracer, so supplying gated
+// read exclusively through ReadDeps.Store / ReadDeps.Tracer, so supplying gated
 // handles at the wiring site gates every read surface at once, with no
 // per-handler opt-in. Reintroduce a raw store handle in a handler and these
 // fail.
@@ -117,20 +117,24 @@ func gatedServerAs(t *testing.T) (srv *Server, as func(user string) context.Cont
 
 	reads := svc.GatedReads()
 	deps := Deps{
-		Store:         reads.Reader,
-		Related:       RelatedReads{Conditions: reads.Conditions},
-		Meta:          meta,
-		Tracer:        reads.Tracer,
-		Searcher:      reads.Searcher,
-		Validator:     reads.Validator,
-		EntityManager: svc.EntityManager(),
-		Config:        svc.Config(),
-		Lua:           LuaDeps{WriteDeps: lua.WriteDeps{ReadDeps: reads.LuaReads, EntityManager: svc.EntityManager()}, ProjectRoot: t.TempDir()},
-		Watcher:       nopWatcher{},
-		Watch:         WatchDeps{Changes: st, Rebind: reads.Rebind},
-		Attachments:   testAttachmentDeps(t, svc, meta),
-		World:         store.TrivialScope(),
-		Families:      store.TrivialScope(),
+		Reads: ReadDeps{
+			Store:     reads.Reader,
+			Related:   RelatedReads{Conditions: reads.Conditions},
+			Tracer:    reads.Tracer,
+			Searcher:  reads.Searcher,
+			Validator: reads.Validator,
+			World:     store.TrivialScope(),
+			Families:  store.TrivialScope(),
+		},
+		Meta: meta,
+		Writes: WriteDeps{
+			EntityManager: svc.EntityManager(),
+		},
+		Config:      svc.Config(),
+		Lua:         LuaDeps{WriteDeps: lua.WriteDeps{ReadDeps: reads.LuaReads, EntityManager: svc.EntityManager()}, ProjectRoot: t.TempDir()},
+		Watcher:     nopWatcher{},
+		Watch:       WatchDeps{Changes: st, Rebind: reads.Rebind},
+		Attachments: testAttachmentDeps(t, svc, meta),
 	}
 
 	srv = &Server{logger: slog.New(slog.DiscardHandler)}

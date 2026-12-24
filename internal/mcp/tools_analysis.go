@@ -97,7 +97,7 @@ func (s *Server) handleAnalyzeOrphans(
 		resolved = r
 	}
 
-	orphans, err := orphanSummaries(ctx, d.Tracer, d.Store, d.Meta, resolved)
+	orphans, err := orphanSummaries(ctx, d.Reads.Tracer, d.Reads.Store, d.Meta, resolved)
 	if err != nil {
 		return toolErrorResult(ctx, err), nil
 	}
@@ -194,11 +194,11 @@ type cardinalityViolation struct {
 // The check itself is [schema.CheckCardinality] — the SAME implementation
 // `rela analyze cardinality` and `rela validate --check cardinality` run, so
 // the MCP surface cannot report a different set of violations than the CLI
-// (TKT-CICJSN). It is reached as a free function over Deps.Store rather than
+// (TKT-CICJSN). It is reached as a free function over ReadDeps.Store rather than
 // through an analysis.Service because MCP reads through a gated GraphReader,
 // not a store.Store, and must not depend on `internal/analysis`.
 //
-// Counts cover only the edges Deps.Store yields, and the gated reader yields
+// Counts cover only the edges ReadDeps.Store yields, and the gated reader yields
 // an edge only when the caller may read both endpoints, so a count cannot
 // reveal a hidden neighbor (TKT-5LW875).
 //
@@ -233,7 +233,7 @@ func (s *Server) handleAnalyzeCardinality(
 	// ReloadDeps republishes the bundle atomically on a schema.yaml edit, so
 	// two separate deps() loads could pair a new store with an old metamodel.
 	d := snap.deps
-	found, err := schema.CheckCardinality(ctx, d.Store, d.Meta, nil)
+	found, err := schema.CheckCardinality(ctx, d.Reads.Store, d.Meta, nil)
 	if err != nil {
 		return toolErrorResult(ctx, err), nil
 	}
@@ -292,7 +292,7 @@ func (s *Server) handleAnalyzeUnique(
 			}
 			byValue := map[faceValue][]string{}
 			q := store.EntityQuery{Type: typeName, Faces: store.AllFaces()}
-			for e, err := range snap.deps.Store.ListEntities(ctx, q) {
+			for e, err := range snap.deps.Reads.Store.ListEntities(ctx, q) {
 				if err != nil {
 					return toolErrorResult(ctx, err), nil
 				}
@@ -341,7 +341,7 @@ func (s *Server) handleAnalyzeProperties(
 	}
 
 	meta := snap.deps.Meta
-	st := snap.deps.Store
+	st := snap.deps.Reads.Store
 	var allEntityErrors []entityErrors
 
 	// Validate entity properties, every face: each holds its own values, and
@@ -369,7 +369,7 @@ func (s *Server) handleAnalyzeProperties(
 	}
 
 	// Validate relation properties
-	relErrors := schema.ValidateRelationProperties(ctx, snap.deps.Store, snap.deps.Meta)
+	relErrors := schema.ValidateRelationProperties(ctx, snap.deps.Reads.Store, snap.deps.Meta)
 	allRelationErrors := make([]relationErrors, 0, len(relErrors))
 	for _, rpe := range relErrors {
 		errStrings := make([]string, len(rpe.Errors))
@@ -438,7 +438,7 @@ func (s *Server) handleAnalyzeValidations(
 		Violations []ruleViolation `json:"violations"`
 	}
 
-	checker := snap.deps.Validator
+	checker := snap.deps.Reads.Validator
 	var results []ruleResult
 	var ruleErrors []validator.RuleError
 	for _, rule := range rules {
@@ -506,7 +506,7 @@ func (s *Server) handleAnalyzeSchema(
 
 	dataEntry := s.loadDataEntryConfig(ctx)
 
-	counter, err := schema.NewStoreCounter(ctx, snap.deps.Store, snap.deps.Families)
+	counter, err := schema.NewStoreCounter(ctx, snap.deps.Reads.Store, snap.deps.Reads.Families)
 	if err != nil {
 		return toolErrorResult(ctx, err), nil
 	}

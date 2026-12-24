@@ -108,7 +108,7 @@ func conversionServer(t *testing.T) (h conversionHandler, st store.Store, as fun
 		t.Fatalf("NewConverter: %v", err)
 	}
 	deps := newTestDeps(t, meta, mem)
-	deps.Store = svc.GatedReads().Reader
+	deps.Reads.Store = svc.GatedReads().Reader
 	deps.Commands.Conversions = conv
 	srv := &Server{logger: slog.New(slog.DiscardHandler)}
 	setDeps(srv, deps)

@@ -33,7 +33,7 @@ type promptHandler struct {
 	meta   *metamodel.Metamodel
 	tracer tracer.Tracer
 	types  typeResolver
-	world  store.WorldScope // [Deps.World]
+	world  store.WorldScope // [ReadDeps.World]
 }
 
 func promptAnalyzeTraceability() *mcpgo.Prompt {
