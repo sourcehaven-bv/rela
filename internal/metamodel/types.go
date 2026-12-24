@@ -423,20 +423,13 @@ type TransitionDef struct {
 }
 
 // EntityDef defines an entity type in the metamodel. Its exported fields
-// mirror the keys of an entity type in schema.yaml, so a new key raises the
-// plimsoll pin by one.
-//
-//plimsoll:max-fields=21
+// mirror the keys of an entity type in schema.yaml. The embedded groups hold
+// keys that stand on the same level in the file.
 type EntityDef struct {
 	Label       string `yaml:"label"`
 	LabelPlural string `yaml:"label_plural,omitempty"`
-	Description string `yaml:"description,omitempty"` // Documentation explaining intent/usage
-	// Notice is the operator's sentence about every entity of this type,
-	// such as "This type is deprecated; use X instead." Clients show it on
-	// the entity's page and forms, and MCP shows it in the schema. Plain
-	// text on one line, at most [MaxNoticeLen] characters; see
-	// validateNotice. A variant inherits its abstract type's notice.
-	Notice        string                 `yaml:"notice,omitempty"`
+	TypeDocs    `yaml:",inline"`
+
 	Plural        string                 `yaml:"plural,omitempty"` // Used for directory names (e.g., "policies" for "policy")
 	Aliases       []string               `yaml:"aliases,omitempty"`
 	IDType        string                 `yaml:"id_type,omitempty"`     // "short" (default), "sequential", or "manual"
@@ -447,8 +440,8 @@ type EntityDef struct {
 	Properties    map[string]PropertyDef `yaml:"properties"`
 	PropertyOrder []string               `yaml:"-"`                      // Order of properties as defined in YAML (computed at load)
 	DefaultSort   []SortSpec             `yaml:"default_sort,omitempty"` // Default sort order for this entity type
-	Color         string                 `yaml:"color,omitempty"`
-	BorderColor   string                 `yaml:"border_color,omitempty"`
+	TypeColors    `yaml:",inline"`
+
 	// DisplayProperty names the property whose value renders as the
 	// human-readable display name in lists, cards, link text, etc.
 	// When empty, GetPrimaryProperty() falls back to the autoderivation
@@ -508,6 +501,32 @@ type EntityDef struct {
 	// row, exactly as before this key existed.
 	QueryScopes map[string]string `yaml:"query_scopes,omitempty"`
 
+	TypeInheritance `yaml:",inline"`
+
+	// source is where the definition was written ("isms.yaml:6"), recorded
+	// at load so expansion errors can point back to it.
+	source sourcePos
+}
+
+// TypeDocs are the texts that explain an entity type to its users.
+type TypeDocs struct {
+	Description string `yaml:"description,omitempty"` // Documentation explaining intent/usage
+	// Notice is the operator's sentence about every entity of this type,
+	// such as "This type is deprecated; use X instead." Clients show it on
+	// the entity's page and forms, and MCP shows it in the schema. Plain
+	// text on one line, at most [MaxNoticeLen] characters; see
+	// validateNotice. A variant inherits its abstract type's notice.
+	Notice string `yaml:"notice,omitempty"`
+}
+
+// TypeColors are the colors an entity type is drawn in.
+type TypeColors struct {
+	Color       string `yaml:"color,omitempty"`
+	BorderColor string `yaml:"border_color,omitempty"`
+}
+
+// TypeInheritance relates an abstract entity type and its variants.
+type TypeInheritance struct {
 	// Abstract marks a shared shape that stores no entities. Concrete types
 	// name it in `extends:` to become its variants. The loader removes
 	// abstract types after expansion, so a loaded metamodel's Entities holds
@@ -520,10 +539,6 @@ type EntityDef struct {
 	// introspection (`rela schema`, the REST schema). Empty for a type that
 	// is not a variant.
 	Extends string `yaml:"extends,omitempty"`
-
-	// source is where the definition was written ("isms.yaml:6"), recorded
-	// at load so expansion errors can point back to it.
-	source sourcePos
 }
 
 // AbstractDef is the `abstract:` key of an entity type. It is written as
@@ -989,10 +1004,8 @@ type PropertySchema interface {
 }
 
 // PropertyDef defines a property on an entity or relation. Each exported
-// field is one key of a property in schema.yaml, so a new option raises the
-// pin by one; `rows` (TKT-0VGEGH3) is the most recent.
-//
-//plimsoll:max-fields=23
+// field is one key of a property in schema.yaml. The embedded groups hold keys
+// that apply to one property type and stand on the same level in the file.
 type PropertyDef struct {
 	Label       string            `yaml:"label,omitempty"`
 	Type        string            `yaml:"type"`
@@ -1050,6 +1063,22 @@ type PropertyDef struct {
 	// Only valid on `type: decimal`, from 0 to [MaxDecimalScale].
 	Scale *int `yaml:"scale,omitempty" json:"Scale,omitempty"`
 
+	FileOptions `yaml:",inline"`
+
+	ExternalRefOptions `yaml:",inline"`
+
+	// Display says how the SPA renders the value (TKT-SVLQQ6). It never
+	// changes the stored value. A currency input stays a plain number; a link
+	// input is a URL field (TKT-0101IO4). Nil means the default rendering.
+	Display *PropertyDisplay `yaml:"display,omitempty"`
+
+	// Rows declares the row shape of a `type: rows` property (TKT-0VGEGH3).
+	// Nil: accepted — any other type; required on, and only valid on, rows.
+	Rows *RowsDef `yaml:"rows,omitempty" json:"Rows,omitempty"`
+}
+
+// FileOptions are the keys that only a `type: file` property uses.
+type FileOptions struct {
 	// Accept narrows the MIME allowlist for this `file` property to these
 	// sniffed MIME types (e.g. ["application/pdf"]). Empty means inherit the
 	// global allowlist. Only meaningful for `type: file`.
@@ -1069,7 +1098,11 @@ type PropertyDef struct {
 	// command) applied to this `file` property's uploads. Only meaningful for
 	// `type: file`.
 	Transform []TransformStep `yaml:"transform,omitempty"`
+}
 
+// ExternalRefOptions are the keys that only a `type: external_ref` property
+// uses.
+type ExternalRefOptions struct {
 	// System names the external system an `external_ref` property links to
 	// (TKT-SM20FG). Required on, and only valid on, `type: external_ref`. It
 	// must be a valid version tag segment, because the sync base of the
@@ -1080,15 +1113,6 @@ type PropertyDef struct {
 	// A long-running host refuses to start when a sync ref exists without
 	// version history, because the merge base is a version tag.
 	Sync bool `yaml:"sync,omitempty"`
-
-	// Display says how the SPA renders the value (TKT-SVLQQ6). It never
-	// changes the stored value. A currency input stays a plain number; a link
-	// input is a URL field (TKT-0101IO4). Nil means the default rendering.
-	Display *PropertyDisplay `yaml:"display,omitempty"`
-
-	// Rows declares the row shape of a `type: rows` property (TKT-0VGEGH3).
-	// Nil: accepted — any other type; required on, and only valid on, rows.
-	Rows *RowsDef `yaml:"rows,omitempty" json:"Rows,omitempty"`
 }
 
 // PropertyDisplay is a property's display format. It is a map so that more

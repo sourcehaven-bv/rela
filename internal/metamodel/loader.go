@@ -469,7 +469,7 @@ func validateEntitySemantics(m *Metamodel) []string {
 	return append(errs, validateUniquePlurals(m)...)
 }
 
-// MaxNoticeLen is the longest [EntityDef.Notice], in characters. A notice is
+// MaxNoticeLen is the longest [TypeDocs.Notice], in characters. A notice is
 // one sentence or two in a banner, not a text.
 const MaxNoticeLen = 500
 
