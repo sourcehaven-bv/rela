@@ -45,7 +45,7 @@ func (h *attachRenderHolder) AttachRender(ctx context.Context, req lua.AttachRen
 
 // SetAttachRenderer installs the renderer behind rela.attach_render for the
 // scripts s runs. The data-entry host calls it once its app is built. A
-// package function because Services is at its plimsoll cap.
+// package function to keep Services small.
 //
 // Nil: rejected, because it would make the binding fail at first use rather
 // than at wiring.

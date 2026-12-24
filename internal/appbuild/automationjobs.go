@@ -844,7 +844,7 @@ func hasBackgroundActions(rules []triggers.Rule) bool {
 }
 
 // servicesJobRunner adapts the assembled services to automationJobRunner,
-// keeping the two methods off Services, which is at its plimsoll cap.
+// keeping the two methods off Services.
 type servicesJobRunner struct{ s *Services }
 
 func (r servicesJobRunner) ScheduledLuaWriteDeps() lua.WriteDeps {

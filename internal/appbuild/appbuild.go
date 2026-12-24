@@ -99,80 +99,23 @@ import (
 // structural typing, without adapters at the wiring site. The scheduler
 // takes the narrower [SchedulerWorkspace] instead.
 //
-// Every exported method is a one-line accessor for a collaborator this facade
-// constructs; the count tracks the number of wired services, not an accreting
-// public API. Versions() (TKT-N0IKN9) took it to 21 — a documented facade
-// exception, not a ratchet target. ScheduledLuaWriteDeps() (TKT-ZF2DTV) takes
-// it to 22: it is a scheduler.WorkspaceProvider interface method, so it must be
-// exported; the two redactor-parameterized variants behind it are unexported
-// precisely to keep this surface from growing by three. CalDAVAliases()
-// (TKT-WAA092) takes it to 23: the alias service is constructed here and
-// consumed by cmd/rela-server when wiring the data-entry App, so it has to
-// cross the package boundary — there is no in-package caller to hide it behind.
-// GatedReads() (TKT-UIR41P) takes it to 24: it returns the ACL-bound read
-// handles an identity-bearing consumer needs, and it is deliberately ONE method
-// returning a bundle rather than three accessors — the three handles must come
-// from the same gate to stay consistent, and splitting them would both grow this
-// surface by three and let a caller mix a gated reader with a raw tracer.
-// UserState() (TKT-CXD0A4) takes it to 25, for the same reason as the others:
-// the backend is chosen here (per build tag) and handed to the App at the
-// wiring site.
-//
-// The exported count is the service-accessor surface: Services IS the wiring
-// facade, so each new subsystem it composes adds one getter. Ratchet this down
-// by splitting the bundle (TKT-N0IKN9), not by hiding an accessor.
-//
-// Develop raised this to 26; the three recipient-scoped scheduler methods
-// take it to 29. They are exported because scheduler consumes them through
-// narrow capability interfaces; they do not add general Services getters.
-// Comments() (TKT-FIO205) takes it to 31: the commentary service is chosen and
-// constructed here and handed to the App at the wiring site, exactly like
-// CalDAVAliases() and UserState(). It is one more instance of the pattern this
-// comment already describes — a new subsystem composed by the facade — not a
-// new kind of growth, and the fix remains splitting the bundle (TKT-N0IKN9)
-// rather than hiding the getter.
-//
-// 30 → 33 (TKT-NU247U): [Services.CloseAssembly] and [Services.Base], the two
-// halves of re-assembling a base against an already-open store, plus the
-// getter develop added alongside them. All are lifecycle operations on THIS
-// bundle rather than new getters onto its contents, so they belong here and
-// not on a narrower type.
-//
-// 33 → 34 (TKT-XCJ0Y2): [Services.MigState], the per-store migration record.
-// It is a genuine sibling of [Services.State] rather than a getter onto it —
-// state.KV is node-local cache, this describes what the CONTENT conforms to,
-// and the two have different backends for that reason. The CLI needs it to
-// build the `rela migrate` commands, and this bundle is the only boundary it
-// can cross. Still a ratchet target under TKT-N0IKN9.
-//
-// 34 → 35 (BUG-TKL08E): Services.SchedulerState, a scheduler.WorkspaceProvider
-// method. The run-state backend is chosen here to match the job queue's reach,
-// the same per-recipe choice as [Services.MigState].
-//
-// 36 → 37 (TKT-K3RJLH): [Services.Piles], the per-user piles service. Its
-// backend is a per-recipe choice like [Services.UserState], and every surface
-// (data entry, Lua, automations, MCP) reaches it through this bundle. The same
-// method takes the total from 40 to 41. Still a ratchet target under
-// TKT-N0IKN9.
-//
-// 37 → 38 (TKT-USQBMG6): [Services.AuditLog], the database audit log for
-// `rela audit`. It is typed so the CLI does not reach it through a type
-// assertion on Config.Audit. Total 41 → 42. Still a ratchet target.
-//
-// 38 → 32, total 42 → 35 (TKT-N0IKN9 slice S1): the scheduler methods (Jobs,
-// SchedulerState, ScheduledLuaWriteDeps, the for_each and mail-template
-// methods) moved onto [SchedulerWorkspace], built by [Services.Scheduler].
-//
-//plimsoll:max-exported-methods=32
-//plimsoll:max-methods=35
+// The collaborators that belong together live in embedded parts, each owning
+// its fields and their accessors: projectIO, accessPolicy, auditTrail,
+// searchBackend and userData. Services keeps the graph itself, the
+// lifecycle of the assembly and the bundles built from several parts.
 type Services struct {
 	// overrides are the recipe's database handles this assembly was built
 	// with, handed on by [SharedBase.ForReassembly].
 	overrides backendOverrides
-	fs        storage.FS
-	paths     *project.Context
-	meta      *metamodel.Metamodel
-	store     store.Store
+
+	projectIO
+	accessPolicy
+	auditTrail
+	searchBackend
+	userData
+
+	meta  *metamodel.Metamodel
+	store store.Store
 	// worlds is the compiled world set, carried so a caller can build a
 	// world-bound read surface (WorldSurface). Tenant-independent and
 	// metamodel-derived, like meta — it is copied from the SharedBase
@@ -182,38 +125,20 @@ type Services struct {
 	// purge), a separate concern injected by the backend recipe — nil on builds
 	// without versioning (fs/mem; fsstore uses git). Consumers bind the narrow
 	// sub-interface they need; the umbrella is the nil-able field type only.
-	versions store.VersionService
-	searcher search.Searcher
-	// visibleSearcher is the ACL-scoped search seam (TKT-BA8BSX):
-	// the generic search.NewVisible wrapper on the fs/memory builds,
-	// the pgstore-native implementation on the postgres build.
-	visibleSearcher search.VisibleSearcher
-	userState       userstate.Store
-	entityManager   *entitymanager.Manager
+	versions      store.VersionService
+	entityManager *entitymanager.Manager
 	// attachLocker is the manager's attachment lock. A re-assembly reuses it
 	// (see [SharedBase.ForReassembly]) so writes under the old and the new
 	// schema still exclude each other.
 	attachLocker   lock.Locker
 	tracer         tracer.Tracer
 	validator      validator.Validator
-	templater      templating.Templater
-	cfgLoader      config.Loader
-	stateKV        state.KV
 	migState       datamigration.StateStore
 	schedulerState schedulerstate.Store
 	// jobQueue is the background-job seam (TKT-YOED3R). Its backend is a
 	// per-tier choice made by the recipe: ephemeral in-process on fs/mem,
 	// durable PostgreSQL on the postgres build. Torn down in Close.
-	jobQueue      jobs.Queue
-	caldavAliases *caldavalias.Service
-	// piles is the per-user piles service, built per assembly so its owner
-	// check follows the current ACL.
-	//
-	// Nil: never, once assembled; every build has a backend.
-	piles *piles.Service
-	// pileStore is the backend under piles, which a re-assembly shares (see
-	// [SharedBase.ForReassembly]).
-	pileStore piles.Store
+	jobQueue jobs.Queue
 	// leases is the advisory lease service (see [Leases]), built per
 	// assembly like piles. Nil only for a NewFromCollaborators build.
 	leases *lease.Service
@@ -263,22 +188,11 @@ type Services struct {
 	// flowWorker runs the flow engine's due rounds, built only for a
 	// long-running process with flows. The host starts it with
 	// RunFlowWorker; Close stops it. Per-assembled.
-	flowWorker *flowWorker
-	// comments is the commentary layer (internal/comments). Nil when the
-	// metamodel declares no `comments:` block — the feature then does not
-	// exist, and the data-entry app serves no comment routes.
-	comments     *comments.Service
+	flowWorker   *flowWorker
 	scriptEngine *script.Engine
 	// host is where writer runtimes read secrets and the AI and mail
 	// settings; see [SharedBase.hostConfigFor].
-	host         lua.HostConfig
-	searchCloser io.Closer
-	acl          acl.ACL
-	// aclDeclarative is set when buildACL constructs a Declarative; nil
-	// for NopACL, ReadOnlyACL, or when Declarative construction fails.
-	aclDeclarative *acl.Declarative
-	aclPolicy      *acl.Policy
-	audit          audit.Audit
+	host lua.HostConfig
 	// realtime is the base's realtime.yaml holder; see [Realtime].
 	realtime *RealtimeConfig
 	// mailStop drains and stops the mail worker. Per-assembled like gcStop,
@@ -301,18 +215,6 @@ type Services struct {
 	// stopped in stopBackgroundServices, so Close and CloseAssembly stop the
 	// sweep their own Assemble started and no sibling's.
 	versionSweep versionSweep
-	// fieldReads applies field-level `visible:` policy to the unattended
-	// and identity-bearing read paths (TKT-425426). Never nil after
-	// construction: [visibility.NopRedactor] when no policy declares
-	// affordance grants, so the no-policy path stays byte-identical.
-	//
-	// It is a FIELD, not an accessor, on purpose. Services sits at its
-	// plimsoll max-exported-methods ceiling, and the underlying resolver
-	// must be fully built before it is shared — [affordances.PolicyResolver.WithMachines]
-	// is the one mutator on an otherwise-immutable value and is safe only
-	// during single-threaded wiring. Constructing here, once, preserves that.
-	fieldReads fieldReadPolicy
-
 	// versionTags is the version tag writer (TKT-VO6VG9), built in
 	// finishAssembly over entityManager. See [VersionTags].
 	versionTags *entitymanager.VersionTags
@@ -357,11 +259,6 @@ type Services struct {
 	// Nil: accepted — nothing to remove.
 	onClose func()
 
-	// sqlAudit is the audit sink over the store's database, which replaces
-	// Config.Audit on the database tiers. Shared along a reassembly chain and
-	// closed by [Services.Close]. Nil on the fs and memory tiers.
-	sqlAudit *sqlaudit.Sink
-
 	closeOnce sync.Once
 	closeErr  error
 	// assemblyCloseOnce guards the per-assembly teardown so that a
@@ -369,14 +266,6 @@ type Services struct {
 	// stops the background services exactly once.
 	assemblyCloseOnce sync.Once
 }
-
-// FS returns the filesystem that runtime state is written through. It is
-// the project filesystem on most builds; [NewInMemory] sets it to a MemFS
-// while operator config is still read from disk.
-func (s *Services) FS() storage.FS { return s.fs }
-
-// Paths returns the project context (root, metamodel path, etc.).
-func (s *Services) Paths() *project.Context { return s.paths }
 
 // Base returns the [SharedBase] this Services was assembled from, or nil when
 // it was built by [NewFromCollaborators] (which takes pre-built collaborators
@@ -397,15 +286,6 @@ func (s *Services) Store() store.Store { return s.store }
 // versioning (fs/mem). Consumers must nil-check and bind the narrow sub-interface
 // they use (history read, purge, …) rather than the umbrella.
 func (s *Services) Versions() store.VersionService { return s.versions }
-
-// Searcher returns the search service (a sentinel error-searcher when
-// the search backend failed to construct).
-func (s *Services) Searcher() search.Searcher { return s.searcher }
-
-// VisibleSearcher returns the ACL-scoped search seam. Per-backend: the
-// generic scope-filter wrapper on the fs/memory builds, the native
-// SQL-composed implementation on the postgres build.
-func (s *Services) VisibleSearcher() search.VisibleSearcher { return s.visibleSearcher }
 
 // newUserState builds the next-action per-user state backend.
 //
@@ -445,15 +325,6 @@ func newUserState(st store.Store, kv state.KV) userstate.Store {
 	return s
 }
 
-// UserState returns the next-action per-user state backend (snooze / mute /
-// cooldown).
-//
-// Build-agnostic today: every build gets the in-memory backend, because this
-// state is disposable — losing it costs a user one repeated suggestion, not
-// data. When a durable backend lands it becomes a per-recipe choice like the
-// store, and only the recipes change; this accessor and its consumers do not.
-func (s *Services) UserState() userstate.Store { return s.userState }
-
 // EntityManager returns the production write path.
 //
 // The concrete *[entitymanager.Manager], not an interface: it is the sole
@@ -464,46 +335,6 @@ func (s *Services) UserState() userstate.Store { return s.userState }
 // [entitymanager.Recreator] for history restore.
 func (s *Services) EntityManager() *entitymanager.Manager { return s.entityManager }
 
-// ACL returns the authorization gate wired into entitymanager. Exposed
-// so entry points (rela-server) can render operator warnings based on
-// the active policy — e.g. "non-loopback bind without an acl.yaml" —
-// without re-reading the file. The returned value is the exact ACL
-// the Manager consults.
-func (s *Services) ACL() acl.ACL { return s.acl }
-
-// ACLPolicy returns the *acl.Policy parsed from acl.yaml, or nil when
-// no policy file was present or the ACL was injected via [WithACL].
-// Exposed so the data-entry server can build the policy-backed
-// affordance resolver from the same policy the Manager authorizes
-// against, without re-reading the file.
-func (s *Services) ACLPolicy() *acl.Policy { return s.aclPolicy }
-
-// ACLDeclarative returns the concrete *acl.Declarative when the wired
-// ACL is one (the default when acl.yaml is present and parses); nil
-// when ACL is NopACL or a test injected something else via [WithACL].
-//
-// Exposed so the affordance resolver can be built with the same
-// Declarative the Manager uses — keeping the group expansion,
-// containment, and Source attribution consistent across write authz
-// and affordance verdicts. The field is set at construction time
-// alongside `acl`; no runtime type assertion at the accessor.
-func (s *Services) ACLDeclarative() *acl.Declarative { return s.aclDeclarative }
-
-// Audit returns the audit sink wired into entitymanager. Exposed so
-// httpapi handlers can emit `denied-write` rows for short-circuit
-// rejections (affordance gates) that never reach the manager.
-func (s *Services) Audit() audit.Audit { return s.audit }
-
-// AuditLog returns the database audit log, for `rela audit`.
-//
-// Nil: returned on the fs and memory tiers, which keep JSONL files.
-func (s *Services) AuditLog() *sqlaudit.Log {
-	if s.sqlAudit == nil {
-		return nil
-	}
-	return s.sqlAudit.Log()
-}
-
 // Tracer returns the graph-traversal service.
 func (s *Services) Tracer() tracer.Tracer { return s.tracer }
 
@@ -511,16 +342,10 @@ func (s *Services) Tracer() tracer.Tracer { return s.tracer }
 // Lua read deps.
 func (s *Services) Validator() validator.Validator { return s.validator }
 
-// Templater returns the entity/relation template service.
-func (s *Services) Templater() templating.Templater { return s.templater }
-
 // ScriptEngine returns the Lua script engine. Callers that need the
 // engine's shared lua.Cache (for [lua.WithCache] when building runtimes
 // directly) reach it via [script.Engine.LuaCache].
 func (s *Services) ScriptEngine() *script.Engine { return s.scriptEngine }
-
-// Config returns the project's data-entry config loader.
-func (s *Services) Config() config.Loader { return s.cfgLoader }
 
 // ProjectFiles returns the loader for the project's operator-authored files:
 // app.yaml and the other root config, scripts/, actions/,
@@ -539,10 +364,6 @@ func (s *Services) ProjectFiles() config.Loader {
 	return rootfs.New(root)
 }
 
-// State returns the .rela cache-directory KV (or a sentinel error-KV
-// when no cache dir is available).
-func (s *Services) State() state.KV { return s.stateKV }
-
 // MigState returns the per-store migration record: which migrations have run
 // and the shape the content conforms to.
 //
@@ -553,19 +374,6 @@ func (s *Services) State() state.KV { return s.stateKV }
 // project on fs, a row in the tenant's schema on postgres, a row in rela.db on
 // sqlite.
 func (s *Services) MigState() datamigration.StateStore { return s.migState }
-
-// CalDAVAliases is the CalDAV<->rela resource alias service. Never nil: the
-// service is always constructed (an empty table is the normal first-run state),
-// so consumers need no nil check.
-func (s *Services) CalDAVAliases() *caldavalias.Service { return s.caldavAliases }
-
-// Comments returns the commentary service, or nil when the metamodel declares
-// no enabled `comments:` block.
-//
-// Nil means the feature does not exist for this project: the data-entry app
-// serves no comment routes and no storage is created. Callers must nil-check
-// rather than assume a usable service.
-func (s *Services) Comments() *comments.Service { return s.comments }
 
 // LuaReadDeps materializes the read-only Lua capability bundle with
 // UNRESTRICTED reads — the operator-trust-boundary wiring used by the CLI
@@ -771,7 +579,7 @@ func scriptTracer(
 // caller-authored property writes honor acl.yaml's field grants
 // ([entitymanager.FieldGated], TKT-0XL8MF). Hand it to a surface that writes
 // for a principal and has no field check of its own, such as MCP on
-// rela-server. A package function because Services is at its plimsoll cap.
+// rela-server. A package function to keep Services small.
 //
 // Nil: returned when s has no entity manager, as a read-only fixture does,
 // so the result is what [Services.EntityManager] would have returned.
@@ -1364,37 +1172,47 @@ func NewFromCollaborators(c Collaborators) (*Services, error) {
 		return nil, fmt.Errorf("appbuild.NewFromCollaborators: %w", err)
 	}
 	s := &Services{
-		fs:              c.FS,
-		paths:           c.Paths,
-		meta:            c.Meta,
-		worlds:          compiledWorlds,
-		store:           c.Store,
-		searcher:        c.Searcher,
-		visibleSearcher: visible,
-		userState:       newUserState(c.Store, c.StateKV),
-		entityManager:   c.EntityManager,
-		tracer:          c.Tracer,
-		validator:       c.Validator,
-		templater:       c.Templater,
-		cfgLoader:       c.CfgLoader,
-		stateKV:         c.StateKV,
+		projectIO: projectIO{
+			fs:        c.FS,
+			paths:     c.Paths,
+			cfgLoader: c.CfgLoader,
+			templater: c.Templater,
+			stateKV:   c.StateKV,
+		},
+		accessPolicy: accessPolicy{
+			acl:            c.ACL,
+			aclDeclarative: c.Declarative,
+			aclPolicy:      c.Declarative.Policy(),
+			fieldReads:     fields.redactor,
+		},
+		auditTrail: auditTrail{
+			audit: c.Audit,
+		},
+		searchBackend: searchBackend{
+			searcher:        c.Searcher,
+			visibleSearcher: visible,
+			searchCloser:    c.SearchCloser,
+		},
+		userData: userData{
+			userState:     newUserState(c.Store, c.StateKV),
+			comments:      c.Comments,
+			caldavAliases: refs.aliases,
+			piles:         refs.piles,
+			pileStore:     refs.pileStore,
+		},
+		meta:          c.Meta,
+		worlds:        compiledWorlds,
+		store:         c.Store,
+		entityManager: c.EntityManager,
+		tracer:        c.Tracer,
+		validator:     c.Validator,
 		// This construction path has no project directory to commit a file
 		// into, so the migration record is in-memory. Callers that need a
 		// durable one build Services through New/Discover.
 		migState:       memmigstate.New(),
 		scriptEngine:   c.ScriptEngine,
-		searchCloser:   c.SearchCloser,
-		acl:            c.ACL,
-		aclDeclarative: c.Declarative,
-		aclPolicy:      c.Declarative.Policy(),
-		audit:          c.Audit,
-		fieldReads:     fields.redactor,
-		comments:       c.Comments,
-		piles:          refs.piles,
-		pileStore:      refs.pileStore,
 		leases:         refs.leases,
 		leaseShared:    refs.leaseShared,
-		caldavAliases:  refs.aliases,
 		channels:       refs.channels,
 		channelService: refs.channelService,
 		realtimeLocal:  refs.realtimeLocal,
@@ -3538,43 +3356,53 @@ func newServices(
 ) *Services {
 	cfg := base.cfg
 	return &Services{
-		overrides:          overrides,
+		overrides: overrides,
+		projectIO: projectIO{
+			fs:        cfg.FS,
+			paths:     cfg.Paths,
+			cfgLoader: cfgLoader,
+			templater: templater,
+			stateKV:   stateKV,
+		},
+		accessPolicy: accessPolicy{
+			acl:            resolvedACL,
+			aclDeclarative: aclDeclarative,
+			aclPolicy:      base.aclPolicy,
+			fieldReads:     fields.redactor,
+		},
+		auditTrail: auditTrail{
+			audit:    cfg.Audit,
+			sqlAudit: base.sqlAudit,
+		},
+		searchBackend: searchBackend{
+			searcher:        searcher,
+			visibleSearcher: visible,
+			searchCloser:    searchCloser,
+		},
+		userData: userData{
+			userState:     newUserState(st, stateKV),
+			comments:      commentSvc,
+			caldavAliases: aliases,
+		},
 		base:               base,
-		sqlAudit:           base.sqlAudit,
 		gcStop:             background.gcStop,
 		reevaluateDataGate: background.reevaluateGate,
 		softDeleteStop:     background.softDeleteStop,
 		mailStop:           background.mailStop,
 		mail:               background.mail,
 		host:               background.host,
-		fs:                 cfg.FS,
-		paths:              cfg.Paths,
 		meta:               base.meta,
 		worlds:             base.worlds,
 		store:              st,
 		versions:           versions,
-		searcher:           searcher,
-		visibleSearcher:    visible,
-		userState:          newUserState(st, stateKV),
 		entityManager:      mgr,
 		tracer:             tr,
 		validator:          val,
-		templater:          templater,
-		cfgLoader:          cfgLoader,
-		stateKV:            stateKV,
 		migState:           migState,
 		schedulerState:     schedState,
 		jobQueue:           jobQueue,
-		caldavAliases:      aliases,
-		comments:           commentSvc,
 		scriptEngine:       cfg.ScriptEngine,
-		searchCloser:       searchCloser,
-		acl:                resolvedACL,
-		aclDeclarative:     aclDeclarative,
-		aclPolicy:          base.aclPolicy,
 		realtime:           base.realtime,
-		audit:              cfg.Audit,
-		fieldReads:         fields.redactor,
 		flowEdits:          fields.flowEdits,
 	}
 }

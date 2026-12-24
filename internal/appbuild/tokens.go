@@ -156,7 +156,7 @@ func tokenScope(ctx context.Context, st store.Store, kv state.KV) (string, error
 
 // Tokens returns the token broker (TKT-01KZSO), or an error wrapping
 // [tokenstore.ErrNotConfigured] that says why the project has none. A
-// package function because Services sits at its plimsoll line.
+// package function to keep Services small.
 func Tokens(s *Services) (*tokenstore.Broker, error) {
 	if s.tokens.broker == nil {
 		if s.tokens.err != nil {

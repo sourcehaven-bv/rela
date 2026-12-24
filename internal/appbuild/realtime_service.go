@@ -24,7 +24,7 @@ import (
 )
 
 // ChannelService returns the channel service of s. A package function
-// because [Services] is at its plimsoll cap.
+// to keep Services small.
 //
 // Nil: s is accepted and returns nil, as does a Services built by
 // [NewFromCollaborators] without [Collaborators.Channels].
