@@ -5,7 +5,8 @@ title: Split App into a request guard and an entity help handler
 kind: refactor
 priority: medium
 effort: s
-status: review
+completed: "2026-12-24"
+status: done
 ---
 
 ## Description
