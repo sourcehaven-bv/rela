@@ -40,17 +40,17 @@ func selectWorld(
 ) (context.Context, store.WorldScope, *mcpgo.CallToolResult) {
 	name := args.GetString("world", "")
 	if name == "" {
-		return ctx, d.World, nil
+		return ctx, d.Reads.World, nil
 	}
-	if d.Worlds == nil {
+	if d.Reads.Worlds == nil {
 		// Without a selector the server reads in its default world only.
 		if name == metamodel.EffectiveDefaultWorld(d.Meta) {
-			return ctx, d.World, nil
+			return ctx, d.Reads.World, nil
 		}
 		return ctx, store.WorldScope{}, errorResult("this server does not resolve worlds; " +
 			"read a face as ID@face with show_entity")
 	}
-	scope, err := d.Worlds.SelectWorld(ctx, name)
+	scope, err := d.Reads.Worlds.SelectWorld(ctx, name)
 	if err != nil {
 		return ctx, store.WorldScope{}, toolErrorResult(ctx, Refusal(err))
 	}
@@ -98,7 +98,7 @@ func handleListWorlds(ctx context.Context, deps Deps) *mcpgo.CallToolResult {
 		// The generated world, which needs no grant.
 		out.Worlds = []worldJSON{{Name: out.DefaultWorld, Readable: true}}
 	}
-	sel := deps.Worlds
+	sel := deps.Reads.Worlds
 	if sel == nil {
 		out.Note = "this server does not resolve worlds; only `" + out.DefaultWorld + "` can be selected"
 	} else {

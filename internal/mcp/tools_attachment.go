@@ -92,7 +92,7 @@ func (g largeRequestGate) wrap(next http.Handler) http.Handler {
 	})
 }
 
-// AttachmentDeps is what the attachment tools need beyond [Deps.Store], which
+// AttachmentDeps is what the attachment tools need beyond [ReadDeps.Store], which
 // they use for the gated entity read that every attachment operation starts
 // with.
 type AttachmentDeps struct {

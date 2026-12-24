@@ -19,7 +19,7 @@ import (
 // invisible bug.
 func TestNewServer_RejectsZeroPrincipal(t *testing.T) {
 	t.Parallel()
-	_, err := NewServer(Deps{World: store.TrivialScope(), Families: store.TrivialScope()}, "0.0.0")
+	_, err := NewServer(Deps{Reads: ReadDeps{World: store.TrivialScope(), Families: store.TrivialScope()}}, "0.0.0")
 	if err == nil {
 		t.Fatal("expected error when WithPrincipal is omitted")
 	}
@@ -40,16 +40,16 @@ func TestNewServer_RejectsIncompleteDeps(t *testing.T) {
 	}
 
 	mutators := map[string]func(*Deps){
-		"Store":         func(d *Deps) { d.Store = nil },
+		"Store":         func(d *Deps) { d.Reads.Store = nil },
 		"Meta":          func(d *Deps) { d.Meta = nil },
-		"Tracer":        func(d *Deps) { d.Tracer = nil },
-		"Searcher":      func(d *Deps) { d.Searcher = nil },
-		"Validator":     func(d *Deps) { d.Validator = nil },
-		"EntityManager": func(d *Deps) { d.EntityManager = nil },
+		"Tracer":        func(d *Deps) { d.Reads.Tracer = nil },
+		"Searcher":      func(d *Deps) { d.Reads.Searcher = nil },
+		"Validator":     func(d *Deps) { d.Reads.Validator = nil },
+		"EntityManager": func(d *Deps) { d.Writes.EntityManager = nil },
 		"Config":        func(d *Deps) { d.Config = nil },
 		"Watcher":       func(d *Deps) { d.Watcher = nil },
-		"World":         func(d *Deps) { d.World = store.WorldScope{} },
-		"Families":      func(d *Deps) { d.Families = store.WorldScope{} },
+		"World":         func(d *Deps) { d.Reads.World = store.WorldScope{} },
+		"Families":      func(d *Deps) { d.Reads.Families = store.WorldScope{} },
 	}
 	for field, zero := range mutators {
 		t.Run(field, func(t *testing.T) {

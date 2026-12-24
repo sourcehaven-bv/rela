@@ -61,7 +61,7 @@ func TestShowEntity_Rollups(t *testing.T) {
 		}
 	}
 	deps := newTestDeps(t, meta, st)
-	if deps.Related.Rollups == nil {
+	if deps.Reads.Related.Rollups == nil {
 		t.Fatal("the gated read bundle carries no roll-up reader")
 	}
 	srv := &Server{logger: slog.New(slog.DiscardHandler)}

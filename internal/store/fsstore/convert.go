@@ -14,12 +14,12 @@ import (
 
 var _ store.FamilyReplacer = (*FSStore)(nil)
 
-// replaceEntityFamily writes the converted rows, then removes the source
+// ReplaceEntityFamily writes the converted rows, then removes the source
 // files. fsstore's Tx cannot roll back, so this function undoes its own
 // partial work: on any failure it removes the target files it wrote and
 // rewrites the source files it removed, and the index is only touched once
 // every file operation has succeeded. Disk never keeps both types for one id.
-func replaceEntityFamily(_ context.Context, s *FSStore, id string, replacements []store.FamilyReplacement) error {
+func (s writer) ReplaceEntityFamily(_ context.Context, id string, replacements []store.FamilyReplacement) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -58,7 +58,7 @@ func replaceEntityFamily(_ context.Context, s *FSStore, id string, replacements 
 		oldRows = append(oldRows, e)
 	}
 
-	if err := swapFamilyFiles(s, oldRows, newRows); err != nil {
+	if err := s.swapFamilyFiles(oldRows, newRows); err != nil {
 		return err
 	}
 
@@ -90,7 +90,7 @@ func replaceEntityFamily(_ context.Context, s *FSStore, id string, replacements 
 // swapFamilyFiles writes newRows and removes oldRows' files. On failure it
 // restores the starting disk state as far as the filesystem allows and
 // returns the original error joined with any undo failure.
-func swapFamilyFiles(s *FSStore, oldRows, newRows []*entity.Entity) error {
+func (s writer) swapFamilyFiles(oldRows, newRows []*entity.Entity) error {
 	var written, removed []*entity.Entity
 	undo := func(cause error) error {
 		errs := []error{cause}

@@ -418,14 +418,20 @@ func (s *mcpServices) Deps() relamcp.Deps {
 func (s *mcpServices) deps(svc *appbuild.Services) relamcp.Deps {
 	reads := svc.GatedReads()
 	deps := relamcp.Deps{
-		Attachments:   s.attachmentDeps(svc),
-		Store:         reads.Reader,
-		Meta:          svc.Meta(),
-		Tracer:        reads.Tracer,
-		Searcher:      reads.Searcher,
-		Validator:     reads.Validator,
-		EntityManager: svc.EntityManager(),
-		Config:        svc.Config(),
+		Attachments: s.attachmentDeps(svc),
+		Reads: relamcp.ReadDeps{
+			Store:     reads.Reader,
+			Tracer:    reads.Tracer,
+			Searcher:  reads.Searcher,
+			Validator: reads.Validator,
+			World:     reads.LuaReads.World,
+			Families:  appbuild.CompiledWorlds(svc).Families(),
+		},
+		Meta: svc.Meta(),
+		Writes: relamcp.WriteDeps{
+			EntityManager: svc.EntityManager(),
+		},
+		Config: svc.Config(),
 		Lua: relamcp.LuaDeps{
 			WriteDeps: svc.LuaWriteDeps(), Cache: svc.ScriptEngine().LuaCache(), ProjectRoot: svc.Paths().Root,
 		},
@@ -433,8 +439,6 @@ func (s *mcpServices) deps(svc *appbuild.Services) relamcp.Deps {
 		Watch: relamcp.WatchDeps{
 			Changes: svc.Store(), Rebind: reads.Rebind, ChannelPoll: stdioChannelPoll,
 		},
-		World:    reads.LuaReads.World,
-		Families: appbuild.CompiledWorlds(svc).Families(),
 		// The request edge for stdio: resolve the fallback principal against
 		// THIS assembly's ACL (NopACL here, so it binds nothing today). It is
 		// the IdentityBinder step, taken from the same GatedReads as the
@@ -442,9 +446,9 @@ func (s *mcpServices) deps(svc *appbuild.Services) relamcp.Deps {
 		// Request with foreign readers.
 		BindIdentity: reads.Rebind,
 	}
-	deps.Related.Conditions = reads.Conditions
+	deps.Reads.Related.Conditions = reads.Conditions
 	if reads.Rollups != nil {
-		deps.Related.Rollups = reads.Rollups
+		deps.Reads.Related.Rollups = reads.Rollups
 	}
 	deps.Comments.Reader = newStdioComments(svc.Comments(), reads.Reader, svc.Meta())
 	// Assigned only when set, like Leases below.
@@ -461,7 +465,7 @@ func (s *mcpServices) deps(svc *appbuild.Services) relamcp.Deps {
 		deps.Records = recs
 	}
 	if p := appbuild.Proposals(svc); p != nil {
-		deps.EntityManager, deps.Proposals = p.Mutations, p.Writer
+		deps.Writes.EntityManager, deps.Writes.Proposals = p.Mutations, p.Writer
 	}
 	deps.Channels = channelDeps(svc)
 	// NewConverter only refuses a nil manager.

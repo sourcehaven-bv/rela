@@ -22,7 +22,7 @@ import (
 type schemaResourceHandler struct {
 	store GraphReader
 	meta  *metamodel.Metamodel
-	world store.WorldScope // [Deps.World]
+	world store.WorldScope // [ReadDeps.World]
 }
 
 // The schema tool answers in two sizes. The overview is one short record per

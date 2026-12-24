@@ -11,7 +11,7 @@ import (
 
 // RollupReader computes roll-up properties (TKT-6I2OPG) under the caller's
 // access. The wiring passes [visibility.Rollups] from the same gated read
-// bundle as [Deps.Store].
+// bundle as [ReadDeps.Store].
 type RollupReader interface {
 	Values(
 		ctx context.Context, entityType string, rows []entity.Ref, world store.WorldScope, want func(string) bool,
@@ -27,8 +27,8 @@ func withRollups(ctx context.Context, d Deps, e *entity.Entity, world store.Worl
 		return e.Properties
 	}
 	var values map[string]any
-	if d.Related.Rollups != nil {
-		values = d.Related.Rollups.Values(ctx, e.Type, []entity.Ref{e.Ref()}, world, nil)[e.ID]
+	if d.Reads.Related.Rollups != nil {
+		values = d.Reads.Related.Rollups.Values(ctx, e.Type, []entity.Ref{e.Ref()}, world, nil)[e.ID]
 	}
 	return visibility.MergeRollups(maps.Clone(e.Properties), names, values)
 }

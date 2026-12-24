@@ -106,27 +106,31 @@ func RemoteMCPDeps(svc *appbuild.Services, host httpapi.MCPHost) (relamcp.Deps, 
 	}
 	reads := svc.GatedReads()
 	deps := relamcp.Deps{
-		Store:     reads.Reader,
-		Meta:      svc.Meta(),
-		Tracer:    reads.Tracer,
-		Searcher:  reads.Searcher,
-		Validator: reads.Validator,
-		// The field-gated handle: an MCP client's writes honor acl.yaml's
-		// field grants, as the data-entry API's do (TKT-0XL8MF).
-		EntityManager: appbuild.FieldGatedEntityManager(svc),
-		Config:        svc.Config(),
-		Watcher:       noopWatcher{},
+		Reads: relamcp.ReadDeps{
+			Store:     reads.Reader,
+			Tracer:    reads.Tracer,
+			Searcher:  reads.Searcher,
+			Validator: reads.Validator,
+			World:     reads.LuaReads.World,
+			Families:  appbuild.CompiledWorlds(svc).Families(),
+			Worlds:    host.Worlds(),
+		},
+		Meta: svc.Meta(),
+		Writes: relamcp.WriteDeps{
+			// The field-gated handle: an MCP client's writes honor acl.yaml's
+			// field grants, as the data-entry API's do (TKT-0XL8MF).
+			EntityManager: appbuild.FieldGatedEntityManager(svc),
+		},
+		Config:  svc.Config(),
+		Watcher: noopWatcher{},
 		Watch: relamcp.WatchDeps{
 			Changes: svc.Store(), Rebind: reads.Rebind, ChannelPoll: remoteChannelPoll,
 		},
 		Attachments: remoteAttachmentDeps(svc, host),
-		World:       reads.LuaReads.World,
-		Families:    appbuild.CompiledWorlds(svc).Families(),
-		Worlds:      host.Worlds(),
 	}
-	deps.Related.Conditions = reads.Conditions
+	deps.Reads.Related.Conditions = reads.Conditions
 	if reads.Rollups != nil {
-		deps.Related.Rollups = reads.Rollups
+		deps.Reads.Related.Rollups = reads.Rollups
 	}
 	// Assigned only when set: a nil *MCPComments in the interface would
 	// register the tools over an absent service.
@@ -179,7 +183,7 @@ func wireProposals(deps *relamcp.Deps, svc *appbuild.Services) error {
 		return err
 	}
 	if p != nil {
-		deps.EntityManager, deps.Proposals = p.Mutations, p.Writer
+		deps.Writes.EntityManager, deps.Writes.Proposals = p.Mutations, p.Writer
 	}
 	return nil
 }
