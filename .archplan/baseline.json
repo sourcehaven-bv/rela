@@ -3452,6 +3452,30 @@
       "reason": "Design: config shapes mirror app.yaml on purpose. TKT-ROK3IMR added direction to relation fields in all three types, which renamed this clump.",
       "at": "2026-12-22T18:15:00Z",
       "title": "The fields direction, property, relation, render, span, … and widget appear together in 3 types across 3 components."
+    },
+    "types.synonyms-f9164bdf25a2": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks. TKT-IHCN13V grouped the reply fields of the wire Message, so this pair is now reported on its own.",
+      "at": "2026-12-24T01:20:00Z",
+      "title": "Thread (channels) and MessageThread (apiwire) share most of their fields."
+    },
+    "concepts.data_clump-9d9ddf782a18": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-IHCN13V grouped fields of the wire Config, which split the accepted clump of 24 fields; these are the fields that stay on Config.",
+      "at": "2026-12-24T01:20:00Z",
+      "title": "The fields actions, app, channels, documents, forms, … and styles appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-5c055cd7afff": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-IHCN13V grouped fields of the wire Config, which split the accepted clump of 24 fields; these are the fields of ConfigViews.",
+      "at": "2026-12-24T01:20:00Z",
+      "title": "The fields calendars, dashboard, dashboards, entity_views, gantts, … and views appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-6c4812d5a0e5": {
+      "state": "accepted",
+      "reason": "Design: the wire ViewSection is the JSON shape of httpapi's SectionData. Accepted before as part of a clump of 3 types; TKT-IHCN13V moved the content fields into SectionContent, which changed the shared fields.",
+      "at": "2026-12-24T01:20:00Z",
+      "title": "The fields display, empty_message, heading, hide, is_empty, … and totals appear together in 2 types across 2 components."
     }
   },
   "labels": {},
