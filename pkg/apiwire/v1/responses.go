@@ -27,17 +27,12 @@ type EntityLinks struct {
 //
 // Conversion offers are part of the per-entity affordances the detail page
 // needs, so they remain top-level alongside the other `_` metadata.
-//
-//plimsoll:max-fields=21
 type Entity struct {
 	EntityLinks
-	ID           string              `json:"id"`
-	Type         string              `json:"type"`
-	Title        string              `json:"_title,omitempty"`
-	Properties   map[string]any      `json:"properties"`
-	Content      string              `json:"content,omitempty"`
-	Relations    map[string][]string `json:"relations,omitempty"`
-	Included     map[string]Entity   `json:"included,omitempty"`
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	Title string `json:"_title,omitempty"`
+	EntityData
 	Actions      map[string]bool     `json:"_actions,omitempty"`
 	Inaccessible []InaccessibleField `json:"inaccessible,omitempty"`
 	EditState
@@ -137,6 +132,28 @@ type Entity struct {
 	// as the title. Deriving a title any other way would defeat the read
 	// gate — see BUG-R9EHKV.
 	Mentions map[string]Mention `json:"mentions,omitempty"`
+	EntityAlternatives
+	// Warnings lists soft-condition findings surfaced by the write
+	// path. Populated only by mutation responses (PATCH); read paths
+	// leave it nil. Each warning has a stable `code`, an RFC 6901
+	// JSON Pointer `path`, and a human-readable `detail`.
+	Warnings []Warning `json:"warnings,omitempty"`
+}
+
+// EntityData groups the stored content of an entity: its property values, its
+// body, and its related entities. [Entity] embeds it, so its fields stay
+// top-level on the wire.
+type EntityData struct {
+	Properties map[string]any      `json:"properties"`
+	Content    string              `json:"content,omitempty"`
+	Relations  map[string][]string `json:"relations,omitempty"`
+	Included   map[string]Entity   `json:"included,omitempty"`
+}
+
+// EntityAlternatives groups what else the entity can be: the copies and type
+// conversions a user may make of it, and its other faces. [Entity] embeds it,
+// so its fields stay top-level on the wire.
+type EntityAlternatives struct {
 	// Copies lists the declared copy definitions available FROM this entity's
 	// current face — the promote / translate affordances (RULING 9). See
 	// [CopyOffer] for the per-entry contract (a UI hint, never a boundary).
@@ -175,18 +192,11 @@ type Entity struct {
 	// Same face / closed-world semantics as the other affordance maps:
 	// present (possibly empty) on per-entity responses, nil on list rows.
 	Faces *[]Face `json:"_faces,omitempty"`
-	// Warnings lists soft-condition findings surfaced by the write
-	// path. Populated only by mutation responses (PATCH); read paths
-	// leave it nil. Each warning has a stable `code`, an RFC 6901
-	// JSON Pointer `path`, and a human-readable `detail`.
-	Warnings []Warning `json:"warnings,omitempty"`
 }
 
 // Activity groups what people are doing around an entity, computed per
 // request: its comment count, its lease and its busy channels. It is
-// embedded in [Entity] for the same reason as [EditState]: the fields
-// serialize flat, and Entity's own field count stays under the plimsoll
-// cap.
+// embedded in [Entity], so its fields stay top-level on the wire.
 type Activity struct {
 	// CommentCount is the number of comments on this row's face, present only
 	// when the list request asked for it (`?comment_counts=1`), commenting is
@@ -228,10 +238,7 @@ type BusyChannel struct {
 
 // EditState groups the per-entity fields an edit surface needs and a read
 // surface ignores. It is embedded in [Entity], so its fields serialize flat
-// beside the others. The grouping is by purpose and does not shrink the wire
-// shape: its fields are still promoted onto Entity. It also keeps Entity's
-// own exported field count under the plimsoll cap, which is why adding an
-// edit-only field here is preferred to adding it on Entity.
+// beside the others. An edit-only field belongs here, not on Entity.
 type EditState struct {
 	// FieldAffordances carries per-field write affordances on per-entity
 	// GET responses. Sparse: only fields whose verdict deviates from the
@@ -972,12 +979,7 @@ type CustomType struct {
 }
 
 // Config is the JSON representation of the UI config.
-//
-// It mirrors the top-level keys of app.yaml, so a new key raises the
-// pin by one; `builtins` (TKT-JEAR2UA) and `relation_toggles` (TKT-OQQ48UH)
-// are the most recent.
-//
-//plimsoll:max-fields=26
+// It mirrors the top-level keys of app.yaml.
 type Config struct {
 	App AppConfig `json:"app"`
 	// AboutDescription is the deployment description shown by the SPA's global
@@ -992,25 +994,13 @@ type Config struct {
 	// Channels is the app.yaml `channels:` block: the field order,
 	// labels and widgets of each channel message type, keyed by channel
 	// type. The structure comes from `GET /api/v1/_schema/channels`.
-	Channels    map[string]dataentryconfig.ChannelPresentation `json:"channels,omitempty"`
-	Lists       map[string]List                                `json:"lists"`
-	Views       map[string]dataentryconfig.ViewConfig          `json:"views"`
-	EntityViews map[string]dataentryconfig.EntityViewConfig    `json:"entity_views,omitempty"`
-	Kanbans     map[string]dataentryconfig.Kanban              `json:"kanbans"`
-	Calendars   map[string]dataentryconfig.Calendar            `json:"calendars,omitempty"`
-	Gantts      map[string]dataentryconfig.Gantt               `json:"gantts,omitempty"`
-	Sankeys     map[string]dataentryconfig.Sankey              `json:"sankeys,omitempty"`
-	Grids       map[string]dataentryconfig.Grid                `json:"grids,omitempty"`
-	Dashboard   *dataentryconfig.DashboardConfig               `json:"dashboard,omitempty"`
-	Dashboards  map[string]dataentryconfig.DashboardConfig     `json:"dashboards,omitempty"`
-	Actions     map[string]dataentryconfig.Action              `json:"actions,omitempty"`
-	Navigation  []dataentryconfig.NavigationEntry              `json:"navigation"`
-	Spaces      []dataentryconfig.Space                        `json:"spaces,omitempty"`
-	Builtins    dataentryconfig.Builtins                       `json:"builtins,omitempty"`
-	Pages       map[string]dataentryconfig.Page                `json:"pages,omitempty"`
-	Documents   map[string]dataentryconfig.DocumentConfig      `json:"documents,omitempty"`
-	Apps        map[string]App                                 `json:"apps,omitempty"`
-	Palette     *dataentryconfig.ResolvedPalette               `json:"palette,omitempty"`
+	Channels map[string]dataentryconfig.ChannelPresentation `json:"channels,omitempty"`
+	ConfigViews
+	Actions map[string]dataentryconfig.Action `json:"actions,omitempty"`
+	ConfigNavigation
+	Documents map[string]dataentryconfig.DocumentConfig `json:"documents,omitempty"`
+	Apps      map[string]App                            `json:"apps,omitempty"`
+	Palette   *dataentryconfig.ResolvedPalette          `json:"palette,omitempty"`
 
 	// NextActionBands is the operator's ordered priority vocabulary, so the
 	// SPA can label a suggestion's band ("Someone is waiting") rather than
@@ -1033,6 +1023,32 @@ type Config struct {
 	// sorted by name, each with the relation resolved as stored. Never
 	// null.
 	RelationToggles []RelationToggle `json:"relation_toggles"`
+}
+
+// ConfigViews groups the configured screens that show entities, keyed by the
+// id a navigation entry or a route names. [Config] embeds it, so its fields
+// stay top-level on the wire.
+type ConfigViews struct {
+	Lists       map[string]List                             `json:"lists"`
+	Views       map[string]dataentryconfig.ViewConfig       `json:"views"`
+	EntityViews map[string]dataentryconfig.EntityViewConfig `json:"entity_views,omitempty"`
+	Kanbans     map[string]dataentryconfig.Kanban           `json:"kanbans"`
+	Calendars   map[string]dataentryconfig.Calendar         `json:"calendars,omitempty"`
+	Gantts      map[string]dataentryconfig.Gantt            `json:"gantts,omitempty"`
+	Sankeys     map[string]dataentryconfig.Sankey           `json:"sankeys,omitempty"`
+	Grids       map[string]dataentryconfig.Grid             `json:"grids,omitempty"`
+	Dashboard   *dataentryconfig.DashboardConfig            `json:"dashboard,omitempty"`
+	Dashboards  map[string]dataentryconfig.DashboardConfig  `json:"dashboards,omitempty"`
+}
+
+// ConfigNavigation groups the keys that place the screens: the sidebar, the
+// spaces that split it, its built-in rows, and the tabbed pages. [Config]
+// embeds it, so its fields stay top-level on the wire.
+type ConfigNavigation struct {
+	Navigation []dataentryconfig.NavigationEntry `json:"navigation"`
+	Spaces     []dataentryconfig.Space           `json:"spaces,omitempty"`
+	Builtins   dataentryconfig.Builtins          `json:"builtins,omitempty"`
+	Pages      map[string]dataentryconfig.Page   `json:"pages,omitempty"`
 }
 
 // RelationToggle is one `relation_toggles:` button as `_config` serves it
@@ -1134,7 +1150,7 @@ type AppConfig struct {
 	About *AppAbout `json:"about,omitempty"`
 	// QuickEntry is app.yaml's `ui.deck.quick_entry:` block
 	// (TKT-24L1H36). It rides in `app` because it configures the whole app,
-	// not one view, and it keeps Config at its field pin.
+	// not one view.
 	QuickEntry *QuickEntry `json:"quick_entry,omitempty"`
 }
 
@@ -1947,45 +1963,13 @@ type ViewResponse struct {
 }
 
 // ViewSection represents a section with resolved data.
-//
-// The plimsoll directive is a wire mirror: the section's config keys travel
-// as flat fields, and Hide raised it from 20 to 21.
-//
-//plimsoll:max-fields=21
 type ViewSection struct {
-	Heading      string         `json:"heading"`
-	SectionID    string         `json:"sectionId"`
-	Display      string         `json:"display"`
-	IsEmpty      bool           `json:"isEmpty"`
-	EmptyMessage string         `json:"emptyMessage,omitempty"`
-	Fields       []SectionField `json:"fields,omitempty"`
-	Entities     []ViewEntity   `json:"entities,omitempty"`
-	Columns      []ViewColumn   `json:"columns,omitempty"`
-	Rows         []ViewRow      `json:"rows,omitempty"`
-	Groups       []ViewGroup    `json:"groups,omitempty"`
-	IsGrouped    bool           `json:"isGrouped"`
-	Content      string         `json:"content,omitempty"`
-	HasContent   bool           `json:"hasContent"`
-
-	// Tree carries the parent rows of a `display: nested` section. Omitted for
-	// every other display mode, so a response that has no nested section is
-	// byte-identical to one produced before this field existed.
-	Tree []ViewTreeNode `json:"tree,omitempty"`
-	// Truncated reports that some VISIBLE row in Tree was not emitted — a
-	// parent the node budget could not afford, or children past a parent's
-	// preview cap. Never set merely because the budget ran out, so it cannot be
-	// used to probe how much is being withheld.
-	//
-	// Coarser than a node's HasMoreChildren and implied by it: a parent over
-	// the preview cap sets both. This flag exists for what HasMoreChildren
-	// cannot express — a parent dropped entirely has no row to signal on.
-	Truncated bool `json:"truncated,omitempty"`
-	// Incomplete reports that a flat section's backlinks collection holds
-	// only part of the matching sources (TKT-HF0D5W): more exist than a
-	// `mentioned_by` step collects, or the backlink scan stopped at its
-	// budget. The scan-budget case is the signal docs/acl-security.md
-	// accepts for the mentioned-by endpoint.
-	Incomplete bool `json:"incomplete,omitempty"`
+	Heading      string `json:"heading"`
+	SectionID    string `json:"sectionId"`
+	Display      string `json:"display"`
+	IsEmpty      bool   `json:"isEmpty"`
+	EmptyMessage string `json:"emptyMessage,omitempty"`
+	SectionContent
 	// Source is the section's configured `source:`: `entry` for a section
 	// that shows the entry itself, else the name of the collection it shows.
 	// The SPA places a channel type with `placement: above_relations` before
@@ -2019,6 +2003,40 @@ type ViewSection struct {
 	// ([SectionHideEmptyFields] for `hide_empty_fields`). Presentation only;
 	// omitted when empty.
 	Hide []string `json:"hide,omitempty"`
+}
+
+// SectionContent groups the resolved content of a section: the rows, fields or
+// text its display mode renders, and whether that is all of it.
+// [ViewSection] embeds it, so its fields stay top-level on the wire.
+type SectionContent struct {
+	Fields     []SectionField `json:"fields,omitempty"`
+	Entities   []ViewEntity   `json:"entities,omitempty"`
+	Columns    []ViewColumn   `json:"columns,omitempty"`
+	Rows       []ViewRow      `json:"rows,omitempty"`
+	Groups     []ViewGroup    `json:"groups,omitempty"`
+	IsGrouped  bool           `json:"isGrouped"`
+	Content    string         `json:"content,omitempty"`
+	HasContent bool           `json:"hasContent"`
+
+	// Tree carries the parent rows of a `display: nested` section. Omitted for
+	// every other display mode, so a response that has no nested section is
+	// byte-identical to one produced before this field existed.
+	Tree []ViewTreeNode `json:"tree,omitempty"`
+	// Truncated reports that some VISIBLE row in Tree was not emitted — a
+	// parent the node budget could not afford, or children past a parent's
+	// preview cap. Never set merely because the budget ran out, so it cannot be
+	// used to probe how much is being withheld.
+	//
+	// Coarser than a node's HasMoreChildren and implied by it: a parent over
+	// the preview cap sets both. This flag exists for what HasMoreChildren
+	// cannot express — a parent dropped entirely has no row to signal on.
+	Truncated bool `json:"truncated,omitempty"`
+	// Incomplete reports that a flat section's backlinks collection holds
+	// only part of the matching sources (TKT-HF0D5W): more exist than a
+	// `mentioned_by` step collects, or the backlink scan stopped at its
+	// budget. The scan-budget case is the signal docs/acl-security.md
+	// accepts for the mentioned-by endpoint.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 // Values of [ViewSection.Hide].
@@ -2354,7 +2372,7 @@ type MentionSource struct {
 }
 
 // Face is one content state an entity has, other than the one being served.
-// See [Entity.Faces] for why it carries no readability flag.
+// See [EntityAlternatives.Faces] for why it carries no readability flag.
 type Face struct {
 	// Face is the face's name, which is also the coordinate its row is
 	// stored at (BUG-HC6I2T) — so what a client reads here is what it sends

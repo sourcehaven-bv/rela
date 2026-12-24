@@ -48,7 +48,7 @@ var anyFieldAllowlist = map[string]string{
 	apiwireV1 + ".DashboardCardValue.Value":   jsonValues,
 	apiwireV1 + ".DashboardRow.Properties":    jsonValues,
 	apiwireV1 + ".EditMessageRequest.Props":   jsonValues,
-	apiwireV1 + ".Entity.Properties":          jsonValues,
+	apiwireV1 + ".EntityData.Properties":      jsonValues,
 	apiwireV1 + ".EphemeralMessage.Props":     jsonValues,
 	apiwireV1 + ".Message.Props":              jsonValues,
 	apiwireV1 + ".PostMessageRequest.Props":   jsonValues,
