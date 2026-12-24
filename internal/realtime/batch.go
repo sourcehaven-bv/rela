@@ -10,7 +10,7 @@ import (
 )
 
 // BatchInput is a batch of log messages to post as one step (see
-// [Service.PostBatch]).
+// Service.PostBatch).
 type BatchInput struct {
 	Messages []BatchMessage
 	// ExpectGeneration is the session generation the batch was decided
@@ -34,7 +34,7 @@ type BatchResult struct {
 
 // PostBatch posts the messages of in as one store step (see
 // [channels.Store.AppendBatch]): all of them or none. Each message passes
-// the checks of [Service.Post], in order, and is charged at the same point:
+// the checks of Service.Post, in order, and is charged at the same point:
 // after the session generation and before the properties, one token per
 // message in one step. A batch refused before that point spends nothing; a
 // batch with an invalid message spends its tokens, as an invalid post does.

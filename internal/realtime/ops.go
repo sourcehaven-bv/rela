@@ -237,7 +237,7 @@ func (s *messageWriter) Delete(ctx context.Context, addr RawAddress, seq int64, 
 }
 
 // deleteOwn reports why the caller may not delete m as its author, or nil
-// when they may. [Service.Delete] and [call.messageActions] both ask it. A
+// when they may. Service.Delete and [call.messageActions] both ask it. A
 // refusal with a Rule is specific to an author who passed the gate (the
 // channel is not in the `from:` state); one without a Rule means
 // delete_own does not apply.

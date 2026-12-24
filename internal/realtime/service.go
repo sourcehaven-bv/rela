@@ -666,7 +666,7 @@ func (c *call) requireOpen() error {
 // property allows; any other ref is the same 422. A user candidate that
 // does not resolve is no error: it is just not a target. An edit passes
 // the stored refs it keeps in kept (property name to id; see
-// [Service.Edit]): a kept ref skips the readability check, since the
+// Service.Edit): a kept ref skips the readability check, since the
 // caller did not choose it. counts are the message's files per property,
 // for `when:`.
 //

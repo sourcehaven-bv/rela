@@ -83,7 +83,7 @@ type MessageView struct {
 	// Thread is the message's place in its thread, with the stored keys.
 	channels.Thread
 	// Batch is the seq of the first message of the batch the message was
-	// posted in (see [Service.PostBatch]); 0 for a single post.
+	// posted in (see Service.PostBatch); 0 for a single post.
 	Batch    int64     `json:"batch,omitempty"`
 	EditedAt time.Time `json:"edited_at,omitzero"`
 	// Mentions lists the principals the message addresses that the reader

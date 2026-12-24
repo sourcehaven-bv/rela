@@ -412,7 +412,7 @@ func sessionChannel(head *channels.Channel, now time.Time) channels.Channel {
 // sessionRefusal is the `in:` decision for a post of mt under session s
 // on ch: a [*channels.SessionStateError] when the session is in a state
 // mt's `in:` does not list, or is stranded; nil when it admits the post,
-// there is no session, or mt has no `in:`. The pre-check in [Service.Post]
+// there is no session, or mt has no `in:`. The pre-check in Service.Post
 // calls it on the channel the call read (see [sessionChannel]), and the
 // store calls it through [admitPost], so the two cannot drift. It reads only
 // its arguments, so it is safe under the store's lock.
@@ -454,7 +454,7 @@ func admitPost(s *realtimecfg.Session, mt *realtimecfg.MessageType, expect *int6
 
 // generationRefusal is the generation precondition of a post that expects
 // the session on ch at generation *expect: nil when expect is nil or the
-// session is at it. The pre-check in [Service.Post] and the store (through
+// session is at it. The pre-check in Service.Post and the store (through
 // [admitPost]) both call it.
 func generationRefusal(s *realtimecfg.Session, ch channels.Channel, expect *int64) *channels.SessionGenerationError {
 	if s == nil || expect == nil {
