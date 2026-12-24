@@ -132,7 +132,7 @@ func (s *readStore) Reads(
 	return out, nil
 }
 
-// readRow is a row of [Store.Reads].
+// readRow is a row of Store.Reads.
 type readRow struct {
 	key   channels.Key
 	state channels.ReadState
@@ -177,7 +177,7 @@ func (s *readStore) ListReads(ctx context.Context, rd channels.Reader, limit int
 	return out, nil
 }
 
-// markerRow is a row of [Store.ListReads]: a marker, or the damage that
+// markerRow is a row of Store.ListReads: a marker, or the damage that
 // keeps its channel from decoding.
 type markerRow struct {
 	marker  channels.ReadMarker

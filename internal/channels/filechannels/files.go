@@ -156,7 +156,7 @@ func emptyTrash(d *disk, k channels.Key) {
 }
 
 // OpenFile implements [channels.Store]. It takes no lock, like
-// [Store.Get]: a removal that lands between the two reads makes the open
+// Store.Get: a removal that lands between the two reads makes the open
 // fail with not found.
 func (s *messageStore) OpenFile(
 	ctx context.Context, k channels.Key, seq int64, id string,

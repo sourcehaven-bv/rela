@@ -127,7 +127,7 @@ type conn struct {
 	db DB
 	d  Dialect
 	// damaged rate-limits the warning about a damaged row that a listing
-	// such as [Store.ListSessionsDue] skips.
+	// such as Store.ListSessionsDue skips.
 	damaged *channels.DamageWarner
 }
 
@@ -556,7 +556,7 @@ func (s *messageStore) AppendBatch(
 	return out, nil
 }
 
-// appendBatch is the body of [Store.AppendBatch] inside its transaction.
+// appendBatch is the body of Store.AppendBatch inside its transaction.
 // files are the prepared files of the first message of batch.
 func (s *messageStore) appendBatch(
 	ctx context.Context, q Querier, k channels.Key, batch []channels.NewMessage, files []channels.File,
@@ -821,7 +821,7 @@ func checkParent(
 
 // insertChannel inserts the channel k. Only the title, incarnation, author
 // and time of nc are read; k carries the type. created_by_user holds the
-// author's user for [Store.ListWaiting]; no later write changes it. It
+// author's user for Store.ListWaiting; no later write changes it. It
 // takes the type's lock (see typeLock) after the caller's entity lock, so a
 // create and a DropTypeRecord of the type serialize.
 func (s *conn) insertChannel(ctx context.Context, q Querier, k channels.Key, nc channels.NewChannel) (row, error) {
@@ -1639,7 +1639,7 @@ func (s *sessionStore) ListSessionsDue(
 	return out, nil
 }
 
-// dueRow is a row of [Store.ListSessionsDue]: a channel, or the damage
+// dueRow is a row of Store.ListSessionsDue: a channel, or the damage
 // that keeps one from decoding.
 type dueRow struct {
 	row

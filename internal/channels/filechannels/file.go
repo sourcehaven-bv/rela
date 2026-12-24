@@ -62,7 +62,7 @@
 // (TestSessionCrashBetweenSegments). The trail can miss a session record,
 // but never names a wrong cause.
 //
-// A timer fire ([Store.SetSession]) follows the same order: meta.yaml with
+// A timer fire (Store.SetSession) follows the same order: meta.yaml with
 // the new session and due time, then the notice, then the audit record. A
 // crash after meta.yaml leaves the session moved with no notice and no
 // audit record, and the timer does not fire again: the new state's due
@@ -71,7 +71,7 @@
 // A move whose notice carries a job outputs mark (a timer's, or a
 // trigger's post) also writes its log records into meta.yaml
 // (meta.JobRecords). The next append, timer fire or pending scan
-// ([Store.StalePending]) appends the records the log lacks, so the mark,
+// (Store.StalePending) appends the records the log lacks, so the mark,
 // its run_as writes and its on_final close survive the crash; only the
 // audit record can still be missing. A person's mark has no such stash:
 // the crash drops it with its notice. A reminder post writes meta.yaml with the raised

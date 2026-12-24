@@ -432,7 +432,7 @@ func (d *disk) batchGone(h channels.TombstoneHandle) (bool, error) {
 //
 // A crash after step 1 leaves records of a purge that the next Purge of
 // the batch completes. A filing left without its batch is removed by
-// the next Purge or [Store.DueTombstones] that finds it.
+// the next Purge or Store.DueTombstones that finds it.
 func (s *tombstoneStore) Purge(
 	ctx context.Context, h channels.TombstoneHandle, types []string, by channels.Author, at time.Time,
 ) error {

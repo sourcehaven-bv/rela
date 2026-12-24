@@ -201,7 +201,7 @@ func (s *messageStore) ListAddressed(
 	return out, nil
 }
 
-// addressedRow is a row of [Store.ListAddressed]: an addressed row, or the
+// addressedRow is a row of Store.ListAddressed: an addressed row, or the
 // damage that keeps its channel from decoding.
 type addressedRow struct {
 	row     channels.Addressed
