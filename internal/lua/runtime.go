@@ -988,9 +988,10 @@ func (r *Runtime) registerReadBindings(rela *lua.LTable) {
 	registerRecordReads(r, rela)
 
 	// Graph traversal
-	r.L.SetField(rela, "trace_from", r.L.NewFunction(r.luaTraceFrom))
-	r.L.SetField(rela, "trace_to", r.L.NewFunction(r.luaTraceTo))
-	r.L.SetField(rela, "find_path", r.L.NewFunction(r.luaFindPath))
+	trace := &traceBindings{tracer: r.deps.Tracer, callerCtx: r.callerCtx}
+	r.L.SetField(rela, "trace_from", r.L.NewFunction(trace.luaTraceFrom))
+	r.L.SetField(rela, "trace_to", r.L.NewFunction(trace.luaTraceTo))
+	r.L.SetField(rela, "find_path", r.L.NewFunction(trace.luaFindPath))
 
 	// Output functions
 	r.L.SetField(rela, "output", r.L.NewFunction(r.out.luaOutput))
@@ -1440,42 +1441,6 @@ func (r *Runtime) luaGetRelations(ls *lua.LState) int {
 		return 0
 	}
 	ls.Push(relationsToTable(ls, page.Items))
-	return 1
-}
-
-// luaTraceFrom implements rela.trace_from(id, depth?) -> table|nil
-func (r *Runtime) luaTraceFrom(ls *lua.LState) int {
-	id := ls.CheckString(1)
-	if id == "" {
-		ls.RaiseError("entity ID cannot be empty")
-		return 0
-	}
-	maxDepth := ls.OptInt(2, 0)
-
-	trace := r.deps.Tracer.TraceFrom(r.callerCtx(), id, maxDepth)
-	if trace == nil {
-		ls.Push(lua.LNil)
-		return 1
-	}
-	ls.Push(traceResultToTable(ls, trace))
-	return 1
-}
-
-// luaTraceTo implements rela.trace_to(id, depth?) -> table|nil
-func (r *Runtime) luaTraceTo(ls *lua.LState) int {
-	id := ls.CheckString(1)
-	if id == "" {
-		ls.RaiseError("entity ID cannot be empty")
-		return 0
-	}
-	maxDepth := ls.OptInt(2, 0)
-
-	trace := r.deps.Tracer.TraceTo(r.callerCtx(), id, maxDepth)
-	if trace == nil {
-		ls.Push(lua.LNil)
-		return 1
-	}
-	ls.Push(traceResultToTable(ls, trace))
 	return 1
 }
 
@@ -2375,35 +2340,6 @@ func (r *Runtime) luaDeleteRelation(ls *lua.LState) int {
 	}
 
 	ls.Push(lua.LTrue)
-	return 1
-}
-
-// luaFindPath implements rela.find_path(from, to) -> table
-func (r *Runtime) luaFindPath(ls *lua.LState) int {
-	from := ls.CheckString(1)
-	to := ls.CheckString(2)
-
-	if from == "" || to == "" {
-		ls.RaiseError("from and to are required")
-		return 0
-	}
-
-	path := r.deps.Tracer.FindPath(r.callerCtx(), from, to)
-	if path == nil {
-		ls.Push(lua.LNil)
-		return 1
-	}
-
-	result := ls.NewTable()
-	for i, step := range path {
-		stepTable := ls.NewTable()
-		stepTable.RawSetString("id", lua.LString(step.ID))
-		stepTable.RawSetString("type", lua.LString(step.Type))
-		stepTable.RawSetString("title", lua.LString(step.Title))
-		stepTable.RawSetString("relation", lua.LString(step.Relation))
-		result.RawSetInt(i+1, stepTable)
-	}
-	ls.Push(result)
 	return 1
 }
 
