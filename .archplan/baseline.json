@@ -1130,41 +1130,11 @@
       "at": "2026-10-28T13:29:06Z",
       "title": "No test shows handleAPIThemeExport refusing a caller."
     },
-    "security.untested_denial-04f433aab7c3": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:06Z",
-      "title": "No test shows handleGitStatus refusing a caller."
-    },
-    "security.untested_denial-d40d5ae61e0c": {
-      "state": "accepted",
-      "reason": "Detector gap: the refusal is tested in internal/dataentry/sse_acl_test.go.",
-      "at": "2026-10-28T13:29:06Z",
-      "title": "No test shows handleSSE refusing a caller."
-    },
     "security.untested_denial-b087c050ab7a": {
       "state": "accepted",
       "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
       "at": "2026-10-28T13:29:06Z",
       "title": "No test shows handleV1Dashboard refusing a caller."
-    },
-    "security.untested_denial-332ec26f0289": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:06Z",
-      "title": "No test shows handleV1ExportList refusing a caller."
-    },
-    "security.untested_denial-f9aa1f9d95a1": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:06Z",
-      "title": "No test shows handleV1Gantt refusing a caller."
-    },
-    "security.untested_denial-e242045da084": {
-      "state": "accepted",
-      "reason": "Detector gap: the refusal is tested (TestLeaseRenew_LostCases, TestLease_CrossOriginRefused).",
-      "at": "2026-10-28T13:29:06Z",
-      "title": "No test shows handleV1Leases refusing a caller."
     },
     "security.untested_denial-0496e349cb7f": {
       "state": "accepted",
@@ -1178,29 +1148,11 @@
       "at": "2026-10-28T13:29:07Z",
       "title": "No test shows handleV1NextActionGet refusing a caller."
     },
-    "security.untested_denial-9a9f846235de": {
-      "state": "accepted",
-      "reason": "Detector gap: the refusal is tested (TestPiles_OwnerIsolation).",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "No test shows handleV1Piles refusing a caller."
-    },
-    "security.untested_denial-ec2115fa21d1": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "No test shows handleV1Search refusing a caller."
-    },
     "security.untested_denial-65b3e4af4146": {
       "state": "accepted",
       "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
       "at": "2026-10-28T13:29:07Z",
       "title": "No test shows handleV1Sidebar refusing a caller."
-    },
-    "security.untested_denial-1d16d80b532e": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "No test shows handleV1Transforms refusing a caller."
     },
     "types.fields-cf0e3031dfa0": {
       "state": "accepted",
@@ -1754,18 +1706,6 @@
       "at": "2026-10-28T13:29:07Z",
       "title": "cli has 53 of 54 files with public types that only it uses, though 1 component depends on it."
     },
-    "security.untraced-1590e3707807": {
-      "state": "accepted",
-      "reason": "Debt: the seqtrace routes suite does not reach this yet. Some routes need seed data or config the perf project lacks (comments, documents, conversions); some are new.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "The entry point handle is never called in the traces."
-    },
-    "security.untraced-78126bec32ca": {
-      "state": "accepted",
-      "reason": "Debt: the seqtrace routes suite does not reach this yet. Some routes need seed data or config the perf project lacks (comments, documents, conversions); some are new.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "The entry point handle is never called in the traces."
-    },
     "security.untraced-97e58fdcf287": {
       "state": "accepted",
       "reason": "Debt: the seqtrace routes suite does not reach this yet. Some routes need seed data or config the perf project lacks (comments, documents, conversions); some are new.",
@@ -1789,12 +1729,6 @@
       "reason": "Debt: the seqtrace routes suite does not reach this yet. Some routes need seed data or config the perf project lacks (comments, documents, conversions); some are new.",
       "at": "2026-10-28T13:29:07Z",
       "title": "The entry point handleV1Conversions is never called in the traces."
-    },
-    "security.untraced-cb8d441ec3c1": {
-      "state": "accepted",
-      "reason": "Debt: the seqtrace routes suite does not reach this yet. Some routes need seed data or config the perf project lacks (comments, documents, conversions); some are new.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "The entry point handleV1DashboardCard is never called in the traces."
     },
     "security.untraced-f77680657806": {
       "state": "accepted",
@@ -1825,12 +1759,6 @@
       "reason": "Debt: the seqtrace routes suite does not reach this yet. Some routes need seed data or config the perf project lacks (comments, documents, conversions); some are new.",
       "at": "2026-10-28T13:29:07Z",
       "title": "The entry point handleV1SchemaRoutes is never called in the traces."
-    },
-    "security.untraced-a46552bc1e78": {
-      "state": "accepted",
-      "reason": "Debt: the seqtrace routes suite does not reach this yet. Some routes need seed data or config the perf project lacks (comments, documents, conversions); some are new.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "The entry point handleV1SidePanel is never called in the traces."
     },
     "security.untraced-a31744fb1780": {
       "state": "accepted",
@@ -2541,18 +2469,6 @@
       "at": "2026-11-04T00:45:00Z",
       "title": "PilePush (lua) and PilePush (mcp) share most of their fields."
     },
-    "security.untested_denial-0307204dce29": {
-      "state": "accepted",
-      "reason": "Design: the inbox is the signed-in caller's own, and realtime.Service.Inbox gates each row before it counts, so a signed-in caller is never refused. The one refusal is 403 no_principal for a request without an identity; the routes suite's identity-less requests stop at the 401 before the handler. Its 400s for a bad limit, kinds or cursor are input errors. TestInboxHandler_Errors covers both; archplan does not link it.",
-      "at": "2026-11-04T09:20:41Z",
-      "title": "No test shows handleV1Inbox refusing a caller."
-    },
-    "security.untested_denial-36d31cda4c0e": {
-      "state": "accepted",
-      "reason": "Design: the inbox is the signed-in caller's own, and realtime.Service.Inbox gates each row before it counts, so a signed-in caller is never refused. The one refusal is 403 no_principal for a request without an identity; the routes suite's identity-less requests stop at the 401 before the handler. TestInboxSummaryHandler_Errors covers it; archplan does not link it.",
-      "at": "2026-11-04T09:20:41Z",
-      "title": "No test shows handleV1InboxSummary refusing a caller."
-    },
     "boundaries.misplaced_file-4808d4a84e87": {
       "state": "accepted",
       "reason": "Design: api/views.ts is the views wire module; entity components consume its types by design.",
@@ -2721,18 +2637,6 @@
       "at": "2026-11-11T21:04:46Z",
       "title": "No test shows handleV1DryRunCreate refusing a caller."
     },
-    "security.untested_denial-104bd06723bb": {
-      "state": "accepted",
-      "reason": "Design: help text is schema, served to every signed-in user like /api/v1/_schema. The only refusal is an unsigned caller, refused at the identity edge before the handler runs.",
-      "at": "2026-11-11T21:04:46Z",
-      "title": "No test shows handleEntityHelp refusing a caller."
-    },
-    "security.untested_denial-d95084da6e69": {
-      "state": "accepted",
-      "reason": "Design: reconcile filters ranges to the rows the caller may read and never refuses a signed-in caller on authorization; its admission gate refuses on load, not access. The routes suite shows an unsigned caller refused (401) at the identity edge, before the handler runs, and TestReconcile_NoIdentityFailsClosed pins the fail-closed path inside it.",
-      "at": "2026-11-11T21:04:46Z",
-      "title": "No test shows handleV1Reconcile refusing a caller."
-    },
     "types.synonyms-421ed87691f9": {
       "state": "accepted",
       "reason": "Design: flowview is the stdlib-only wire leaf the HTTP and MCP transports share; Job mirrors flowengine.JobStep on purpose, like Timer mirrors TimerDue (TKT-PY2G11W).",
@@ -2859,18 +2763,6 @@
       "at": "2026-11-21T21:00:00Z",
       "title": "The fields columns, condition, create_form, description, detail_view, … and title appear together in 2 types across 2 components."
     },
-    "security.untested_denial-9a0cc89b9dbb": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test. Id changed when TKT-3KUIROC moved the handler to a new receiver.",
-      "at": "2026-11-21T16:00:00Z",
-      "title": "No test shows handleGitStatus refusing a caller."
-    },
-    "security.untested_denial-bccda73173fa": {
-      "state": "accepted",
-      "reason": "Detector gap: the refusal is tested in internal/dataentry/sse_acl_test.go. Id changed when TKT-3KUIROC moved the handler to a new receiver.",
-      "at": "2026-11-21T16:00:00Z",
-      "title": "No test shows handleSSE refusing a caller."
-    },
     "concepts.data_clump-86e9f1288f25": {
       "state": "accepted",
       "reason": "Design: config shapes mirror app.yaml on purpose. The id moved when TKT-FGE5G3I added assign to ListConfig; the shared fields are unchanged.",
@@ -2913,47 +2805,11 @@
       "at": "2026-11-26T17:00:00Z",
       "title": "2 components (triggers, validation) each write their own check_traversals for Program, a type of predicate."
     },
-    "security.untested_denial-65825eb35110": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:06Z",
-      "title": "No test shows handleV1Analyze refusing a caller."
-    },
-    "security.untested_denial-22955a3beaf2": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:06Z",
-      "title": "No test shows handleV1Commands refusing a caller."
-    },
     "security.untested_denial-af3b4173af3b": {
       "state": "accepted",
       "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
       "at": "2026-10-28T13:29:06Z",
       "title": "No test shows handleV1Config refusing a caller."
-    },
-    "security.untested_denial-947989dbd109": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "No test shows handleV1OpenAPI refusing a caller."
-    },
-    "security.untested_denial-71034309e910": {
-      "state": "accepted",
-      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
-      "at": "2026-10-28T13:29:07Z",
-      "title": "No test shows handleV1Schema refusing a caller."
-    },
-    "security.untested_denial-f3420392f28b": {
-      "state": "accepted",
-      "reason": "Design: like gantt, a sankey reads gated, redacted rows and never refuses a signed-in caller; a hidden row is left out. An unknown sankey id is a config key and answers 404.",
-      "at": "2026-11-27T14:00:00Z",
-      "title": "No test shows handleV1Sankey refusing a caller."
-    },
-    "security.untested_denial-465f2371fcf9": {
-      "state": "accepted",
-      "reason": "Design: the schema sub-routes serve the metamodel, which is config and goes to every signed-in user like /api/v1/_schema. The only refusal is an unsigned caller, refused at the identity edge.",
-      "at": "2026-11-27T14:00:00Z",
-      "title": "No test shows handleV1SchemaRoutes refusing a caller."
     },
     "concepts.data_clump-350d1521e523": {
       "state": "accepted",
@@ -3452,6 +3308,168 @@
       "reason": "Design: config shapes mirror app.yaml on purpose. TKT-ROK3IMR added direction to relation fields in all three types, which renamed this clump.",
       "at": "2026-12-22T18:15:00Z",
       "title": "The fields direction, property, relation, render, span, … and widget appear together in 3 types across 3 components."
+    },
+    "security.untested_denial-ec510b7289c9": {
+      "state": "accepted",
+      "reason": "Detector gap: the position is looked up among the rows the caller may read, so a hidden id answers 404 like an unknown one, without a guard that refuses. TestACLPosition_SearchScopeGated tests it.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1EntityPosition refusing a caller."
+    },
+    "security.untested_denial-24c0fd8c82e7": {
+      "state": "accepted",
+      "reason": "Design: help text is schema, served to every signed-in user like /api/v1/_schema. The only refusal is an unsigned caller, refused at the identity edge before the handler runs.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleEntityHelp refusing a caller."
+    },
+    "security.untested_denial-df86832fa219": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleGitStatus refusing a caller."
+    },
+    "security.untested_denial-4cf3b79b41de": {
+      "state": "accepted",
+      "reason": "Detector gap: the refusal is tested in internal/httpapi/sse_acl_test.go.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleSSE refusing a caller."
+    },
+    "security.untested_denial-24e5663bb855": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Analyze refusing a caller."
+    },
+    "security.untested_denial-17f58ddb7e45": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Commands refusing a caller."
+    },
+    "security.untested_denial-f8bfe1bec1ab": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1ExportList refusing a caller."
+    },
+    "security.untested_denial-c2f4e2e1952d": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Gantt refusing a caller."
+    },
+    "security.untested_denial-d4b4c919a945": {
+      "state": "accepted",
+      "reason": "Design: the inbox is the signed-in caller's own, and realtime.Service.Inbox gates each row before it counts, so a signed-in caller is never refused. The one refusal is 403 no_principal for a request without an identity; the routes suite's identity-less requests stop at the 401 before the handler. Its 400s for a bad limit, kinds or cursor are input errors. TestInboxHandler_Errors covers both; archplan does not link it.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Inbox refusing a caller."
+    },
+    "security.untested_denial-977901b39018": {
+      "state": "accepted",
+      "reason": "Design: the inbox is the signed-in caller's own, and realtime.Service.Inbox gates each row before it counts, so a signed-in caller is never refused. The one refusal is 403 no_principal for a request without an identity; the routes suite's identity-less requests stop at the 401 before the handler. TestInboxSummaryHandler_Errors covers it; archplan does not link it.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1InboxSummary refusing a caller."
+    },
+    "security.untested_denial-83280a96b5b8": {
+      "state": "accepted",
+      "reason": "Detector gap: the refusal is tested (TestLeaseRenew_LostCases, TestLease_CrossOriginRefused).",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Leases refusing a caller."
+    },
+    "security.untested_denial-0bf742e73786": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1OpenAPI refusing a caller."
+    },
+    "security.untested_denial-8c522af3749a": {
+      "state": "accepted",
+      "reason": "Detector gap: the refusal is tested (TestPiles_OwnerIsolation).",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Piles refusing a caller."
+    },
+    "security.untested_denial-9a9e1f1f39c7": {
+      "state": "accepted",
+      "reason": "Design: reconcile filters ranges to the rows the caller may read and never refuses a signed-in caller on authorization; its admission gate refuses on load, not access. The routes suite shows an unsigned caller refused (401) at the identity edge, before the handler runs, and TestReconcile_NoIdentityFailsClosed pins the fail-closed path inside it.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Reconcile refusing a caller."
+    },
+    "security.untested_denial-134044f85898": {
+      "state": "accepted",
+      "reason": "Design: like gantt, a sankey reads gated, redacted rows and never refuses a signed-in caller; a hidden row is left out. An unknown sankey id is a config key and answers 404.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Sankey refusing a caller."
+    },
+    "security.untested_denial-a0b4c84e956d": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Schema refusing a caller."
+    },
+    "security.untested_denial-a718c094127a": {
+      "state": "accepted",
+      "reason": "Design: the schema sub-routes serve the metamodel, which is config and goes to every signed-in user like /api/v1/_schema. The only refusal is an unsigned caller, refused at the identity edge.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1SchemaRoutes refusing a caller."
+    },
+    "security.untested_denial-9b8063153dfc": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Search refusing a caller."
+    },
+    "security.untested_denial-c039bdfaa365": {
+      "state": "accepted",
+      "reason": "Design: the routes suite records no refusal here. Most such reads filter rows or serve config to every signed-in user, so they never refuse; git status hides conflict paths instead. Where a refusal exists, archplan does not link its Go test.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows handleV1Transforms refusing a caller."
+    },
+    "security.untested_denial-87d21f14c98f": {
+      "state": "accepted",
+      "reason": "Design: this is a step of the list and query handlers, not a route. Its callers pass rows the read gate already filtered, and a request without an identity is refused at the identity edge.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "No test shows wireListRows refusing a caller."
+    },
+    "security.untraced-89fd6172ae12": {
+      "state": "accepted",
+      "reason": "Detector gap: this decides whether a menu entry, dashboard card or view section with a `permission:` is shown, and the only such element in the demo project is a menu entry, which the sidebar route serves. Only the web UI in rela-deck mounts that route. It hides elements only; the data behind them is gated on its own. TestHoldsPermissionOnAnyEntity and TestHoldsPermissionOnAnyEntity_ReadErrorFailsClosed test it.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "The guard HoldsPermissionOnAnyEntity is never called in the traces."
+    },
+    "security.untraced-8658e26d3362": {
+      "state": "accepted",
+      "reason": "Detector gap: asked only when a field-gated manager judges an edge that all faces of a faced type share. No request in the routes suite does that; the HTTP relation handlers judge the faces themselves. The internal/entitymanager tests execute the call.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "The guard ReadsEveryRow is never called in the traces."
+    },
+    "security.untraced-3b2fe3fd5711": {
+      "state": "accepted",
+      "reason": "Debt: the route is the identity provider webhook, which exists only when a receiver with a signing secret is configured. The perf project has none.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "The entry point handle is never called in the traces."
+    },
+    "security.untraced-c0d216b43f91": {
+      "state": "accepted",
+      "reason": "Detector gap: only the web UI in rela-deck mounts this route (uiRoutes in internal/httpapi/uihost.go), so the headless server the routes suite traces does not have it. TestNamedDashboard_PermissionFiltering tests the access check.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "The entry point handleV1Dashboard is never called in the traces."
+    },
+    "security.untraced-b3bef389d85b": {
+      "state": "accepted",
+      "reason": "Detector gap: only the web UI in rela-deck mounts this route (uiRoutes in internal/httpapi/uihost.go), so the headless server the routes suite traces does not have it. TestDashboardCard_PermissionHiddenCardIsNotFound tests the refusal.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "The entry point handleV1DashboardCard is never called in the traces."
+    },
+    "security.untraced-1adafde2bfa7": {
+      "state": "accepted",
+      "reason": "Detector gap: only the web UI in rela-deck mounts this route (uiRoutes in internal/httpapi/uihost.go), so the headless server the routes suite traces does not have it. The panel reads through the gated visible reader.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "The entry point handleV1SidePanel is never called in the traces."
+    },
+    "security.untraced-7c038d58994d": {
+      "state": "accepted",
+      "reason": "Detector gap: only the web UI in rela-deck mounts this route (uiRoutes in internal/httpapi/uihost.go), so the headless server the routes suite traces does not have it. TestSidebarEntities_RowsAreACLGated and TestSidebar_GanttHiddenWithoutPermission test the access checks.",
+      "at": "2026-12-24T00:38:47Z",
+      "title": "The entry point handleV1Sidebar is never called in the traces."
     },
     "types.synonyms-f9164bdf25a2": {
       "state": "accepted",

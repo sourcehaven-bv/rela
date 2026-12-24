@@ -154,7 +154,7 @@ var (
 
 // effectiveMaxUpdateBytes returns the server's configured per-update
 // cap, or the default 64 MiB (matching the peer frame cap) when unset.
-func (s *Server) effectiveMaxUpdateBytes() int {
+func (s *MessageLimits) effectiveMaxUpdateBytes() int {
 	if s.MaxUpdateBytes > 0 {
 		return s.MaxUpdateBytes
 	}

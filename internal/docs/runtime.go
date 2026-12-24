@@ -77,16 +77,6 @@ type Options struct {
 // what it needs: [tierBBindings] (screenshot{}/api{} — no metamodel, policy,
 // store or tracer), [seedBindings] (the create()/link() write side), and
 // [aclBindings] (the policy-reading verbs — no tracer).
-//
-// 29 after the ACL extraction, down from 34. This type is a facade over the doc
-// language, so the count tracks how many doc.* verbs exist rather than how
-// tangled the type is — but that is a reason to keep moving clusters OUT, not a
-// reason to let it grow. The graph verbs (luaGraph/luaResolution and their
-// helpers) and the schema verbs (luaTyperef/luaValues/luaFaces/...) are the two
-// clusters left; extracting either takes this to ~20. Ratchet down as they
-// move; do not raise it.
-//
-//plimsoll:max-methods=29
 type docRuntime struct {
 	meta   *metamodel.Metamodel
 	worlds worlds.Compiled // compiled once from meta

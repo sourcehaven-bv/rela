@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
 // The SQL roll-up is the point of this file: without it [store.Rollup]
@@ -32,19 +33,14 @@ func (s *Store) Rollup(ctx context.Context, q store.RollupQuery) (map[string]sto
 	if err := store.ValidateRollupQuery(q); err != nil {
 		return nil, err
 	}
+	if err := graphquerynaive.CheckRollupShape(q); err != nil {
+		return nil, err
+	}
 	if q.Siblings != nil {
 		return rollupSiblings(ctx, s, q)
 	}
 	if q.Along != nil {
 		return rollupAlong(ctx, s, q)
-	}
-	if err := checkGraphQueryScope(q.Related); err != nil {
-		return nil, err
-	}
-	for _, step := range q.Path {
-		if err := checkGraphQueryScope(step.Through); err != nil {
-			return nil, err
-		}
 	}
 	out := map[string]store.RollupResult{}
 	if len(q.Sources) == 0 {

@@ -69,18 +69,6 @@ type TemplateLoader interface {
 //   - UpdateRelation: fetch existing → merge properties → MetaUnset →
 //     content → write. No automation.
 //   - DeleteRelation: delete → relation_removed triggers.
-//
-// +1 (BUG-64MU2Q): DeleteRelationState, the face-addressed form of
-// DeleteRelation. It cannot be an option on the existing method — the tail is
-// part of a relation's identity, so the two address different edges, which is
-// why the store draws the same line between DeleteRelation and
-// DeleteRelationState. Pinned here rather than split: the pair belongs on the
-// type that owns the write path.
-//
-// -4 (TKT-UA1W1L): removing sync dropped ApplyEntity, ApplyRelation and
-// their two helpers.
-//
-//plimsoll:max-methods=37
 type Manager struct {
 	deps Deps
 

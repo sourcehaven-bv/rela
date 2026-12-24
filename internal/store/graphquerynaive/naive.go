@@ -99,6 +99,65 @@ func CheckEndpointShape(q store.GraphQuery) error {
 	return nil
 }
 
+// CheckRollupShape shape-checks every query q carries: the gates and the
+// conditions, as [store.RollupGeneric] would run them. A backend that renders
+// a rollup in its own statement calls it, so it refuses what the reference
+// refuses instead of cutting a depth to the cap.
+func CheckRollupShape(q store.RollupQuery) error {
+	switch {
+	case q.Siblings != nil:
+		if err := checkAlongNodes(q.Siblings.Parents); err != nil {
+			return err
+		}
+		return checkAlongNodes(q.Siblings.Siblings)
+	case q.Along != nil:
+		for _, seg := range q.Along.Segments {
+			if err := checkAlongNodes(seg.Through); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := CheckEndpointShape(q.Related); err != nil {
+		return err
+	}
+	for _, step := range q.Path {
+		if err := CheckEndpointShape(step.Through); err != nil {
+			return err
+		}
+	}
+	return checkRowConditions(slices.Concat(q.Require, q.PickRequire))
+}
+
+func checkAlongNodes(nodes map[string]store.AlongNode) error {
+	for _, node := range nodes {
+		gate := node.Gate
+		gate.Where = store.AndWhere(gate.Where, node.Counts)
+		if err := CheckEndpointShape(gate); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRowConditions checks each condition at every face, as
+// [store.HoldingRows] runs it.
+func checkRowConditions(conds []store.RowCondition) error {
+	for _, c := range conds {
+		for _, when := range c.Any {
+			if when == nil {
+				continue
+			}
+			q := *when
+			q.Faces = store.AllFaces()
+			if err := CheckEndpointShape(q); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func checkEndpointShape(p *store.RelationPredicate, nesting int) error {
 	if p == nil {
 		return nil

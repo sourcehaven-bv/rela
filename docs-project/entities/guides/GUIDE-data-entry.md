@@ -2884,8 +2884,10 @@ Rules:
   fail-closed on — and let a config typo hide for months.
 - An ordered filter (`lt`, `lte`, `gt`, `gte`) on a `date` in the default
   format reads only a stored day, `YYYY-MM-DD`. A row whose date holds a
-  timestamp, such as `2026-01-15T10:00`, never matches it; the
-  `canonicalize_dates` migration step rewrites such values. A bound that is a
+  timestamp, such as `2026-01-15T10:00:00Z`, never matches it; the
+  `canonicalize_dates` migration step rewrites such values. The step leaves a
+  value it cannot read as a date, such as `2026-01-15T10:00` without seconds,
+  as it is and reports it in a note. A bound that is a
   day, such as `2026-01-15` or `$today`, lets the store apply the filter in
   its query and page the list itself, unless something else in the request
   needs the slower path (a search text, a page scope, or a condition the
