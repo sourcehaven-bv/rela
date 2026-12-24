@@ -511,8 +511,10 @@ func (c *FlowControl) unnamedViews(ctx context.Context, cl *caller, hdrs []*enti
 				bw.Branches = nil
 			}
 			v.Parallel = append(v.Parallel, flowview.Place{
-				Branch: bx.Branch, State: bx.State, StateLabel: bx.Label, Status: string(bx.Status),
-				Generation: bx.Generation, EnteredAt: bx.EnteredAt, Arrived: bx.Arrived, Waiting: bw,
+				Branch: bx.Branch,
+				Position: flowview.Position{State: bx.State, StateLabel: bx.Label, Status: string(bx.Status),
+					Generation: bx.Generation},
+				EnteredAt: bx.EnteredAt, Arrived: bx.Arrived, Waiting: bw,
 				Complete: mayStep(bw, bx),
 			})
 		}
@@ -875,9 +877,11 @@ func (c *FlowControl) labeled(v flowview.Run) flowview.Run {
 func headerView(h *entity.Entity) flowview.Run {
 	state := propString(h, metamodel.FlowRunPropState)
 	return flowview.Run{
-		ID: h.ID, Title: propString(h, metamodel.FlowRunPropTitle), Flow: propString(h, metamodel.FlowRunPropFlow),
-		Version: propString(h, metamodel.FlowRunPropVersion),
-		State:   state, StateLabel: state, Status: propString(h, metamodel.FlowRunPropStatus),
+		ID: h.ID, Title: propString(h, metamodel.FlowRunPropTitle),
+		FlowVersion: flowview.FlowVersion{Flow: propString(h, metamodel.FlowRunPropFlow),
+			Version: propString(h, metamodel.FlowRunPropVersion)},
+		Position: flowview.Position{State: state, StateLabel: state,
+			Status: propString(h, metamodel.FlowRunPropStatus)},
 		Started:   propTime(h, metamodel.FlowRunPropStarted),
 		Completed: propTime(h, metamodel.FlowRunPropCompleted),
 	}
