@@ -158,10 +158,8 @@ type userData struct {
 // UserState returns the next-action per-user state backend (snooze / mute /
 // cooldown).
 //
-// Build-agnostic today: every build gets the in-memory backend, because this
-// state is disposable — losing it costs a user one repeated suggestion, not
-// data. When a durable backend lands it becomes a per-recipe choice like the
-// store, and only the recipes change; this accessor and its consumers do not.
+// The backend comes from newUserState: the store's own where it has one,
+// otherwise the state KV, otherwise memory.
 func (u *userData) UserState() userstate.Store { return u.userState }
 
 // CalDAVAliases is the CalDAV<->rela resource alias service. Never nil: the
