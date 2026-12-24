@@ -65,7 +65,7 @@ func (g *requestGuard) SetPrincipalResolver(r PrincipalResolver) {
 
 // SetPrincipalHeader records the name of the HTTP header that carries
 // the principal identity so API responses can declare `Vary` on it.
-// Call alongside [App.SetPrincipalResolver] (before [App.NewRouter])
+// Call alongside App.SetPrincipalResolver (before [App.NewRouter])
 // when wiring a [HeaderPrincipalResolver]; leave unset otherwise.
 func (g *requestGuard) SetPrincipalHeader(name string) {
 	g.principalHeader = name
@@ -77,7 +77,7 @@ func (g *requestGuard) SetPrincipalHeader(name string) {
 // [App.NewRouter]. Every [isAPIPath] request must then carry an assertion that
 // verifies, or it is denied 401 (see [requireVerifiedJWT]). It replaces the
 // principal resolver for API requests, so callers must not also install a
-// header/env chain via [App.SetPrincipalResolver].
+// header/env chain via App.SetPrincipalResolver.
 // It returns an error when a required field such as HeaderName is missing.
 // A typed-nil verifier cannot be detected here; callers must not pass one.
 func (g *requestGuard) SetJWTGate(cfg JWTGateConfig) error {

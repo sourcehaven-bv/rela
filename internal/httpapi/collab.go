@@ -247,7 +247,7 @@ func (c *CollabRelay) Shutdown(ctx context.Context) error {
 }
 
 // EnableCollab admits a's requests to relay. A package function to keep App
-// small. Call it after [App.SetSecurityConfig] and before serving. Retire
+// small. Call it after App.SetSecurityConfig and before serving. Retire
 // ends the connections a admitted, which then reconnect to the new
 // generation.
 //
