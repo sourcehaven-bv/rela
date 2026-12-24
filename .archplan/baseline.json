@@ -1234,7 +1234,7 @@
     },
     "security.unguarded_path-5e4e35e62139": {
       "state": "accepted",
-      "reason": "Design: schema is a library over a reader its caller supplies. Server callers pass the gated reader (dataentry svc.reads, mcp.Deps.Store); the CLI passes schema.Ungated under operator trust.",
+      "reason": "Design: schema is a library over a reader its caller supplies. Server callers pass the gated reader (dataentry svc.reads, mcp.Deps.Reads.Store); the CLI passes schema.Ungated under operator trust.",
       "at": "2026-10-28T13:29:07Z",
       "title": "schema reaches store with no component on the way that can check access."
     },
