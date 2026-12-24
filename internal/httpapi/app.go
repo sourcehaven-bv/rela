@@ -122,9 +122,9 @@ type appEntityWriter interface {
 // # What App owns
 //
 // App is the composition of the server: it holds the collaborators, wires the
-// handlers and publishes the reloadable snapshot. Each route family has a
-// handler type of its own, which holds only what it needs. The per-request
-// identity and origin checks are on the embedded requestGuard.
+// handlers and publishes the reloadable snapshot. Most route families have a
+// handler type of their own. The per-request identity and origin checks are
+// on the embedded requestGuard.
 type App struct {
 	// Primitives — immutable after NewApp.
 	fs    storage.FS
