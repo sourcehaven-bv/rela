@@ -80,7 +80,7 @@ func (l *loader) state(key, name string, raw *rawState, f *Flow) State {
 		}
 	}
 	st.form = l.form(key+".form", raw)
-	st.outputs = l.outputs(key+".outputs", raw.Outputs, f.subject)
+	st.outputs = outputLoader{l}.outputs(key+".outputs", raw.Outputs, f.subject)
 	for _, ev := range slices.Sorted(maps.Keys(raw.On)) {
 		n := raw.On[ev]
 		if bs := l.branches(key+".on."+ev, Event(ev), &n, f); len(bs) > 0 {
@@ -308,8 +308,11 @@ func (l *loader) timers(key string, n *yaml.Node, f *Flow) []Timer {
 	return out
 }
 
+// outputLoader compiles a state's `outputs:` for a [loader].
+type outputLoader struct{ *loader }
+
 // outputs compiles a state's `outputs:`.
-func (l *loader) outputs(key string, raw []rawOutput, subject string) []Output {
+func (l outputLoader) outputs(key string, raw []rawOutput, subject string) []Output {
 	if len(raw) > MaxOutputs {
 		l.add(key, fmt.Sprintf("at most %d outputs per state", MaxOutputs))
 		return nil
@@ -328,13 +331,13 @@ func (l *loader) outputs(key string, raw []rawOutput, subject string) []Output {
 				continue
 			}
 			o := Output{Kind: OutputSet, Type: subject}
-			o.props = l.outputProps(ok+".set.properties", r.Set.Properties, subject, subject)
+			o.props = l.props(ok+".set.properties", r.Set.Properties, subject, subject)
 			if len(o.props) == 0 && len(r.Set.Properties) == 0 {
 				l.add(ok+".set.properties", "is required: the subject properties the output sets")
 			}
 			out = append(out, o)
 		case r.Create != nil:
-			if o, valid := l.createOutput(ok+".create", r.Create, subject); valid {
+			if o, valid := l.create(ok+".create", r.Create, subject); valid {
 				out = append(out, o)
 			}
 		default:
@@ -344,7 +347,7 @@ func (l *loader) outputs(key string, raw []rawOutput, subject string) []Output {
 	return out
 }
 
-func (l *loader) createOutput(key string, raw *rawCreate, subject string) (Output, bool) {
+func (l outputLoader) create(key string, raw *rawCreate, subject string) (Output, bool) {
 	def, ok := l.meta.GetEntityDef(raw.Type)
 	canon := l.meta.ResolveAlias(raw.Type)
 	switch {
@@ -369,7 +372,7 @@ func (l *loader) createOutput(key string, raw *rawCreate, subject string) (Outpu
 		return Output{}, false
 	}
 	o := Output{Kind: OutputCreate, Type: raw.Type}
-	o.props = l.outputProps(key+".properties", raw.Properties, raw.Type, subject)
+	o.props = l.props(key+".properties", raw.Properties, raw.Type, subject)
 	for _, name := range slices.Sorted(maps.Keys(def.Properties)) {
 		pd := def.Properties[name]
 		_, given := raw.Properties[name]
@@ -386,7 +389,7 @@ func (l *loader) createOutput(key string, raw *rawCreate, subject string) (Outpu
 
 // relate compiles the relate: of a create output and checks that its
 // relation may link a new typ and the subject in the direction from: names.
-func (l *loader) relate(key string, raw rawRelate, typ, subject string) Relate {
+func (l outputLoader) relate(key string, raw rawRelate, typ, subject string) Relate {
 	r := Relate{Type: raw.Type}
 	from, to := typ, subject
 	switch raw.From {
@@ -413,9 +416,9 @@ func (l *loader) relate(key string, raw rawRelate, typ, subject string) Relate {
 	return r
 }
 
-// outputProps compiles the property templates of an output that writes
+// props compiles the property templates of an output that writes
 // typ. subject is the flow's subject type, which the templates read.
-func (l *loader) outputProps(key string, raw map[string]yaml.Node, typ, subject string) map[string]Template {
+func (l outputLoader) props(key string, raw map[string]yaml.Node, typ, subject string) map[string]Template {
 	def, _ := l.meta.GetEntityDef(typ)
 	out := make(map[string]Template, len(raw))
 	for _, name := range slices.Sorted(maps.Keys(raw)) {
@@ -435,7 +438,7 @@ func (l *loader) outputProps(key string, raw map[string]yaml.Node, typ, subject 
 			l.add(pk, err.Error())
 			continue
 		}
-		tpl, reason := l.compileTemplate(name, value, pd, subject)
+		tpl, reason := l.templates().compile(name, value, pd, subject)
 		if reason != "" {
 			l.add(pk, reason)
 			continue

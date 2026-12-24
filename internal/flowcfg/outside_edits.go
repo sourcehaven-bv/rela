@@ -106,7 +106,7 @@ func (o *OutsideEdits) Permissions() []string {
 }
 
 // rawEditLevel is one level of `outside_edits:`. States appear only at the
-// flow level; [loader.outsideEdits] refuses them in a state.
+// flow level; [editLoader.outsideEdits] refuses them in a state.
 type rawEditLevel struct {
 	Default    yaml.Node            `yaml:"default"`
 	Properties map[string]yaml.Node `yaml:"properties"`
@@ -118,9 +118,12 @@ type rawEditRule struct {
 	Permission string `yaml:"permission"`
 }
 
+// editLoader compiles `outside_edits:` for a [loader].
+type editLoader struct{ *loader }
+
 // outsideEdits compiles a flow's `outside_edits:`, or returns nil when it
 // is absent.
-func (l *loader) outsideEdits(key string, n *yaml.Node, f *Flow) *OutsideEdits {
+func (l editLoader) outsideEdits(key string, n *yaml.Node, f *Flow) *OutsideEdits {
 	if n.Kind == 0 || n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
 		return nil
 	}
@@ -130,7 +133,7 @@ func (l *loader) outsideEdits(key string, n *yaml.Node, f *Flow) *OutsideEdits {
 		return nil
 	}
 	out := &OutsideEdits{states: map[string]editLevel{}}
-	out.flow = l.editLevel(key, &raw, f.subject)
+	out.flow = l.level(key, &raw, f.subject)
 	names, nodes, ok := l.mapping(key+".states", &raw.States)
 	if !ok {
 		return out
@@ -155,7 +158,7 @@ func (l *loader) outsideEdits(key string, n *yaml.Node, f *Flow) *OutsideEdits {
 			l.add(sk+".states", "only the flow level of outside_edits: takes states:")
 			continue
 		}
-		out.states[name] = l.editLevel(sk, &lvl, f.subject)
+		out.states[name] = l.level(sk, &lvl, f.subject)
 	}
 	if out.flow.empty() && len(out.states) == 0 {
 		// No rule restricts anything; a ceiling would only cost run
@@ -169,11 +172,11 @@ func (l *loader) outsideEdits(key string, n *yaml.Node, f *Flow) *OutsideEdits {
 // empty reports whether the level declares no rule.
 func (lvl editLevel) empty() bool { return lvl.def == nil && len(lvl.props) == 0 }
 
-// editLevel compiles the default and property rules of one level.
-func (l *loader) editLevel(key string, raw *rawEditLevel, subject string) editLevel {
+// level compiles the default and property rules of one level.
+func (l editLoader) level(key string, raw *rawEditLevel, subject string) editLevel {
 	var lvl editLevel
 	if raw.Default.Kind != 0 {
-		if r, ok := l.editRule(key+".default", &raw.Default); ok {
+		if r, ok := l.rule(key+".default", &raw.Default); ok {
 			lvl.def = &r
 		}
 	}
@@ -199,15 +202,15 @@ func (l *loader) editLevel(key string, raw *rawEditLevel, subject string) editLe
 			continue
 		}
 		n := raw.Properties[name]
-		if r, ok := l.editRule(pk, &n); ok {
+		if r, ok := l.rule(pk, &n); ok {
 			lvl.props[name] = r
 		}
 	}
 	return lvl
 }
 
-// editRule compiles one rule: `allow`, `deny` or `{permission: P}`.
-func (l *loader) editRule(key string, n *yaml.Node) (EditRule, bool) {
+// rule compiles one rule: `allow`, `deny` or `{permission: P}`.
+func (l editLoader) rule(key string, n *yaml.Node) (EditRule, bool) {
 	if n.Kind == yaml.ScalarNode {
 		switch EditKind(n.Value) {
 		case EditAllow:
@@ -246,12 +249,12 @@ func (l *loader) policyGrants(permission string) bool {
 	return false
 }
 
-// outsideEditsNeedPolicy refuses `outside_edits:` without acl.yaml. Only
+// needPolicy refuses `outside_edits:` without acl.yaml. Only
 // the field write gate enforces it, and without acl.yaml no surface gates
 // fields, so the rules would be silently ignored. [ParseFlow] does not
 // check: a run's stored declaration compiles for its states and branches,
 // and the rules always come from the current file.
-func (l *loader) outsideEditsNeedPolicy() {
+func (l editLoader) needPolicy() {
 	if l.policy != nil {
 		return
 	}

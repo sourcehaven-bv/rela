@@ -125,11 +125,10 @@ func (g *Guard) Fields() []string { return slices.Clone(g.fields) }
 
 // Flow is one compiled entry of `flows:`. It is immutable.
 //
-// Its exported methods are read-only accessors of the compiled keys. 20 →
-// 23 (BUG-53GP5F5): RunTitle, HasTitle and FailedMessage.
-//
-//plimsoll:max-exported-methods=23
+// Its exported methods are read-only accessors of the compiled keys; those
+// of its states come from the embedded stateGraph.
 type Flow struct {
+	stateGraph
 	name       string
 	label      string
 	subject    string
@@ -140,22 +139,27 @@ type Flow struct {
 	starts     []Start
 	// manage is the permission of `manage:`; empty when the flow sets none.
 	manage  string
-	initial string
-	states  []State
-	index   map[string]int
 	version string
 	source  []byte
 	def     *flow.Definition
 	// outsideEdits is nil when the flow declares no `outside_edits:`.
 	outsideEdits *OutsideEdits
-	// forks are the flow's forks; region maps each state of a fork's
-	// branch to its fork, by index, and its branch: a fork target.
-	forks  []Fork
-	region map[string]regionOf
 	// title is how the flow titles its runs; failedMessage is
 	// `failed_message:`, empty when the flow sets none.
 	title         runTitle
 	failedMessage string
+}
+
+// stateGraph is the states of a flow and how a run moves between them.
+type stateGraph struct {
+	initial string
+	states  []State
+	// index maps a state's name to its place in states.
+	index map[string]int
+	// forks are the flow's forks; region maps each state of a fork's
+	// branch to its fork, by index, and its branch: a fork target.
+	forks  []Fork
+	region map[string]regionOf
 }
 
 // regionOf places a state in a fork's branch.
@@ -165,8 +169,8 @@ type regionOf struct {
 }
 
 // Forks returns the flow's forks, in file order of their states.
-func (f *Flow) Forks() []Fork {
-	out := slices.Clone(f.forks)
+func (g *stateGraph) Forks() []Fork {
+	out := slices.Clone(g.forks)
 	for i := range out {
 		out[i].Targets = slices.Clone(out[i].Targets)
 	}
@@ -175,12 +179,12 @@ func (f *Flow) Forks() []Fork {
 
 // Region returns the fork and the branch, by its first state, a state
 // belongs to; ok is false for a state outside every branch.
-func (f *Flow) Region(state string) (fork Fork, branch string, ok bool) {
-	r, ok := f.region[state]
+func (g *stateGraph) Region(state string) (fork Fork, branch string, ok bool) {
+	r, ok := g.region[state]
 	if !ok {
 		return Fork{}, "", false
 	}
-	return f.Forks()[r.fork], r.branch, true
+	return g.Forks()[r.fork], r.branch, true
 }
 
 // Name is the flow's key in flows.yaml.
@@ -215,11 +219,11 @@ func (f *Flow) Starts() []Start { return slices.Clone(f.starts) }
 func (f *Flow) ManagePermission() string { return f.manage }
 
 // Initial is the state a run starts in.
-func (f *Flow) Initial() string { return f.initial }
+func (g *stateGraph) Initial() string { return g.initial }
 
 // States returns the states in file order. The slice is a copy.
-func (f *Flow) States() []State {
-	out := slices.Clone(f.states)
+func (g *stateGraph) States() []State {
+	out := slices.Clone(g.states)
 	for i := range out {
 		out[i] = out[i].clone()
 	}
@@ -227,12 +231,12 @@ func (f *Flow) States() []State {
 }
 
 // State returns the state called name.
-func (f *Flow) State(name string) (State, bool) {
-	i, ok := f.index[name]
+func (g *stateGraph) State(name string) (State, bool) {
+	i, ok := g.index[name]
 	if !ok {
 		return State{}, false
 	}
-	return f.states[i].clone(), true
+	return g.states[i].clone(), true
 }
 
 // Version is the flow's definition version: a hash of its own
@@ -254,8 +258,8 @@ func (f *Flow) OutsideEdits() *OutsideEdits { return f.outsideEdits }
 // Branches returns the entries of `on.<event>` out of state, in the order
 // the engine tries them. Nil when the state is not declared or the event
 // moves nothing out of it.
-func (f *Flow) Branches(state string, event Event) []Branch {
-	st, ok := f.State(state)
+func (g *stateGraph) Branches(state string, event Event) []Branch {
+	st, ok := g.State(state)
 	if !ok {
 		return nil
 	}

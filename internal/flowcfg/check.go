@@ -109,14 +109,14 @@ func (c flowCheck) grants(key string, f *Flow) {
 	g := acl.JobIdentityGrants(c.l.policy, f.runAs)
 	for _, st := range f.states {
 		for i, o := range st.outputs {
-			c.l.grantOutput(fmt.Sprintf("%s.states.%s.outputs[%d]", key, st.Name, i), g, f.runAs, f.subject, o)
+			c.grantOutput(fmt.Sprintf("%s.states.%s.outputs[%d]", key, st.Name, i), g, f.runAs, f.subject, o)
 		}
 	}
 }
 
 // grantOutput checks one output against the run_as grants g. subject is
 // the flow's subject type, the source of a `from: subject` edge.
-func (l *loader) grantOutput(key string, g acl.JobGrants, runAs, subject string, o Output) {
+func (c flowCheck) grantOutput(key string, g acl.JobGrants, runAs, subject string, o Output) {
 	op := acl.OpUpdate
 	if o.Kind == OutputCreate {
 		op = acl.OpCreate
@@ -125,18 +125,18 @@ func (l *loader) grantOutput(key string, g acl.JobGrants, runAs, subject string,
 		key += ".set"
 	}
 	if !g.Verb(op, o.Type, "") {
-		l.add(key, fmt.Sprintf("%s cannot %s %s: %s", runAs, op, o.Type, noGrant))
+		c.l.add(key, fmt.Sprintf("%s cannot %s %s: %s", runAs, op, o.Type, noGrant))
 		return
 	}
 	for _, name := range o.PropertyNames() {
 		pk := key + ".properties." + name
 		if !g.FieldWrite(op, o.Type, "", name) {
-			l.add(pk, fmt.Sprintf("%s cannot write %s.%s: %s", runAs, o.Type, name, noGrant))
+			c.l.add(pk, fmt.Sprintf("%s cannot write %s.%s: %s", runAs, o.Type, name, noGrant))
 			continue
 		}
 		if tpl := o.props[name]; tpl.Literal() {
 			if s, isString := tpl.literal.(string); isString && !g.Option(op, o.Type, "", name, s) {
-				l.add(pk, fmt.Sprintf("%s cannot set %s.%s to %q: %s", runAs, o.Type, name, s, noGrant))
+				c.l.add(pk, fmt.Sprintf("%s cannot set %s.%s to %q: %s", runAs, o.Type, name, s, noGrant))
 			}
 		}
 	}
@@ -145,7 +145,7 @@ func (l *loader) grantOutput(key string, g acl.JobGrants, runAs, subject string,
 		from = subject
 	}
 	if o.Relate.Type != "" && !g.Relates(o.Relate.Type, from, "", nil) {
-		l.add(key+".relate", fmt.Sprintf("%s cannot create a %s relation from %s: %s", runAs, o.Relate.Type, from,
+		c.l.add(key+".relate", fmt.Sprintf("%s cannot create a %s relation from %s: %s", runAs, o.Relate.Type, from,
 			noGrant))
 	}
 }

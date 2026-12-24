@@ -35,7 +35,7 @@ func (f *fakeFlowSteps) Tasks(_ context.Context, name string, page, perPage int)
 
 func (f *fakeFlowSteps) Run(_ context.Context, id flow.RunID) (flowview.Run, error) {
 	f.rec("run %s", id)
-	return flowview.Run{ID: string(id), Generation: 2}, f.err
+	return flowview.Run{ID: string(id), Position: flowview.Position{Generation: 2}}, f.err
 }
 
 func (f *fakeFlowSteps) Complete(_ context.Context, id flow.RunID, gen int64, props map[string]any) (
