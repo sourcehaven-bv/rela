@@ -13,7 +13,7 @@ import (
 // MentionSources implements [store.MentionIndex] by parsing every live body.
 // memstore backs tests and experiments, where the entity count is small, so
 // it keeps no index; the database and filesystem backends do.
-func (m *MemStore) MentionSources(
+func (m entityReads) MentionSources(
 	_ context.Context, target string, after entity.Ref, limit int,
 ) ([]entity.Ref, error) {
 	if limit <= 0 {
@@ -43,7 +43,7 @@ func (m *MemStore) MentionSources(
 // [store.RetiredIDs] (TKT-J6GISC3). Like the relation re-key it runs below
 // the ACL: it replaces an id, and discloses nothing. Soft-deleted bodies are
 // left alone. It returns the rewritten rows. Caller holds m.mu.
-func rewriteMentions(m *MemStore, oldID, newID string) []entity.MentionRewrite {
+func (m writer) rewriteMentions(oldID, newID string) []entity.MentionRewrite {
 	keys := make([]string, 0)
 	for key, e := range m.entities {
 		if strings.Contains(e.Content, oldID) {
