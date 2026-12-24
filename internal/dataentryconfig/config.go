@@ -963,6 +963,7 @@ type FormRelation struct {
 	Help         string             `yaml:"help" json:"help,omitempty"`
 	Hint         string             `yaml:"hint,omitempty" json:"hint,omitempty"`
 	Required     bool               `yaml:"required" json:"required,omitempty"`
+	Default      RelationDefault    `yaml:"default,omitempty" json:"has_default,omitempty"`
 	VisibleWhen  string             `yaml:"visible_when,omitempty" json:"visible_when,omitempty"`
 	Widget       string             `yaml:"widget" json:"widget,omitempty"`
 	Display      string             `yaml:"display" json:"display,omitempty"`
