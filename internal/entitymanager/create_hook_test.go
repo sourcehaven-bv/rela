@@ -162,16 +162,18 @@ func TestCreateHook_NestedCreateFollowsUpAfterCommit(t *testing.T) {
 	notes := &txNotes{inTx: map[string]bool{}}
 	hook := &linkingHook{}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:         memstore.New(),
-		Meta:          parseMeta(t),
-		Templater:     nopTemplater{},
-		Audit:         audit.Nop{},
-		ACL:           acl.NopACL{},
-		Transitions:   transitions.NoTransitions(),
-		FieldGate:     entitymanager.AllowAllFieldGate{},
-		AnchorGuard:   entitymanager.NopAnchorGuard{},
-		AliasRewriter: notes,
-		TxHooks:       entitymanager.TxHooks{CreateHook: hook},
+		Store:       memstore.New(),
+		Meta:        parseMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
+		Observers: entitymanager.WriteObservers{
+			Aliases: notes,
+		},
+		TxHooks: entitymanager.TxHooks{CreateHook: hook},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)
@@ -284,16 +286,18 @@ func TestCreateHook_RunsAfterTheCreatesFollowUps(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			log := &orderLog{}
 			mgr, err := entitymanager.New(entitymanager.Deps{
-				Store:         memstore.New(),
-				Meta:          parseMeta(t),
-				Templater:     nopTemplater{},
-				Audit:         audit.Nop{},
-				ACL:           acl.NopACL{},
-				Transitions:   transitions.NoTransitions(),
-				FieldGate:     entitymanager.AllowAllFieldGate{},
-				AnchorGuard:   entitymanager.NopAnchorGuard{},
-				AliasRewriter: log,
-				TxHooks:       entitymanager.TxHooks{CreateHook: orderHook{log: log}},
+				Store:       memstore.New(),
+				Meta:        parseMeta(t),
+				Templater:   nopTemplater{},
+				Audit:       audit.Nop{},
+				ACL:         acl.NopACL{},
+				Transitions: transitions.NoTransitions(),
+				FieldGate:   entitymanager.AllowAllFieldGate{},
+				AnchorGuard: entitymanager.NopAnchorGuard{},
+				Observers: entitymanager.WriteObservers{
+					Aliases: log,
+				},
+				TxHooks: entitymanager.TxHooks{CreateHook: orderHook{log: log}},
 			})
 			if err != nil {
 				t.Fatalf("entitymanager.New: %v", err)

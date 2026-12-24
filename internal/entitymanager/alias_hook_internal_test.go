@@ -28,7 +28,7 @@ func TestAliasHook_SurvivesCancelledRequest(t *testing.T) {
 	rw := &ctxNotifier{}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	notifyAliasesOfCreate(ctx, rw, "TSK-1", "")
+	WriteObservers{Aliases: rw}.created(ctx, "TSK-1", "")
 	if len(rw.live) != 1 || !rw.live[0] {
 		t.Fatalf("hook context live = %v, want [true]", rw.live)
 	}

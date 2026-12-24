@@ -152,8 +152,8 @@ func (d *familyDeletion) recordDelete(ctx context.Context) *entity.DeleteResult 
 	for _, e := range d.res.DeletedEntities {
 		d.m.recordDeleteVersion(ctx, e)
 	}
-	d.m.notifyAliasesOfDelete(ctx, d.id)
-	notifyDeletedStates(ctx, d.m.deps.AliasRewriter, d.res.DeletedEntities)
+	d.m.deps.Observers.deleted(ctx, d.id)
+	d.m.deps.Observers.statesDeleted(ctx, d.res.DeletedEntities)
 	out := &entity.DeleteResult{
 		DeletedEntities:  d.res.DeletedEntities,
 		DeletedRelations: d.res.DeletedRelations,
@@ -333,10 +333,10 @@ func (d *faceDeletion) undoDelete(ctx context.Context, err error) {
 // With the last face the store removes every file itself.
 func (d *faceDeletion) recordDelete(ctx context.Context) *entity.DeleteResult {
 	d.m.recordDeleteVersion(ctx, d.current)
-	notifyAliasesOfFaceDelete(ctx, d.m.deps.AliasRewriter, d.id, d.face)
-	notifyDeletedStates(ctx, d.m.deps.AliasRewriter, []*entity.Entity{d.current})
+	d.m.deps.Observers.faceDeleted(ctx, d.id, d.face)
+	d.m.deps.Observers.statesDeleted(ctx, []*entity.Entity{d.current})
 	if d.lastFace {
-		d.m.notifyAliasesOfDelete(ctx, d.id)
+		d.m.deps.Observers.deleted(ctx, d.id)
 	}
 	label := "cascade:delete-face:" + entity.FormatStateRef(d.id, d.face)
 	for _, rel := range d.res.DeletedRelations {

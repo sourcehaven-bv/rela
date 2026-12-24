@@ -51,16 +51,18 @@ func hiddenWriteManager(t *testing.T, st store.Store) *entitymanager.Manager {
 		t.Fatalf("NewDeclarative: %v", err)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:          st,
-		Meta:           parseMeta(t),
-		Templater:      nopTemplater{},
-		Audit:          audit.Nop{},
-		ACL:            d,
-		Transitions:    transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		Store:       st,
+		Meta:        parseMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         d,
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)
@@ -286,10 +288,12 @@ func facedHiddenManager(t *testing.T, edges []entity.RelationKey) *entitymanager
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{},
 		ACL: d, Transitions: transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		FieldGate: entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

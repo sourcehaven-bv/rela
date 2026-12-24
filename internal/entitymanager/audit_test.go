@@ -45,8 +45,8 @@ func newManagerWithAudit(
 		if err != nil {
 			t.Fatalf("autocascade.New: %v", err)
 		}
-		deps.Automations = engine
-		deps.Cascade = runner
+		deps.Automation.Engine = engine
+		deps.Automation.Cascade = runner
 	}
 	mgr, err := entitymanager.New(deps)
 	if err != nil {
@@ -1280,8 +1280,10 @@ func TestAudit_PartialCascadeDelete_ReplacePathAlsoAudits(t *testing.T) {
 		ACL:         acl.NopACL{},
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		Automations: engine,
-		Cascade:     runner,
+		Automation: entitymanager.AutomationDeps{
+			Engine:  engine,
+			Cascade: runner,
+		},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

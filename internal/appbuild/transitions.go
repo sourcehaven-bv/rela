@@ -159,8 +159,8 @@ func BuildTransitionWiring(meta *metamodel.Metamodel, st store.Store, resolvedAC
 //
 // # Why this had to be wired at all
 //
-// Before item 5 nothing in appbuild set any Copy* dep, so entitymanager's
-// `CopyReadGate` was nil in EVERY deployment — while its own godoc says "what
+// Before item 5 nothing in appbuild set any copy dep, so entitymanager's
+// `CopyDeps.ReadGate` was nil in EVERY deployment — while its own godoc says "what
 // it must never be is absent on a deployment that HAS a policy". A copy's
 // source read then took the no-policy branch, so an unguarded cross-entity
 // copy read with no row gate and no redaction.

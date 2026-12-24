@@ -80,7 +80,7 @@ func newCascadeFaceManager(t *testing.T, st store.Store) (*entitymanager.Manager
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: aud,
 		ACL: acl.NopACL{}, Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		Automations: engine, Cascade: runner,
+		Automation:  entitymanager.AutomationDeps{Engine: engine, Cascade: runner},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
@@ -192,7 +192,7 @@ func TestCascadeHostDelete_DeletesEveryFace(t *testing.T) {
 				// Deny-all: the cascade was authorized by its trigger, so the
 				// host's delete does not consult the ACL.
 				ACL: acl.ReadOnlyACL{}, Transitions: transitions.NoTransitions(),
-				FieldGate: entitymanager.AllowAllFieldGate{}, VersionRecorder: rec,
+				FieldGate: entitymanager.AllowAllFieldGate{}, Observers: entitymanager.WriteObservers{Versions: rec},
 				AnchorGuard: entitymanager.NopAnchorGuard{},
 			})
 			if err != nil {
@@ -292,7 +292,7 @@ func TestDeleteEntityFace_RecordsTheRowReadInsideTheTx(t *testing.T) {
 			mgr, err := entitymanager.New(entitymanager.Deps{
 				Store: &updateBeforeTx{Store: f.st}, Meta: meta, Templater: nopTemplater{},
 				Audit: audit.Nop{}, ACL: acl.NopACL{}, Transitions: transitions.NoTransitions(),
-				FieldGate: entitymanager.AllowAllFieldGate{}, VersionRecorder: rec,
+				FieldGate: entitymanager.AllowAllFieldGate{}, Observers: entitymanager.WriteObservers{Versions: rec},
 				AnchorGuard: entitymanager.NopAnchorGuard{},
 			})
 			if err != nil {

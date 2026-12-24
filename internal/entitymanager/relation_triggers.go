@@ -70,7 +70,7 @@ func withRelationBudget(ctx, from context.Context) context.Context {
 
 // watchesRelation reports whether a trigger in deps watches ev for relType.
 func watchesRelation(deps Deps, ev triggers.EventType, relType string) bool {
-	return deps.Automations != nil && deps.Automations.WatchesRelation(ev, relType)
+	return deps.Automation.Engine != nil && deps.Automation.Engine.WatchesRelation(ev, relType)
 }
 
 // ErrRelationTriggerCheck refuses a relation write whose trigger raised an
@@ -97,7 +97,8 @@ func fireRelationEvent(
 	}
 	for _, row := range rows {
 		on := scopeOf(ctx).triggers.on(ctx, row.Ref())
-		res := m.deps.Automations.Process(on, triggers.Event{Type: ev, Entity: row, OldEntity: row, Relation: rel})
+		res := m.deps.Automation.Engine.Process(
+			on, triggers.Event{Type: ev, Entity: row, OldEntity: row, Relation: rel})
 		where := entity.FormatStateRef(row.ID, row.Face)
 		if res.HasErrors() {
 			return fmt.Errorf("%w: %s trigger on %s: %s",
@@ -199,7 +200,7 @@ func writeRelationTriggerSet(
 		return nil, newValidationError(hard)
 	}
 	m := &Manager{deps: deps, cascadeWrite: true}
-	err := deps.Transitions.EnforceUpdate(ctx, stored, next, deps.TransitionGuard, deps.TransitionGraph)
+	err := deps.Transitions.EnforceUpdate(ctx, stored, next, deps.TransitionChecks.Guard, deps.TransitionChecks.Graph)
 	if err != nil {
 		return nil, m.mapTransitionError(ctx, acl.NewEntitySubject(next.Type, next.ID, next.Face), err)
 	}
@@ -254,11 +255,11 @@ func relationCascade(
 ) func(context.Context) {
 	return func(ctx context.Context) {
 		ctx = withRelationBudget(ctx, fired)
-		outcome, err := m.deps.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
+		outcome, err := m.deps.Automation.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
 			Trigger:    subject,
 			OldTrigger: subject,
 			Result:     res,
-			Scripts:    m.deps.ScriptRunner,
+			Scripts:    m.deps.Automation.Scripts,
 			Mutator:    m.gated(),
 		})
 		if err != nil {

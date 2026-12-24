@@ -129,14 +129,14 @@ func (c *Converter) plan(ctx context.Context, st store.Store, req ConversionRequ
 // requireReadableInputs refuses a conversion that would copy a value the
 // caller cannot read: a source field the mapping reads, or the content.
 // It compares each stored row with the row as the caller sees it
-// ([Deps.CopyVisibility], the caller's redacting reader). Without that
+// ([CopyDeps.Visibility], the caller's redacting reader). Without that
 // reader, or on an elevated or cascade handle, every value counts as
 // readable, as for every other read on such a handle.
 //
 // The reader reads the outer store, so this runs before the Tx, never in it.
 func (c *Converter) requireReadableInputs(ctx context.Context, p *conversionPlan) error {
 	m, d, family := c.m, p.def, p.family
-	reader := m.deps.CopyVisibility
+	reader := m.deps.Copies.Visibility
 	if reader == nil || m.bypassACL || m.cascadeWrite {
 		return nil
 	}

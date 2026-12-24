@@ -230,7 +230,7 @@ func (c *Converter) Convert(ctx context.Context, req ConversionRequest) (*Conver
 	if checkErr := pre.requireCommittable(req); checkErr != nil {
 		return nil, checkErr
 	}
-	lineage, err := lineageIDs(ctx, m.deps.RelationVersionRecorder, pre.removedKeys())
+	lineage, err := lineageIDs(ctx, m.deps.Observers.RelationVersions, pre.removedKeys())
 	if err != nil {
 		return nil, err
 	}

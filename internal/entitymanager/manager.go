@@ -241,38 +241,6 @@ var _ autocascade.Mutator = (*Manager)(nil)
 // Deps is the constructor input for [New]. Using a struct keeps the
 // constructor signature stable as new collaborators land (audit,
 // principal, policy in subsequent tickets).
-//
-// 20 -> 21 (TKT-ZU7P13): [Deps.AnchorGuard], required so no delete or rename
-// can skip the channel guard. Grouping the optional write hooks
-// (VersionRecorder, AliasRewriter, RelationVersionRecorder) into a sub-struct
-// would bring it back under the line; that touches every wiring site and is
-// a ratchet target under TKT-N0IKN9.
-//
-// 21 -> 22 (TKT-TXTMB0): [Deps.ValidationMode], the per-deployment policy
-// DEC-OYV2AK asks for. It is a value, not a collaborator, so it has no
-// sub-struct to join.
-//
-// 22 -> 23 (TKT-NRNDGZR): [Deps.Clock], the injectable clock for copy and
-// convert interpolation. It is a seam value like ValidationMode, so it has
-// no sub-struct to join either.
-//
-// 23 -> 24 (TKT-XI7IDBS): RenameGuard, so a subject an unfinished
-// flow run holds keeps its id. Like AnchorGuard it must run inside the
-// rename's transaction, which no post-commit hook can do. The optional-hook
-// sub-struct named above would take it along.
-//
-// 24 -> 25 (FEAT-J0O10QI `on: create`): CreateHook, so a flow that
-// starts on create stores its run in the create's transaction. Like
-// RenameGuard it must run inside that transaction; the same sub-struct
-// would take it along.
-//
-// 25 -> 24 (TKT-GYXOTQC): RenameGuard and CreateHook moved into
-// [Deps.TxHooks], which also takes the new [TxHooks.UpdateHook].
-//
-// 24 -> 25 (TKT-DIQO7D9): [Deps.ReservedIDs]. Id generation reads it on every
-// create, so it is no write hook and fits none of the sub-structs.
-//
-//plimsoll:max-fields=25
 type Deps struct {
 	// Store is the authoritative persistence layer. Required.
 	Store store.Store
@@ -287,24 +255,8 @@ type Deps struct {
 	// narrow contract structurally. Required (use a no-op in tests).
 	Templater TemplateLoader
 
-	// Automations is the rule-evaluation engine. Manager calls it
-	// on EventEntityCreated / EventEntityUpdated to discover side
-	// effects. Optional: nil disables automation processing.
-	Automations *triggers.Engine
-
-	// Cascade is the autocascade Runner that orchestrates automation
-	// side effects after a write. Required iff Automations is non-nil.
-	Cascade *autocascade.Runner
-
-	// ScriptRunner executes scripted automation actions during a
-	// cascade. May be nil if no scripted automations are configured;
-	// Runner records each scripted action as a per-action error when
-	// no ScriptRunner is supplied. Wiring sites that need
-	// transport-specific deps (e.g. Lua) construct one with the
-	// static read deps at this layer; the per-cascade mutator is
-	// supplied by Manager via [autocascade.Request.Mutator] (see
-	// internal/script/luascriptrunner.go for the Lua adapter).
-	ScriptRunner autocascade.ScriptRunner
+	// Automation runs the project's triggers; see [AutomationDeps].
+	Automation AutomationDeps
 
 	// Audit receives one record per successful entity / relation write.
 	// Required. Production wiring passes a [audit.Filesystem]; tests use
@@ -322,22 +274,8 @@ type Deps struct {
 	// disabled authz gate.
 	ACL acl.ACL
 
-	// VersionRecorder captures a synchronous entity version for rename and
-	// delete (see [VersionRecorder]). Optional: nil disables synchronous
-	// version capture (fs/mem builds, and the postgres build's create/update
-	// versions are handled by the store's periodic sweep, not this hook).
-	VersionRecorder VersionRecorder
-
-	// AliasRewriter is notified when an entity is renamed or deleted so a
-	// subsystem holding references BY ENTITY ID (the CalDAV alias service) can
-	// rewrite them (see [AliasRewriter]). Optional: nil disables the hook.
-	AliasRewriter AliasRewriter
-
-	// RelationVersionRecorder captures a synchronous relation version for
-	// relation delete (explicit and entity-cascade) and endpoint rename (see
-	// [RelationVersionRecorder]). Optional: nil disables it (fs/mem builds; the
-	// postgres build's relation create/update versions come from the sweep).
-	RelationVersionRecorder RelationVersionRecorder
+	// Observers are told of stored writes; see [WriteObservers].
+	Observers WriteObservers
 
 	// Transitions enforces enum state machines on the write path (TKT-E4LW2):
 	// transition legality, guard permissions, and preconditions. Required so
@@ -353,18 +291,9 @@ type Deps struct {
 	// computation. Production appbuild injects the already-compiled set.
 	Computed *computed.Set
 
-	// TransitionGuard answers the guard question for a state-machine
-	// transition (does the ctx principal hold permission P for the subject).
-	// May be nil: a nil guard makes every guarded edge fail closed, which is
-	// the safe default when no ACL-backed guard was wired. Production wiring
-	// supplies an adapter over the ACL; the direct-CLI/no-policy case is
-	// handled inside that adapter (it allows when there is no policy).
-	TransitionGuard transitions.PermissionGuard
-
-	// TransitionGraph answers has_relation/count_relations for a transition
-	// `when:` precondition. May be nil when no precondition needs the graph;
-	// a `when:` that queries the graph then evaluates against an empty graph.
-	TransitionGraph transitions.GraphLookup
+	// TransitionChecks answers what Transitions asks about the principal and
+	// the graph; see [TransitionChecks].
+	TransitionChecks TransitionChecks
 
 	// FieldGate decides whether the ctx principal may author the specific
 	// property changes in a [Manager.PatchEntity] call. Required — pass
@@ -382,39 +311,8 @@ type Deps struct {
 	// (RR-X9NVHI), and it matches how ACL and Audit are already handled.
 	FieldGate FieldWriteGate
 
-	// CopyVisibility is the CALLER'S read gate, used only by CROSS-ENTITY
-	// copies (TKT-C1XUA8, design doc §9.2).
-	//
-	// Deliberately NOT used by same-entity copies: those run elevated,
-	// because hidden fields travel with the entity and the same policy
-	// governs them on the target face. Routing them through this gate would
-	// be the redacted-read-feeds-a-write bug, which destroys the fields the
-	// principal could not see.
-	//
-	// Nil: accepted without a policy — the read is then raw, which is what
-	// every other read on such a deployment does, and is what the CLI passes.
-	// REJECTED when ACL is an [*acl.Declarative]; pass
-	// [AllowAllCopyVisibility] to opt out explicitly. See [requireCopyGates]
-	// for why the tolerance is conditioned rather than unconditional.
-	CopyVisibility CopyReader
-
-	// CopyGuard evaluates a copy definition's `guard:` permission against the
-	// SOURCE entity, so "the owner of THIS doc may publish it" works without
-	// a global grant. Nil makes a GUARDED copy fail closed, matching the
-	// transition enforcer's nil-guard rule; an unguarded copy is unaffected.
-	CopyGuard CopyGuard
-
-	// CopyReadGate answers "may this principal READ the copy's source at
-	// all", before either half of the elevation split runs (TKT-C1XUA8).
-	// Elevation decides which FIELDS travel, not whether the principal may
-	// touch the entity.
-	//
-	// Nil: accepted without a policy — a deployment with no acl.yaml has no
-	// gate to consult, and every other read on it is ungated too. REJECTED
-	// when ACL is an [*acl.Declarative]; pass [AllowAllCopyReadGate] to opt
-	// out explicitly. This used to say "required in spirit and nil-tolerant
-	// in practice", which is exactly the gap [requireCopyGates] closes.
-	CopyReadGate CopyReadGate
+	// Copies gates the copy engine; see [CopyDeps].
+	Copies CopyDeps
 
 	// AttachmentLocker serializes changes to one (entity, file property)
 	// between the attachment service, the copy engine and DeleteEntityFace;
@@ -461,6 +359,108 @@ type Deps struct {
 	// scopes is the compiled `within:` relations of Meta (TKT-5GK80Q9).
 	// [New] compiles it. Nil: accepted — the schema declares none.
 	scopes *scopeIndex
+}
+
+// AutomationDeps runs the project's triggers and the cascade they start.
+type AutomationDeps struct {
+	// Engine is the rule-evaluation engine. Manager calls it
+	// on EventEntityCreated / EventEntityUpdated to discover side
+	// effects. Optional: nil disables automation processing.
+	Engine *triggers.Engine
+
+	// Cascade is the autocascade Runner that orchestrates automation
+	// side effects after a write. Required iff Engine is non-nil.
+	Cascade *autocascade.Runner
+
+	// Scripts executes scripted automation actions during a
+	// cascade. May be nil if no scripted automations are configured;
+	// Runner records each scripted action as a per-action error when
+	// no Scripts is supplied. Wiring sites that need
+	// transport-specific deps (e.g. Lua) construct one with the
+	// static read deps at this layer; the per-cascade mutator is
+	// supplied by Manager via [autocascade.Request.Mutator] (see
+	// internal/script/luascriptrunner.go for the Lua adapter).
+	Scripts autocascade.ScriptRunner
+}
+
+// WriteObservers are told of a write after it is stored. All are optional. A
+// failed notification is logged and does not fail the write, which already
+// happened. Hooks that must run inside the transaction are [TxHooks].
+//
+// RelationVersions may also be a [RelationLineageReader]. That one is read
+// before the write. A failed read stops a relation write or a conversion, but
+// not the delete of an entity.
+type WriteObservers struct {
+	// Versions captures a synchronous entity version for rename and
+	// delete (see [VersionRecorder]). Optional: nil disables synchronous
+	// version capture (fs/mem builds, and the postgres build's create/update
+	// versions are handled by the store's periodic sweep, not this hook).
+	Versions VersionRecorder
+
+	// Aliases is notified when an entity is renamed or deleted so a
+	// subsystem holding references BY ENTITY ID (the CalDAV alias service) can
+	// rewrite them (see [AliasRewriter]). Optional: nil disables the hook.
+	Aliases AliasRewriter
+
+	// RelationVersions captures a synchronous relation version for
+	// relation delete (explicit and entity-cascade) and endpoint rename (see
+	// [RelationVersionRecorder]). Optional: nil disables it (fs/mem builds; the
+	// postgres build's relation create/update versions come from the sweep).
+	RelationVersions RelationVersionRecorder
+}
+
+// TransitionChecks answers the questions a state-machine transition asks
+// beyond the transition table.
+type TransitionChecks struct {
+	// Guard answers the guard question for a state-machine
+	// transition (does the ctx principal hold permission P for the subject).
+	// May be nil: a nil guard makes every guarded edge fail closed, which is
+	// the safe default when no ACL-backed guard was wired. Production wiring
+	// supplies an adapter over the ACL; the direct-CLI/no-policy case is
+	// handled inside that adapter (it allows when there is no policy).
+	Guard transitions.PermissionGuard
+
+	// Graph answers has_relation/count_relations for a transition
+	// `when:` precondition. May be nil when no precondition needs the graph;
+	// a `when:` that queries the graph then evaluates against an empty graph.
+	Graph transitions.GraphLookup
+}
+
+// CopyDeps gates the reads and the permission of a copy.
+type CopyDeps struct {
+	// Visibility is the CALLER'S read gate, used only by CROSS-ENTITY
+	// copies (TKT-C1XUA8, design doc §9.2).
+	//
+	// Deliberately NOT used by same-entity copies: those run elevated,
+	// because hidden fields travel with the entity and the same policy
+	// governs them on the target face. Routing them through this gate would
+	// be the redacted-read-feeds-a-write bug, which destroys the fields the
+	// principal could not see.
+	//
+	// Nil: accepted without a policy — the read is then raw, which is what
+	// every other read on such a deployment does, and is what the CLI passes.
+	// REJECTED when ACL is an [*acl.Declarative]; pass
+	// [AllowAllCopyVisibility] to opt out explicitly. See [requireCopyGates]
+	// for why the tolerance is conditioned rather than unconditional.
+	Visibility CopyReader
+
+	// Guard evaluates a copy definition's `guard:` permission against the
+	// SOURCE entity, so "the owner of THIS doc may publish it" works without
+	// a global grant. Nil makes a GUARDED copy fail closed, matching the
+	// transition enforcer's nil-guard rule; an unguarded copy is unaffected.
+	Guard CopyGuard
+
+	// ReadGate answers "may this principal READ the copy's source at
+	// all", before either half of the elevation split runs (TKT-C1XUA8).
+	// Elevation decides which FIELDS travel, not whether the principal may
+	// touch the entity.
+	//
+	// Nil: accepted without a policy — a deployment with no acl.yaml has no
+	// gate to consult, and every other read on it is ungated too. REJECTED
+	// when ACL is an [*acl.Declarative]; pass [AllowAllCopyReadGate] to opt
+	// out explicitly. This used to say "required in spirit and nil-tolerant
+	// in practice", which is exactly the gap [requireCopyGates] closes.
+	ReadGate CopyReadGate
 }
 
 // FieldWriteGate answers whether the ctx principal may write the named
@@ -616,7 +616,7 @@ type CopyReadGate interface {
 // caring about the copy path.
 //
 // Named and passed deliberately, exactly like [AllowAllFieldGate] and
-// [acl.NopACL] — never the result of leaving [Deps.CopyReadGate] nil, because
+// [acl.NopACL] — never the result of leaving [CopyDeps.ReadGate] nil, because
 // that is the shape a forgotten wiring takes.
 type AllowAllCopyReadGate struct{}
 
@@ -728,9 +728,9 @@ func New(d Deps) (*Manager, error) {
 		return nil, errors.New(
 			"entitymanager: New: AnchorGuard is required (use entitymanager.NopAnchorGuard{} to opt out)")
 	}
-	if (d.Automations == nil) != (d.Cascade == nil) {
+	if (d.Automation.Engine == nil) != (d.Automation.Cascade == nil) {
 		return nil, errors.New(
-			"entitymanager: New: Automations and Cascade must be supplied together (both non-nil or both nil)",
+			"entitymanager: New: Automation.Engine and Automation.Cascade must be supplied together (both non-nil or both nil)",
 		)
 	}
 	if err := requireCopyGates(d); err != nil {
@@ -746,7 +746,7 @@ func New(d Deps) (*Manager, error) {
 // requireCopyGates refuses a policy-backed deployment that forgot to wire the
 // copy read gates.
 //
-// [Deps.CopyReadGate] and [Deps.CopyVisibility] are nil-tolerant on purpose:
+// [CopyDeps.ReadGate] and [CopyDeps.Visibility] are nil-tolerant on purpose:
 // a deployment with no acl.yaml has no gate to consult, and every other read
 // on it is raw too. But that tolerance is only safe while nil actually MEANS
 // "no policy". When a real policy is present and these two are nil, the copy
@@ -777,7 +777,7 @@ func New(d Deps) (*Manager, error) {
 //
 // This is the same fail-fast posture as [Deps.FieldGate] (RR-X9NVHI:
 // forgotten wiring must not become an ACL bypass) and the sibling
-// [Deps.CopyGuard], which already fails closed on a guarded copy. Those two
+// [CopyDeps.Guard], which already fails closed on a guarded copy. Those two
 // made the copy READ gates the odd ones out; this closes that asymmetry at
 // the load-time moment the rest of New already uses.
 //
@@ -788,12 +788,12 @@ func requireCopyGates(d Deps) error {
 		return nil
 	}
 	var missing, optOuts []string
-	if d.CopyReadGate == nil {
-		missing = append(missing, "CopyReadGate")
+	if d.Copies.ReadGate == nil {
+		missing = append(missing, "Copies.ReadGate")
 		optOuts = append(optOuts, "AllowAllCopyReadGate{}")
 	}
-	if d.CopyVisibility == nil {
-		missing = append(missing, "CopyVisibility")
+	if d.Copies.Visibility == nil {
+		missing = append(missing, "Copies.Visibility")
 		optOuts = append(optOuts, "NewAllowAllCopyVisibility(store)")
 	}
 	if len(missing) == 0 {
@@ -1158,7 +1158,7 @@ func finishCreate(
 // part of [finishCreate] that must follow every committed create. The audit
 // record was written with the entity ([auditCreate]).
 func recordCreate(ctx context.Context, m *Manager, created *entity.Entity) {
-	notifyAliasesOfCreate(ctx, m.deps.AliasRewriter, created.ID, created.Face)
+	m.deps.Observers.created(ctx, created.ID, created.Face)
 }
 
 // auditCreate is the createCoreOpts.record of a create through the manager.
@@ -1184,12 +1184,12 @@ func createFollowUps(
 	if err := syncRowRefs(ctx, m, created, nil); err != nil {
 		result.AutomationErrors = append(result.AutomationErrors, err.Error())
 	}
-	runAutomation := m.deps.Automations != nil && !skipAutomation
+	runAutomation := m.deps.Automation.Engine != nil && !skipAutomation
 	if !runAutomation {
 		return result, nil
 	}
 
-	autoResult := m.deps.Automations.Process(ctx, triggers.Event{
+	autoResult := m.deps.Automation.Engine.Process(ctx, triggers.Event{
 		Type:   triggers.EventEntityCreated,
 		Entity: created,
 	})
@@ -1234,11 +1234,11 @@ func cascadeCreate(
 	result.AutomationWarnings = append(result.AutomationWarnings, auto.Warnings...)
 	result.AutomationErrors = append(result.AutomationErrors, auto.Errors...)
 
-	outcome, cascadeErr := m.deps.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
+	outcome, cascadeErr := m.deps.Automation.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
 		Trigger:    created,
 		OldTrigger: nil,
 		Result:     auto,
-		Scripts:    m.deps.ScriptRunner,
+		Scripts:    m.deps.Automation.Scripts,
 		Mutator:    m.gated(), // gated() so elevation never propagates into a nested cascade (TKT-D8T148)
 	})
 	if cascadeErr != nil {
@@ -1840,10 +1840,10 @@ func (m *Manager) updateCore(
 func (m *Manager) processUpdateAutomation(
 	ctx context.Context, e, oldEntity *entity.Entity,
 ) (*triggers.Result, bool, error) {
-	if m.deps.Automations == nil {
+	if m.deps.Automation.Engine == nil {
 		return nil, false, nil
 	}
-	result := m.deps.Automations.Process(ctx, triggers.Event{
+	result := m.deps.Automation.Engine.Process(ctx, triggers.Event{
 		Type:      triggers.EventEntityUpdated,
 		Entity:    e,
 		OldEntity: oldEntity,
@@ -2646,7 +2646,7 @@ func (m *Manager) recordPartialCascade(
 // gets 0, and the store resolves it as before. A failed read is logged and
 // yields no ids: history bookkeeping never blocks a delete.
 func preDeleteLineage(ctx context.Context, m *Manager, id string, owned bool) map[entity.RelationKey]int64 {
-	if _, ok := m.deps.RelationVersionRecorder.(RelationLineageReader); !ok {
+	if _, ok := m.deps.Observers.RelationVersions.(RelationLineageReader); !ok {
 		return nil
 	}
 	ids, err := readPreDeleteLineage(ctx, m, id, owned)
@@ -2677,7 +2677,7 @@ func readPreDeleteLineage(
 			}
 		}
 	}
-	return lineageIDs(ctx, m.deps.RelationVersionRecorder, keys)
+	return lineageIDs(ctx, m.deps.Observers.RelationVersions, keys)
 }
 
 // relationKey is the (from, type, to) identity of a relation, used to pair a
@@ -2928,7 +2928,7 @@ func (m *Manager) RenameEntity(
 	// because the old endpoints are gone afterwards. They feed the per-relation
 	// rename versions familyRename.record captures.
 	r := familyRename{m: m, oldID: oldID, newID: newID, authorized: authorized}
-	if m.deps.RelationVersionRecorder != nil {
+	if m.deps.Observers.RelationVersions != nil {
 		r.preRenameRels = collectRenameAffectedRelations(ctx, m.deps.Store, oldID)
 	}
 
@@ -3123,7 +3123,7 @@ func (r *familyRename) record(ctx context.Context, renamed []*entity.Entity) {
 
 	// Rewrite id-keyed references for the same reason the version above carries
 	// prev_id: this is the only point that knows old->new.
-	m.rewriteAliasesForRename(ctx, oldID, newID)
+	m.deps.Observers.renamed(ctx, oldID, newID)
 
 	// Capture a `rename` version for each incident relation, on its NEW triple,
 	// carrying the pre-rename endpoints (prev_from/prev_to). The version's key is

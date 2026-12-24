@@ -182,7 +182,7 @@ func newChangesetFixtureWith(t *testing.T, policyYAML string, a acl.ACL) changes
 		Store: f.st, Meta: meta, Templater: laneTemplater{}, Audit: f.aud, ACL: a,
 		Transitions: machines, FieldGate: f.fields,
 		AnchorGuard: entitymanager.NopAnchorGuard{}, ReservedIDs: f.reserved,
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, mem),
+		Copies: entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: allowAllCopyVisibility(t, mem)},
 	})
 	require.NoError(t, err)
 	f.plan, err = entitymanager.NewChangesets(f.mgr)

@@ -69,7 +69,7 @@ func depsForGateTest(t *testing.T, st store.Store, aclImpl acl.ACL) entitymanage
 //
 // # What was wrong
 //
-// Deps.CopyReadGate and Deps.CopyVisibility were silently nil-tolerant, while
+// CopyDeps.ReadGate and CopyDeps.Visibility were silently nil-tolerant, while
 // every other authorization dep in the same struct — Store, Meta, Templater,
 // Audit, ACL, Transitions, Computed, FieldGate — hard-failed in New. The
 // tolerance is correct for a deployment with no acl.yaml, where every read is
@@ -106,24 +106,24 @@ func TestNew_CopyGatesRequiredUnderPolicy(t *testing.T) {
 		}
 		// The message must name both, so an operator fixes the wiring in one
 		// pass rather than rebuilding to discover the second.
-		for _, want := range []string{"CopyReadGate", "CopyVisibility"} {
+		for _, want := range []string{"Copies.ReadGate", "Copies.Visibility"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("error must name the missing dep %q; got %v", want, err)
 			}
 		}
 	})
 
-	t.Run("policy present and only CopyVisibility nil is refused", func(t *testing.T) {
+	t.Run("policy present and only Copies.Visibility nil is refused", func(t *testing.T) {
 		t.Parallel()
 		d := depsForGateTest(t, st, declarativeForGateTest(t))
-		d.CopyReadGate = entitymanager.AllowAllCopyReadGate{}
+		d.Copies.ReadGate = entitymanager.AllowAllCopyReadGate{}
 		_, err := entitymanager.New(d)
 		if err == nil {
 			t.Fatal("a half-wired copy path must be refused too — the row gate and " +
 				"the field redactor answer different questions, and a cross-entity " +
-				"copy with no CopyVisibility launders `visible:`-hidden fields")
+				"copy with no Copies.Visibility launders `visible:`-hidden fields")
 		}
-		if strings.Contains(err.Error(), "CopyReadGate") {
+		if strings.Contains(err.Error(), "ReadGate") {
 			t.Errorf("the error must name only what is MISSING, or it sends the "+
 				"operator to re-wire something already correct; got %v", err)
 		}
@@ -132,8 +132,8 @@ func TestNew_CopyGatesRequiredUnderPolicy(t *testing.T) {
 	t.Run("policy present and both gates supplied builds", func(t *testing.T) {
 		t.Parallel()
 		d := depsForGateTest(t, st, declarativeForGateTest(t))
-		d.CopyReadGate = entitymanager.AllowAllCopyReadGate{}
-		d.CopyVisibility = allowAllCopyVisibility(t, st)
+		d.Copies.ReadGate = entitymanager.AllowAllCopyReadGate{}
+		d.Copies.Visibility = allowAllCopyVisibility(t, st)
 		if _, err := entitymanager.New(d); err != nil {
 			t.Fatalf("explicitly opting out must be ACCEPTED — the guard is about "+
 				"forgotten wiring, not about forbidding allow-all; got %v", err)

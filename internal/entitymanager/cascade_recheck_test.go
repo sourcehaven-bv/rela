@@ -74,13 +74,15 @@ func newRecheckManager(t *testing.T, autos []triggers.Rule) (*entitymanager.Mana
 		t.Fatalf("autocascade.New: %v", err)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:       st,
-		Meta:        meta,
-		Templater:   nopTemplater{},
-		Audit:       audit.Nop{},
-		ACL:         acl.NopACL{},
-		Automations: engine,
-		Cascade:     runner,
+		Store:     st,
+		Meta:      meta,
+		Templater: nopTemplater{},
+		Audit:     audit.Nop{},
+		ACL:       acl.NopACL{},
+		Automation: entitymanager.AutomationDeps{
+			Engine:  engine,
+			Cascade: runner,
+		},
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
@@ -290,7 +292,7 @@ func TestCascadeWrite_TransitionRecheckedAfterAutomation(t *testing.T) {
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{},
 		Audit: audit.Nop{}, ACL: acl.NopACL{},
-		Automations: engine, Cascade: runner,
+		Automation:  entitymanager.AutomationDeps{Engine: engine, Cascade: runner},
 		Transitions: machines,
 		FieldGate:   entitymanager.AllowAllFieldGate{},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
@@ -358,7 +360,7 @@ relations: {}`, 1)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{},
-		ACL: acl.NopACL{}, Automations: engine, Cascade: runner,
+		ACL: acl.NopACL{}, Automation: entitymanager.AutomationDeps{Engine: engine, Cascade: runner},
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})

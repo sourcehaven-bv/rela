@@ -71,11 +71,13 @@ func rowRefsManagerAudit(t *testing.T, a acl.ACL, sink audit.Audit) (*entitymana
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{},
 		Audit: sink, ACL: a,
-		Transitions:    transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

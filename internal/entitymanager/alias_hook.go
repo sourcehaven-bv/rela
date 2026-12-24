@@ -69,15 +69,15 @@ func aliasHookContext(ctx context.Context) (context.Context, context.CancelFunc)
 	return context.WithTimeout(context.WithoutCancel(ctx), aliasHookWait)
 }
 
-// rewriteAliasesForRename notifies the alias rewriter of a completed rename.
+// renamed notifies the alias rewriter of a completed rename.
 // No-op when none is wired.
-func (m *Manager) rewriteAliasesForRename(ctx context.Context, oldID, newID string) {
-	if m.deps.AliasRewriter == nil {
+func (o WriteObservers) renamed(ctx context.Context, oldID, newID string) {
+	if o.Aliases == nil {
 		return
 	}
 	ctx, cancel := aliasHookContext(ctx)
 	defer cancel()
-	if err := m.deps.AliasRewriter.EntityRenamed(ctx, oldID, newID); err != nil {
+	if err := o.Aliases.EntityRenamed(ctx, oldID, newID); err != nil {
 		// Logged rather than returned: see the AliasRewriter doc. What the
 		// miss costs depends on the subscriber (a duplicated CalDAV entry, a
 		// comment or lease left on the old id); the error names which failed.
@@ -86,35 +86,32 @@ func (m *Manager) rewriteAliasesForRename(ctx context.Context, oldID, newID stri
 	}
 }
 
-// notifyAliasesOfDelete notifies the alias rewriter of a completed delete.
+// deleted notifies the alias rewriter of a completed delete.
 // No-op when none is wired.
 //
 // Named for notification, not removal: what the implementation does with the
 // news is its own business, and the CalDAV one deliberately retains the alias.
-func (m *Manager) notifyAliasesOfDelete(ctx context.Context, id string) {
-	if m.deps.AliasRewriter == nil {
+func (o WriteObservers) deleted(ctx context.Context, id string) {
+	if o.Aliases == nil {
 		return
 	}
 	ctx, cancel := aliasHookContext(ctx)
 	defer cancel()
-	if err := m.deps.AliasRewriter.EntityDeleted(ctx, id); err != nil {
+	if err := o.Aliases.EntityDeleted(ctx, id); err != nil {
 		slog.Error("entitymanager: alias delete-notification failed",
 			"id", id, "error", err)
 	}
 }
 
-// notifyAliasesOfFaceDelete notifies rw of a completed face delete. No-op when
-// rw is nil; failures are logged, as for a whole-entity delete.
-//
-// A function rather than a Manager method only to keep Manager under its
-// method load line; it reads nothing else from the Manager.
-func notifyAliasesOfFaceDelete(ctx context.Context, rw AliasRewriter, id string, face entity.Face) {
-	if rw == nil {
+// faceDeleted notifies Aliases of a completed face delete. No-op when
+// Aliases is nil; failures are logged, as for a whole-entity delete.
+func (o WriteObservers) faceDeleted(ctx context.Context, id string, face entity.Face) {
+	if o.Aliases == nil {
 		return
 	}
 	ctx, cancel := aliasHookContext(ctx)
 	defer cancel()
-	if err := rw.EntityFaceDeleted(ctx, id, face); err != nil {
+	if err := o.Aliases.EntityFaceDeleted(ctx, id, face); err != nil {
 		slog.Error("entitymanager: alias face-delete notification failed",
 			"id", id, "face", face, "error", err)
 	}
@@ -125,7 +122,7 @@ func notifyAliasesOfFaceDelete(ctx context.Context, rw AliasRewriter, id string,
 // entity is gone (realtime channels kept for retention) implements it, so a
 // new entity reusing the id does not inherit them.
 //
-// Optional, and type-asserted on Deps.AliasRewriter, because most
+// Optional, and type-asserted on WriteObservers.Aliases, because most
 // subscribers have nothing to do on a create.
 type CreateNotifier interface {
 	// EntityCreated notifies that the face of entity id was created. face
@@ -142,13 +139,13 @@ type FaceMover interface {
 	FacesMoved(ctx context.Context, entityType, entityID string, moves map[entity.Face]entity.Face) error
 }
 
-// notifyAliasesOfFaceMoves tells rw that the faces of entity id, now of type
+// facesMoved tells Aliases that the faces of entity id, now of type
 // typ, moved per faceMap. A face that maps to itself is left out. Failures
 // are logged: the conversion happened.
-func notifyAliasesOfFaceMoves(
-	ctx context.Context, rw AliasRewriter, typ, id string, faceMap map[entity.Face]entity.Face,
+func (o WriteObservers) facesMoved(
+	ctx context.Context, typ, id string, faceMap map[entity.Face]entity.Face,
 ) {
-	mover, ok := rw.(FaceMover)
+	mover, ok := o.Aliases.(FaceMover)
 	moves := maps.Clone(faceMap)
 	maps.DeleteFunc(moves, func(from, to entity.Face) bool { return from == to })
 	if !ok || len(moves) == 0 {
@@ -161,14 +158,11 @@ func notifyAliasesOfFaceMoves(
 	}
 }
 
-// notifyAliasesOfCreate notifies rw of a completed create when it
-// implements [CreateNotifier]. Failures are logged, as for a delete: the
-// create already happened.
-//
-// A function rather than a Manager method for the reason
-// notifyAliasesOfFaceDelete is one.
-func notifyAliasesOfCreate(ctx context.Context, rw AliasRewriter, id string, face entity.Face) {
-	n, ok := rw.(CreateNotifier)
+// created notifies Aliases of a completed create when it implements
+// [CreateNotifier]. Failures are logged, as for a delete: the create already
+// happened.
+func (o WriteObservers) created(ctx context.Context, id string, face entity.Face) {
+	n, ok := o.Aliases.(CreateNotifier)
 	if !ok {
 		return
 	}
@@ -184,7 +178,7 @@ func notifyAliasesOfCreate(ctx context.Context, rw AliasRewriter, id string, fac
 // delete removed rather than only its id: the automation job service runs
 // `on.deleted` triggers on it (TKT-Q0AQ840).
 //
-// Optional, and type-asserted on Deps.AliasRewriter, for the reason
+// Optional, and type-asserted on WriteObservers.Aliases, for the reason
 // [CreateNotifier] is.
 type DeleteNotifier interface {
 	// EntityStateDeleted notifies that one face of an entity was deleted,
@@ -194,13 +188,10 @@ type DeleteNotifier interface {
 	EntityStateDeleted(ctx context.Context, last *entity.Entity) error
 }
 
-// notifyDeletedStates notifies rw of every deleted face in rows when it
+// statesDeleted notifies Aliases of every deleted face in rows when it
 // implements [DeleteNotifier]. Failures are logged: the delete happened.
-//
-// A function rather than a Manager method for the reason
-// notifyAliasesOfFaceDelete is one.
-func notifyDeletedStates(ctx context.Context, rw AliasRewriter, rows []*entity.Entity) {
-	n, ok := rw.(DeleteNotifier)
+func (o WriteObservers) statesDeleted(ctx context.Context, rows []*entity.Entity) {
+	n, ok := o.Aliases.(DeleteNotifier)
 	if !ok || len(rows) == 0 {
 		return
 	}
@@ -222,7 +213,7 @@ func notifyDeletedStates(ctx context.Context, rw AliasRewriter, rows []*entity.E
 // purged for good: the automation job service erases the sealed last states
 // that pending `on.deleted` jobs hold (TKT-RJS3KKJ).
 //
-// Optional, and type-asserted on Deps.AliasRewriter, for the reason
+// Optional, and type-asserted on WriteObservers.Aliases, for the reason
 // [CreateNotifier] is.
 type PurgeNotifier interface {
 	// EntityPurged notifies that the soft-deleted entity id was purged,
@@ -230,10 +221,10 @@ type PurgeNotifier interface {
 	EntityPurged(ctx context.Context, id string) error
 }
 
-// notifyPurged notifies rw of a purge when it implements [PurgeNotifier].
+// purged notifies Aliases of a purge when it implements [PurgeNotifier].
 // A failure is logged: the purge happened.
-func notifyPurged(ctx context.Context, rw AliasRewriter, id string) {
-	n, ok := rw.(PurgeNotifier)
+func (o WriteObservers) purged(ctx context.Context, id string) {
+	n, ok := o.Aliases.(PurgeNotifier)
 	if !ok {
 		return
 	}

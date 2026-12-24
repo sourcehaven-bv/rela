@@ -108,13 +108,15 @@ func newRelTriggerCheckManager(
 	aud := audit.NewMemory()
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: aud,
-		ACL: acl.NopACL{}, Transitions: set, TransitionGuard: guard,
-		Automations: engine, Cascade: runner,
+		ACL: acl.NopACL{}, Transitions: set, TransitionChecks: entitymanager.TransitionChecks{Guard: guard},
+		Automation:     entitymanager.AutomationDeps{Engine: engine, Cascade: runner},
 		ValidationMode: mode,
 		FieldGate:      entitymanager.AllowAllFieldGate{},
 		AnchorGuard:    entitymanager.NopAnchorGuard{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
 	})
 	require.NoError(t, err)
 	ctx := context.Background()

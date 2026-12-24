@@ -52,7 +52,7 @@ func newSoftDeleteFixture(t *testing.T) softDeleteFixture {
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: parseMeta(t), Templater: nopTemplater{}, Audit: sink,
 		ACL: acl.NopACL{}, Transitions: transitions.NoTransitions(),
-		FieldGate: entitymanager.AllowAllFieldGate{}, VersionRecorder: versions,
+		FieldGate: entitymanager.AllowAllFieldGate{}, Observers: entitymanager.WriteObservers{Versions: versions},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	require.NoError(t, err)
@@ -269,7 +269,7 @@ role_relations:
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: declarative,
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, st),
+		Copies:      entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: allowAllCopyVisibility(t, st)},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	require.NoError(t, err)

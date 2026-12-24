@@ -315,8 +315,8 @@ func recordOwnedDeletes(
 				m.recordRelationVersion(ownedCtx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", tb)
 			}
 		}
-		m.notifyAliasesOfDelete(ctx, o.id)
-		notifyDeletedStates(ctx, m.deps.AliasRewriter, o.res.DeletedEntities)
+		m.deps.Observers.deleted(ctx, o.id)
+		m.deps.Observers.statesDeleted(ctx, o.res.DeletedEntities)
 	}
 }
 

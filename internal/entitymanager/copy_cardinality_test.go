@@ -30,7 +30,7 @@ func copyCardinalityManager(t *testing.T, bound string) (*entitymanager.Manager,
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{},
 		ACL: acl.NopACL{}, Transitions: transitions.NoTransitions(),
-		FieldGate: entitymanager.AllowAllFieldGate{}, CopyGuard: allowGuard{allow: true},
+		FieldGate: entitymanager.AllowAllFieldGate{}, Copies: entitymanager.CopyDeps{Guard: allowGuard{allow: true}},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

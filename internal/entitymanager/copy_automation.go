@@ -31,14 +31,14 @@ import (
 // The returned result is empty when no automation engine is wired.
 func (ce *copyEngine) applyCopyAutomations(ctx context.Context, plan *copyPlan) (*triggers.Result, error) {
 	m := ce.m
-	if m.deps.Automations == nil {
+	if m.deps.Automation.Engine == nil {
 		return &triggers.Result{}, nil
 	}
 	ev := triggers.Event{Type: triggers.EventEntityCreated, Entity: plan.entity, Copy: plan.name}
 	if !plan.created {
 		ev.Type, ev.OldEntity = triggers.EventEntityUpdated, plan.existing
 	}
-	res := m.deps.Automations.Process(ctx, ev)
+	res := m.deps.Automation.Engine.Process(ctx, ev)
 	if !res.HasWrites() {
 		return res, nil
 	}
@@ -66,7 +66,7 @@ func (ce *copyEngine) applyCopyAutomations(ctx context.Context, plan *copyPlan) 
 		return nil, err
 	}
 	if err := m.deps.Transitions.EnforceUpdate(
-		ctx, copied, plan.entity, m.deps.TransitionGuard, m.deps.TransitionGraph,
+		ctx, copied, plan.entity, m.deps.TransitionChecks.Guard, m.deps.TransitionChecks.Graph,
 	); err != nil {
 		return nil, m.mapTransitionError(
 			ctx, acl.NewEntitySubject(plan.entity.Type, plan.entity.ID, plan.entity.Face), err)
@@ -83,16 +83,16 @@ func (ce *copyEngine) runCopyCascade(
 	ctx context.Context, plan *copyPlan, autoResult *triggers.Result, res *CopyResult,
 ) error {
 	m := ce.m
-	if m.deps.Cascade == nil || autoResult == nil || res.Entity == nil {
+	if m.deps.Automation.Cascade == nil || autoResult == nil || res.Entity == nil {
 		return nil
 	}
 	res.AutomationWarnings = autoResult.Warnings
 	res.AutomationErrors = autoResult.Errors
-	outcome, err := m.deps.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
+	outcome, err := m.deps.Automation.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
 		Trigger:    res.Entity,
 		OldTrigger: plan.existing,
 		Result:     autoResult,
-		Scripts:    m.deps.ScriptRunner,
+		Scripts:    m.deps.Automation.Scripts,
 		Mutator:    m.gated(), // gated() so elevation never propagates into a nested cascade (TKT-D8T148)
 	})
 	if err != nil {

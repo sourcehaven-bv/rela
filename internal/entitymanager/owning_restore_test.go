@@ -95,7 +95,7 @@ func TestRestore_OwnedGrantThroughOwner(t *testing.T) {
 			mgr, err := entitymanager.New(entitymanager.Deps{
 				Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: decl,
 				Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-				CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, st),
+				Copies:      entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: allowAllCopyVisibility(t, st)},
 				AnchorGuard: entitymanager.NopAnchorGuard{},
 			})
 			require.NoError(t, err)
@@ -333,7 +333,9 @@ func TestCopy_OwningEdgeFollowsTheRules(t *testing.T) {
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		CopyGuard:   allowGuard{allow: true},
+		Copies: entitymanager.CopyDeps{
+			Guard: allowGuard{allow: true},
+		},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	require.NoError(t, err)
