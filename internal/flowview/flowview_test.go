@@ -2,6 +2,7 @@ package flowview
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -27,6 +28,12 @@ func TestRun_WireShape(t *testing.T) {
 			var r Run
 			if err := json.Unmarshal([]byte(want), &r); err != nil {
 				t.Fatal(err)
+			}
+			v := reflect.ValueOf(r)
+			for _, f := range reflect.VisibleFields(v.Type()) {
+				if name == "full" && v.FieldByIndex(f.Index).IsZero() {
+					t.Errorf("fullRun does not set %s; add its key", f.Name)
+				}
 			}
 			got, err := json.Marshal(r)
 			if err != nil {
