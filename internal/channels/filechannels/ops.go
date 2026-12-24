@@ -1217,7 +1217,7 @@ func (s *Store) ListByLifecycle(
 // all of types (see visitTypes) and takes no lock: a meta.yaml is replaced
 // whole, so a read sees one version or the other, and the caller re-derives
 // every answer under the lock before it acts on it.
-func (s *sessionStore) ListSessionsDue(
+func (s *Store) ListSessionsDue(
 	_ context.Context, types []string, until time.Time, limit int,
 ) ([]channels.Channel, error) {
 	if err := channels.CheckDueQuery(types, limit); err != nil {
@@ -1253,7 +1253,7 @@ func (s *sessionStore) ListSessionsDue(
 // listed anchor's face directory, and for the creator branch walks the
 // tree once for the creator types (see visitTypes). Like ListSessionsDue
 // it takes no lock and skips a damaged meta.yaml with a warning.
-func (s *sessionStore) ListWaiting(_ context.Context, q channels.WaitingQuery) ([]channels.Channel, error) {
+func (s *Store) ListWaiting(_ context.Context, q channels.WaitingQuery) ([]channels.Channel, error) {
 	if err := channels.CheckWaitingQuery(q); err != nil {
 		return nil, err
 	}
@@ -1303,7 +1303,7 @@ func (s *sessionStore) ListWaiting(_ context.Context, q channels.WaitingQuery) (
 // SetSession implements [channels.Store]. It follows Append's order under
 // the lock: meta.yaml, then the notice, then the audit record (see the
 // package doc).
-func (s *sessionStore) SetSession(
+func (s *Store) SetSession(
 	ctx context.Context, k channels.Key, at time.Time, step channels.SessionStep,
 ) (channels.Channel, error) {
 	if err := k.Validate(); err != nil {
@@ -1511,7 +1511,7 @@ func (s *Store) Keys(_ context.Context) ([]channels.Key, error) {
 }
 
 // TypeRecords implements [channels.Store].
-func (s *typeStore) TypeRecords(ctx context.Context) (map[string]channels.TypeRecord, error) {
+func (s *Store) TypeRecords(ctx context.Context) (map[string]channels.TypeRecord, error) {
 	unlock, err := s.lock(ctx)
 	if err != nil {
 		return nil, err
@@ -1521,7 +1521,7 @@ func (s *typeStore) TypeRecords(ctx context.Context) (map[string]channels.TypeRe
 }
 
 // RecordTypes implements [channels.Store].
-func (s *typeStore) RecordTypes(ctx context.Context, records map[string]channels.TypeRecord) error {
+func (s *Store) RecordTypes(ctx context.Context, records map[string]channels.TypeRecord) error {
 	records, err := channels.PrepareTypeRecords(records)
 	if err != nil {
 		return err

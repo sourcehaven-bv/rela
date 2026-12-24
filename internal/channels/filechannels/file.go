@@ -131,22 +131,18 @@ type Locker interface {
 
 // Store is the file backend. It adds locking and the [channels.Store]
 // operations to the file layout that disk reads and writes. Its own methods
-// work on whole channels; each embedded store holds one other part of the
-// interface over the same lockedDisk.
+// work on whole channels, their sessions and their type records; each
+// embedded store holds one other part of the interface over the same
+// lockedDisk.
 type Store struct {
 	*lockedDisk
 	messageStore
-	sessionStore
 	readStore
 	tombstoneStore
-	typeStore
 }
 
 // messageStore appends, changes and reads the messages of a channel.
 type messageStore struct{ *lockedDisk }
-
-// sessionStore moves sessions by timer and lists the channels that wait.
-type sessionStore struct{ *lockedDisk }
 
 // readStore keeps the read marker of each reader.
 type readStore struct{ *lockedDisk }
@@ -154,9 +150,6 @@ type readStore struct{ *lockedDisk }
 // tombstoneStore detaches the channels of a deleted entity, restores them
 // and purges them.
 type tombstoneStore struct{ *lockedDisk }
-
-// typeStore keeps the record of every channel type that has channels.
-type typeStore struct{ *lockedDisk }
 
 // lockedDisk is the disk with the lock that every mutation holds. The parts
 // of one Store share one lockedDisk, so they exclude each other.
@@ -220,10 +213,8 @@ func newStore(fsys storage.FS, dir string, locker Locker, segSize int64) (*Store
 	return &Store{
 		lockedDisk:     ld,
 		messageStore:   messageStore{ld},
-		sessionStore:   sessionStore{ld},
 		readStore:      readStore{ld},
 		tombstoneStore: tombstoneStore{ld},
-		typeStore:      typeStore{ld},
 	}, nil
 }
 

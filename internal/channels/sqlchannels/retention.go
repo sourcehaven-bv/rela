@@ -391,7 +391,7 @@ func writePurgeRecords(
 // takes too (see typeLock), so a drop serializes with a record and with a
 // create of the type on every process. channels_type_state_idx serves the
 // count.
-func (s *typeStore) DropTypeRecord(ctx context.Context, typ string) error {
+func (s *Store) DropTypeRecord(ctx context.Context, typ string) error {
 	if err := channels.CheckDropType(typ); err != nil {
 		return err
 	}

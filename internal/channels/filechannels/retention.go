@@ -603,7 +603,7 @@ func (d *disk) trashErased(h channels.TombstoneHandle, erased []channels.Channel
 // legacy record file is dropped too: the remaining records are written to
 // typesFile and the legacy file is removed, since typesFile then holds
 // every type it held.
-func (s *typeStore) DropTypeRecord(ctx context.Context, typ string) error {
+func (s *Store) DropTypeRecord(ctx context.Context, typ string) error {
 	if err := channels.CheckDropType(typ); err != nil {
 		return err
 	}

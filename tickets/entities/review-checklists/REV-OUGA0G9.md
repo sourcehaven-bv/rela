@@ -1,7 +1,7 @@
 ---
 id: REV-OUGA0G9
 type: review-checklist
-title: 'Review: Split the channel stores into message, session, read, tombstone and type stores'
+title: 'Review: Split the channel stores into parts'
 started: "2026-12-24"
 completed: "2026-12-24"
 status: done

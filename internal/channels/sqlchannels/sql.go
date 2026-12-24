@@ -93,23 +93,18 @@ type Dialect struct {
 	LockEntity string
 }
 
-// Store is the SQL backend. Its own methods work on whole channels; each
-// embedded store holds one other part of [channels.Store] over the same
-// conn.
+// Store is the SQL backend. Its own methods work on whole channels,
+// their sessions and their type records; each embedded store holds one
+// other part of [channels.Store] over the same conn.
 type Store struct {
 	*conn
 	messageStore
-	sessionStore
 	readStore
 	tombstoneStore
-	typeStore
 }
 
 // messageStore appends, changes and reads the messages of a channel.
 type messageStore struct{ *conn }
-
-// sessionStore moves sessions by timer and lists the channels that wait.
-type sessionStore struct{ *conn }
 
 // readStore keeps the read marker of each reader.
 type readStore struct{ *conn }
@@ -117,9 +112,6 @@ type readStore struct{ *conn }
 // tombstoneStore detaches the channels of a deleted entity, restores them
 // and purges them.
 type tombstoneStore struct{ *conn }
-
-// typeStore keeps the record of every channel type that has channels.
-type typeStore struct{ *conn }
 
 // conn is the database the parts of one Store share, with the transaction
 // and the channel row helpers they have in common.
@@ -145,10 +137,8 @@ func New(db DB, d Dialect) (*Store, error) {
 	return &Store{
 		conn:           c,
 		messageStore:   messageStore{c},
-		sessionStore:   sessionStore{c},
 		readStore:      readStore{c},
 		tombstoneStore: tombstoneStore{c},
-		typeStore:      typeStore{c},
 	}, nil
 }
 
@@ -1310,7 +1300,7 @@ func resumeBatch(ctx context.Context, q Querier, id, stamp string, resume channe
 // entity lock reads the row, decides, inserts the notice on a move or the
 // reminder message on a reminder post, runs one UPDATE of the channel and,
 // on a move, inserts the audit record.
-func (s *sessionStore) SetSession(
+func (s *Store) SetSession(
 	ctx context.Context, k channels.Key, at time.Time, step channels.SessionStep,
 ) (channels.Channel, error) {
 	if err := k.Validate(); err != nil {
@@ -1609,7 +1599,7 @@ func (s *Store) ListByLifecycle(
 // ListSessionsDue implements [channels.Store]. channels_session_due_idx
 // serves it with one range per listed type: the query repeats the index's
 // partial predicate, so both planners can use it.
-func (s *sessionStore) ListSessionsDue(
+func (s *Store) ListSessionsDue(
 	ctx context.Context, types []string, until time.Time, limit int,
 ) ([]channels.Channel, error) {
 	if err := channels.CheckDueQuery(types, limit); err != nil {
@@ -1717,12 +1707,12 @@ func (s *Store) Keys(ctx context.Context) ([]channels.Key, error) {
 }
 
 // TypeRecords implements [channels.Store].
-func (s *typeStore) TypeRecords(ctx context.Context) (map[string]channels.TypeRecord, error) {
+func (s *Store) TypeRecords(ctx context.Context) (map[string]channels.TypeRecord, error) {
 	out, err := s.typeRecords(ctx, s.db)
 	return out, s.wrap(err, "read type records")
 }
 
-func (s *typeStore) typeRecords(ctx context.Context, q Querier) (map[string]channels.TypeRecord, error) {
+func (s *Store) typeRecords(ctx context.Context, q Querier) (map[string]channels.TypeRecord, error) {
 	type row struct{ typ, mode, card string }
 	scan := func(r interface{ Scan(...any) error }) (row, error) {
 		var p row
@@ -1772,7 +1762,7 @@ func typeLock(typ string) string { return "channel-types/type/" + typ }
 // writes what [channels.MergeTypeRecord] adds in one transaction under
 // typeRecordsLock, so a concurrent record cannot slip a ref in between
 // the check and the write.
-func (s *typeStore) RecordTypes(ctx context.Context, records map[string]channels.TypeRecord) error {
+func (s *Store) RecordTypes(ctx context.Context, records map[string]channels.TypeRecord) error {
 	records, err := channels.PrepareTypeRecords(records)
 	if err != nil {
 		return err
