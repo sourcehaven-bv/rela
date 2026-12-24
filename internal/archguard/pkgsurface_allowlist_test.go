@@ -29,7 +29,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 			"ListGroupBy", "ListTypes", "MessageCards", "MessageDisplay", "MessagePresentation", "NavItemsChildren", "NavItemsFrom", "NavItemsInitial", "NavItemsStatus", "NavPlacement", "NavStatusRule",
 			"NavigationEntry", "NextActionBand", "NextActionProminence", "OperatorColor", "Page", "PageHeader", "PageMode", "PageTab",
 			"PageTabScope", "PaletteColors", "PaletteConfig", "PileToggle", "PilesConfig", "Query", "QueryAnchor", "QueryParam", "QuickCreate",
-			"RelationProperty", "ResolvedPalette", "Sankey", "SankeyPips", "SankeyType", "SectionCreate",
+			"RelationDefault", "RelationProperty", "ResolvedPalette", "Sankey", "SankeyPips", "SankeyType", "SectionCreate",
 			"SectionCreateTarget", "SectionPresentation", "SectionRowParts", "SectionTotal",
 			"SectionVisibility", "SessionDisplay", "SessionPresentation", "SidePanelConfig", "SortSpec",
 			"Space", "Span", "Summary", "SummaryFunction", "ThemeManifest", "UISection", "UserDefaults", "ViewConfig", "ViewEntry", "ViewSection", "ViewSectionField", "ViewTraverse",
