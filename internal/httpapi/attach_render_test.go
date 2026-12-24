@@ -52,8 +52,8 @@ func attachMeta() *metamodel.Metamodel {
 				Label: "Audit", IDPrefix: "AUD-",
 				Properties: map[string]metamodel.PropertyDef{
 					"title":  {Type: "string"},
-					"report": {Type: "file", Accept: []string{"text/plain", "application/pdf"}},
-					"frozen": {Type: "file", Accept: []string{"text/plain"}},
+					"report": {Type: "file", FileOptions: metamodel.FileOptions{Accept: []string{"text/plain", "application/pdf"}}},
+					"frozen": {Type: "file", FileOptions: metamodel.FileOptions{Accept: []string{"text/plain"}}},
 				},
 				PropertyOrder: []string{"title", "report", "frozen"},
 			},

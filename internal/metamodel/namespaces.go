@@ -593,8 +593,9 @@ func mergeVariant(name string, parent, child EntityDef) EntityDef {
 	return out
 }
 
-// cloneContainers gives each exported slice and map field of a struct its
-// own copy, so sibling variants never share the parent's backing arrays.
+// cloneContainers gives each exported slice and map field of a struct, and of
+// its embedded groups, its own copy. So sibling variants never share the
+// parent's backing arrays.
 func cloneContainers(v reflect.Value) {
 	for i := range v.NumField() {
 		if !v.Type().Field(i).IsExported() {
@@ -602,6 +603,8 @@ func cloneContainers(v reflect.Value) {
 		}
 		f := v.Field(i)
 		switch {
+		case v.Type().Field(i).Anonymous:
+			cloneContainers(f)
 		case f.Kind() == reflect.Slice && !f.IsNil():
 			c := reflect.MakeSlice(f.Type(), f.Len(), f.Len())
 			reflect.Copy(c, f)
@@ -627,12 +630,18 @@ func faceOrderOfDef(def EntityDef) []string {
 }
 
 // overlayNonZero copies every exported, non-zero field of src onto dst,
-// except the fields named in skip.
+// except the fields named in skip. An embedded group is overlaid field by
+// field, so setting one of its keys keeps the others. Groups are embedded by
+// value, never by pointer.
 func overlayNonZero(dst, src reflect.Value, skip map[string]bool) {
 	t := src.Type()
 	for i := range t.NumField() {
 		f := t.Field(i)
 		if !f.IsExported() || skip[f.Name] {
+			continue
+		}
+		if f.Anonymous {
+			overlayNonZero(dst.Field(i), src.Field(i), skip)
 			continue
 		}
 		if v := src.Field(i); !v.IsZero() {

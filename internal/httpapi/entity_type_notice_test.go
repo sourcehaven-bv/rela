@@ -14,7 +14,7 @@ func TestToV1EntityType_Notice(t *testing.T) {
 	meta := &metamodel.Metamodel{}
 	const notice = "This type is deprecated; use Project instead."
 
-	set := toV1EntityType(meta, "task", metamodel.EntityDef{Label: "Task", Notice: notice})
+	set := toV1EntityType(meta, "task", metamodel.EntityDef{Label: "Task", TypeDocs: metamodel.TypeDocs{Notice: notice}})
 	if set.Notice != notice {
 		t.Errorf("Notice = %q, want %q", set.Notice, notice)
 	}

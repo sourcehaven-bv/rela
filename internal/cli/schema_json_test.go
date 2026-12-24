@@ -108,12 +108,11 @@ func TestSchemaJSONEntityDetail(t *testing.T) {
 	w := schemaJSONWriter{out: buf}
 
 	def := &metamodel.EntityDef{
-		Label:       "Test Entity",
-		Aliases:     []string{"test"},
-		IDPrefix:    "TEST-",
-		RDFType:     "test:Entity",
-		Color:       "#FF0000",
-		BorderColor: "#000000",
+		Label:      "Test Entity",
+		Aliases:    []string{"test"},
+		IDPrefix:   "TEST-",
+		RDFType:    "test:Entity",
+		TypeColors: metamodel.TypeColors{Color: "#FF0000", BorderColor: "#000000"},
 	}
 	if err := w.writeEntityDetail("test", def); err != nil {
 		t.Fatalf("writeEntityDetail failed: %v", err)

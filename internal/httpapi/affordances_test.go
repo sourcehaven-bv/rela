@@ -581,7 +581,7 @@ func TestComputeFieldAffordances_ComputedIsAlwaysReadOnly(t *testing.T) {
 func TestComputeFieldAffordances_ExternalRefIsReadOnly(t *testing.T) {
 	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
 		"ticket": {Properties: map[string]metamodel.PropertyDef{
-			"jira": {Type: metamodel.PropertyTypeExternalRef, System: "jira"},
+			"jira": {Type: metamodel.PropertyTypeExternalRef, ExternalRefOptions: metamodel.ExternalRefOptions{System: "jira"}},
 		}},
 	}}
 	svc := affordanceService{

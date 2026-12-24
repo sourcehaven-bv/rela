@@ -132,7 +132,7 @@ func createdID(t *testing.T, text, typeName string) string {
 func TestTypeNotice_AfterWarnings(t *testing.T) {
 	t.Parallel()
 	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
-		"task": {Label: "Task", Notice: "Deprecated."},
+		"task": {Label: "Task", TypeDocs: metamodel.TypeDocs{Notice: "Deprecated."}},
 	}}
 	text := prefixWarnings([]entity.Warning{{Code: "w", Detail: "d", Path: "p"}}) + typeNotice(meta, "task") + "Created task T-1"
 	if !strings.HasPrefix(text, "WARNINGS (1):") {

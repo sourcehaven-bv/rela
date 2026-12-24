@@ -18,17 +18,17 @@ func setupGraphTestGraph(t *testing.T) *readServices {
 	meta := &metamodel.Metamodel{
 		Entities: map[string]metamodel.EntityDef{
 			"requirement": {
-				Label:    "Requirement",
-				IDPrefix: "REQ-",
-				Color:    "#E3F2FD",
+				Label:      "Requirement",
+				IDPrefix:   "REQ-",
+				TypeColors: metamodel.TypeColors{Color: "#E3F2FD"},
 				Properties: map[string]metamodel.PropertyDef{
 					"title": {Type: "string", Required: true},
 				},
 			},
 			"decision": {
-				Label:    "Decision",
-				IDPrefix: "DEC-",
-				Color:    "#FFF3E0",
+				Label:      "Decision",
+				IDPrefix:   "DEC-",
+				TypeColors: metamodel.TypeColors{Color: "#FFF3E0"},
 				Properties: map[string]metamodel.PropertyDef{
 					"title": {Type: "string", Required: true},
 				},
@@ -159,9 +159,9 @@ func TestGenerateDOT_HyphenatedEntityType(t *testing.T) {
 	meta := &metamodel.Metamodel{
 		Entities: map[string]metamodel.EntityDef{
 			"review-response": {
-				Label:    "Review response",
-				IDPrefix: "RR-",
-				Color:    "#FFEBEE",
+				Label:      "Review response",
+				IDPrefix:   "RR-",
+				TypeColors: metamodel.TypeColors{Color: "#FFEBEE"},
 			},
 		},
 	}

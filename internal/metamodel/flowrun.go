@@ -152,7 +152,7 @@ func flowRunEntityDef() EntityDef {
 	return EntityDef{
 		Label:       "Flow run",
 		LabelPlural: "Flow runs",
-		Description: "One run of a flow from flows.yaml. rela writes it; nobody else can.",
+		TypeDocs:    TypeDocs{Description: "One run of a flow from flows.yaml. rela writes it; nobody else can."},
 		Plural:      "_flow-runs",
 		IDPrefix:    FlowRunIDPrefix,
 		Properties: map[string]PropertyDef{

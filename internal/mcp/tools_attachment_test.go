@@ -49,7 +49,7 @@ func attachmentMeta() *metamodel.Metamodel {
 		"file":  {Type: metamodel.PropertyTypeFile},
 		"files": {Type: metamodel.PropertyTypeFile, Max: new(3)},
 		"pair":  {Type: metamodel.PropertyTypeFile, Max: new(2)},
-		"cover": {Type: metamodel.PropertyTypeFile, Accept: []string{"image/png"}},
+		"cover": {Type: metamodel.PropertyTypeFile, FileOptions: metamodel.FileOptions{Accept: []string{"image/png"}}},
 	}
 	return &metamodel.Metamodel{
 		Entities: map[string]metamodel.EntityDef{

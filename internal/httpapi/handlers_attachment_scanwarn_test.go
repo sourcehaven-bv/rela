@@ -141,9 +141,11 @@ func TestWarnIfNoSandboxReadPaths(t *testing.T) {
 	withTransform := &metamodel.Metamodel{Transforms: map[string]metamodel.TransformDef{"pdf": {}}}
 	withAttachmentStep := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
 		"thing": {Properties: map[string]metamodel.PropertyDef{"doc": {
-			Type:      metamodel.PropertyTypeFile,
-			Scan:      metamodel.ScanOff,
-			Transform: []metamodel.TransformStep{{Cmd: []string{"qpdf", "{in}", "{out}"}}},
+			Type: metamodel.PropertyTypeFile,
+			FileOptions: metamodel.FileOptions{
+				Scan:      metamodel.ScanOff,
+				Transform: []metamodel.TransformStep{{Cmd: []string{"qpdf", "{in}", "{out}"}}},
+			},
 		}}},
 	}}
 	commandDoc := map[string]dataentryconfig.DocumentConfig{"report": {Command: []string{"pandoc", "{in}"}}}

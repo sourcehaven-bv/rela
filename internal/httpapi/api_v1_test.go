@@ -2798,8 +2798,8 @@ func newTestAppV1(t *testing.T) *App {
 					// The mechanics tests upload arbitrary text content, so the
 					// fixture file properties accept text/plain; a dedicated
 					// test exercises the default-safe allowlist rejection path.
-					"screenshot": {Type: "file", Accept: []string{"text/plain"}},
-					"docs":       {Type: "file", Max: new(3), Accept: []string{"text/plain"}},
+					"screenshot": {Type: "file", FileOptions: metamodel.FileOptions{Accept: []string{"text/plain"}}},
+					"docs":       {Type: "file", Max: new(3), FileOptions: metamodel.FileOptions{Accept: []string{"text/plain"}}},
 					// An image property (TKT-WG1410D).
 					"logo": {Type: "file", Display: &metamodel.PropertyDisplay{Image: true}},
 					// A bounded integer (TKT-BRAM1A).

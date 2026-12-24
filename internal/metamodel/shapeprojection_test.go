@@ -17,8 +17,8 @@ func shapeFixture() *Metamodel {
 		Entities: map[string]EntityDef{
 			"task": {
 				Label:           "Task",
-				Description:     "a task",
-				Color:           "#fff",
+				TypeDocs:        TypeDocs{Description: "a task"},
+				TypeColors:      TypeColors{Color: "#fff"},
 				IDPrefix:        "TSK",
 				DisplayProperty: "title",
 				Properties: map[string]PropertyDef{

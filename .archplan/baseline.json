@@ -3470,6 +3470,12 @@
       "reason": "Detector gap: only the web UI in rela-deck mounts this route (uiRoutes in internal/httpapi/uihost.go), so the headless server the routes suite traces does not have it. TestSidebarEntities_RowsAreACLGated and TestSidebar_GanttHiddenWithoutPermission test the access checks.",
       "at": "2026-12-24T00:38:47Z",
       "title": "The entry point handleV1Sidebar is never called in the traces."
+    },
+    "concepts.data_clump-2561ecc52e82": {
+      "state": "accepted",
+      "reason": "Design: apiwire's PropertyDef mirrors metamodel.PropertyDef on purpose, as the rule against leaking storage types asks. The clump is not new: TKT-0BB8P9Z moved system into ExternalRefOptions, which renamed it (was concepts.data_clump-671cd149d671).",
+      "at": "2026-12-24T01:33:29Z",
+      "title": "The fields default, description, display, labels, list, … and values appear together in 2 types across 2 components."
     }
   },
   "labels": {},

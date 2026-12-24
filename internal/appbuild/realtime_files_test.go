@@ -40,7 +40,7 @@ func TestChannelFileChecker(t *testing.T) {
 			sink := audit.NewMemory()
 			c := newChannelFileChecker(nil, nil, sink)
 			got, err := c.CheckFile(context.Background(), realtime.FileCheck{
-				Channel: key, Property: "shot", Policy: metamodel.PropertyDef{Accept: tc.accept},
+				Channel: key, Property: "shot", Policy: metamodel.PropertyDef{FileOptions: metamodel.FileOptions{Accept: tc.accept}},
 				Name: tc.file, Data: tc.data,
 			})
 			if tc.refused != "" {
@@ -62,7 +62,7 @@ func TestChannelFileChecker(t *testing.T) {
 	}
 	// A nil sink discards the refusal record.
 	_, err := newChannelFileChecker(nil, nil, nil).CheckFile(context.Background(), realtime.FileCheck{
-		Channel: key, Property: "shot", Policy: metamodel.PropertyDef{Accept: []string{"image/png"}},
+		Channel: key, Property: "shot", Policy: metamodel.PropertyDef{FileOptions: metamodel.FileOptions{Accept: []string{"image/png"}}},
 		Name: "x.txt", Data: []byte("x"),
 	})
 	require.ErrorIs(t, err, realtime.ErrFileRefused)

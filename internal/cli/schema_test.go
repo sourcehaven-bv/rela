@@ -614,10 +614,9 @@ func TestSchemaGraphvizWithColors(t *testing.T) {
 		Types:   map[string]metamodel.CustomType{},
 		Entities: map[string]metamodel.EntityDef{
 			"colored": {
-				Label:       "Colored Entity",
-				IDPrefix:    "COL-",
-				Color:       "#ffcccc",
-				BorderColor: "#ff0000",
+				Label:      "Colored Entity",
+				IDPrefix:   "COL-",
+				TypeColors: metamodel.TypeColors{Color: "#ffcccc", BorderColor: "#ff0000"},
 			},
 		},
 		Relations: map[string]metamodel.RelationDef{},
