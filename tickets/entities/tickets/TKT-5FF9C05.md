@@ -5,7 +5,8 @@ title: Split Services into project, access, audit, search and user-data parts
 kind: refactor
 priority: medium
 effort: s
-status: review
+completed: "2026-12-24"
+status: done
 ---
 
 ## Description
