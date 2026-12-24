@@ -36,3 +36,11 @@ func TestToV1PropertyDef_Display(t *testing.T) {
 		})
 	}
 }
+
+// The SPA learns which property the server numbers (TKT-YGCBXGR).
+func TestToV1PropertyDef_Sequence(t *testing.T) {
+	pd := metamodel.PropertyDef{Type: metamodel.PropertyTypeString, Sequence: &metamodel.SequenceDef{Format: "{number}"}}
+	if !toV1PropertyDef(&metamodel.Metamodel{}, pd).Sequence {
+		t.Error("sequence is not on the wire")
+	}
+}

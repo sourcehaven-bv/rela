@@ -99,6 +99,7 @@ func TestConformance(t *testing.T) {
 		Attachments: true,
 		TxRollback:  true,
 		RetiredIDs:  true,
+		Sequences:   true,
 		Versioning:  true,
 		VersionTags: true,
 		ReadInstant: true,

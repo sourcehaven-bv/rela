@@ -196,7 +196,7 @@ func stepFormFields(name string, form dataentryconfig.Form, subject string,
 			return nil, fmt.Errorf("form %q: %q is reserved; a step cannot write it", name, prop)
 		case !ok:
 			return nil, fmt.Errorf("form %q: %s has no property %q", name, subject, prop)
-		case pd.Computed != "" || pd.Rollup != nil:
+		case pd.IsDerived():
 			return nil, fmt.Errorf("form %q: %s.%s is derived; a step cannot write it", name, subject, prop)
 		}
 		out = append(out, prop)

@@ -75,6 +75,8 @@ func parseStep(node *yaml.Node) (Step, error) {
 		step = &setDefaultStep{}
 	case "recompute_computed":
 		step = &recomputeComputedStep{}
+	case "assign_sequence":
+		step = &assignSequenceStep{}
 	case "convert":
 		step = &convertStep{}
 	case "canonicalize_dates":
@@ -216,7 +218,12 @@ func (s *renamePropertyStep) Run(ctx context.Context, x *Exec) (StepResult, erro
 		delete(e.Properties, s.From)
 		return true, nil
 	}, &res)
-	return res, err
+	if err != nil {
+		return res, err
+	}
+	return res, x.moveSequences(ctx, func(ctx context.Context, c store.SequenceCounter) error {
+		return c.RenameProperty(ctx, s.Entity, s.From, s.To)
+	})
 }
 
 // ---- rename_entity_type ----
@@ -306,7 +313,12 @@ func (s *renameEntityTypeStep) Run(ctx context.Context, x *Exec) (StepResult, er
 		e.Type = s.To
 		return true, nil
 	}, &res)
-	return res, err
+	if err != nil {
+		return res, err
+	}
+	return res, x.moveSequences(ctx, func(ctx context.Context, c store.SequenceCounter) error {
+		return c.RenameType(ctx, s.From, s.To, false)
+	})
 }
 
 // ---- rename_face ----

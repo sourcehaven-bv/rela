@@ -60,6 +60,7 @@ type propertySchema struct {
 	// Rollup marks a read-only aggregate over related entities, computed
 	// on read with the caller's access (TKT-6I2OPG).
 	Rollup      bool     `json:"rollup,omitempty"`
+	Sequence    bool     `json:"sequence,omitempty"`
 	Values      []string `json:"values,omitempty"`
 	Default     string   `json:"default,omitempty"`
 	Description string   `json:"description,omitempty"`
@@ -294,6 +295,7 @@ func (h schemaResourceHandler) propertySchemas(defs map[string]metamodel.Propert
 			Unique:      pd.Unique,
 			Computed:    pd.Computed != "",
 			Rollup:      pd.Rollup != nil,
+			Sequence:    pd.Sequence != nil,
 			Values:      values,
 			Default:     pd.Default,
 			Description: pd.Description,

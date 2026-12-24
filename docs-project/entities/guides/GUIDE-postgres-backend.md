@@ -496,6 +496,11 @@ Because the advisory lock covers the whole schema, a slow transaction
 stalls every writer against it. Keep `Tx` callbacks short and never
 perform external I/O inside one.
 
+The last number of each [sequence property](schema.md#sequence-properties) is
+a row in `sequence_counters`. It changes in the transaction that creates the
+entity, so a failed create uses no number and two processes never give out the
+same one.
+
 All three of rela's advisory locks — migration, version sweep, and
 write — are keyed by the schema they act on. PostgreSQL advisory locks
 are otherwise database-global, so without this two rela schemas sharing

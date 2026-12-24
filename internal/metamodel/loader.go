@@ -349,6 +349,7 @@ func validate(m *Metamodel) error {
 	validationErrors = append(validationErrors, validateValidationRelations(m)...)
 	validationErrors = append(validationErrors, validateValidationEnforce(m)...)
 	validationErrors = append(validationErrors, validateExternalRefs(m)...)
+	validationErrors = append(validationErrors, validateSequenceFaces(m)...)
 	validationErrors = append(validationErrors, validateComments(m)...)
 	validationErrors = append(validationErrors, validateProposals(m)...)
 	validationErrors = append(validationErrors, validatePiles(m)...)
@@ -1335,6 +1336,7 @@ func validatePropertyDef(
 	}
 	errs = append(errs, validateComputedProperty(schemaName, propName, propDef, allowComputed)...)
 	errs = append(errs, validateRollupShape(schemaName, propName, propDef, allowComputed)...)
+	errs = append(errs, validateSequenceOptions(schemaName, propName, propDef, allowComputed)...)
 	errs = append(errs, validateFilePropertyOptions(schemaName, propName, propDef)...)
 	errs = append(errs, validateRangeOptions(schemaName, propName, propDef)...)
 	errs = append(errs, validateScaleOption(schemaName, propName, propDef)...)

@@ -83,7 +83,7 @@ func checkListToggleColumn(
 	if !ok {
 		return nil
 	}
-	if pd.List || pd.Computed != "" {
+	if pd.List || pd.IsDerived() {
 		return []string{fmt.Sprintf("%s: widget %s cannot edit property %q, which is a list or computed",
 			at, c.Widget, c.Property)}
 	}

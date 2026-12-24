@@ -163,6 +163,9 @@ entity present and every remark on them left behind.
 - **Real transactions.** A failed write is rolled back completely, and nothing
   observes a change that did not commit — the same guarantee the PostgreSQL
   build makes, which the filesystem build cannot.
+- **Numbers that do not return.** The database remembers the last number of each
+  [sequence property](schema.md#sequence-properties), also after its entity is
+  deleted.
 - **One file to back up.** Copy `.rela/rela.db` while rela is not running.
 - **Search inside the database.** Full-text search uses SQLite's FTS5, in
   `rela.db` itself, so there is no index folder to build at startup. It

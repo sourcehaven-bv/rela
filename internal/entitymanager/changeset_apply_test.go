@@ -65,6 +65,7 @@ entities:
     id_type: sequential
     properties:
       title: {type: string}
+      number: {type: string, sequence: {format: "ST-{number:3}"}}
   page:
     label: Page
     id_prefix: "G-"

@@ -316,7 +316,7 @@ func (em *EntityMapping) validate(m *Mapping, meta *metamodel.Metamodel) []strin
 		switch {
 		case !known:
 			errs = append(errs, fmt.Sprintf("properties.%s: type %q has no such property", name, em.Type))
-		case pd.Computed != "" || pd.Rollup != nil:
+		case pd.IsDerived():
 			errs = append(errs, fmt.Sprintf("properties.%s: is computed and cannot be imported", name))
 		case pd.Type == metamodel.PropertyTypeFile:
 			errs = append(errs, fmt.Sprintf("properties.%s: file properties cannot be imported", name))
@@ -335,7 +335,7 @@ func (em *EntityMapping) validate(m *Mapping, meta *metamodel.Metamodel) []strin
 		switch {
 		case !known:
 			errs = append(errs, fmt.Sprintf("scope.%s: type %q has no such property", name, em.Type))
-		case pd.Type == metamodel.PropertyTypeExternalRef || pd.List || pd.Computed != "" || pd.Rollup != nil:
+		case pd.Type == metamodel.PropertyTypeExternalRef || pd.List || pd.IsDerived():
 			errs = append(errs, fmt.Sprintf("scope.%s: must be a plain single-valued property", name))
 		case em.Scope[name] == "":
 			errs = append(errs, fmt.Sprintf("scope.%s: needs a value", name))

@@ -99,7 +99,7 @@ func New(flows *flowcfg.Compiled, meta *metamodel.Metamodel, runs RunLister) (*C
 		}
 		var props []string
 		for name, pd := range def.Properties {
-			if pd.Computed != "" || pd.Rollup != nil || metamodel.IsReservedName(name) {
+			if pd.IsDerived() || metamodel.IsReservedName(name) {
 				continue
 			}
 			props = append(props, name)

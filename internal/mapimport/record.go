@@ -118,7 +118,7 @@ func (d *draft) check(def *metamodel.EntityDef) *recordError {
 	}
 	for name := range d.props {
 		pd, known := def.Properties[name]
-		if !known || pd.Computed != "" || pd.Rollup != nil || pd.Type == metamodel.PropertyTypeFile {
+		if !known || pd.IsDerived() || pd.Type == metamodel.PropertyTypeFile {
 			return recErr(d.em, d.loc, "property %s cannot be imported into %s", name, d.em.Type)
 		}
 	}

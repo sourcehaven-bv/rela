@@ -160,6 +160,9 @@ func fieldFor(m *metamodel.Metamodel, name string, pd *metamodel.PropertyDef) (F
 	if pd.Rollup != nil {
 		return f, fmt.Errorf("%w: field %q is a roll-up", ErrField, name)
 	}
+	if pd.Sequence != nil {
+		return f, fmt.Errorf("%w: field %q is a sequence", ErrField, name)
+	}
 	switch pd.Type {
 	case metamodel.PropertyTypeString, metamodel.PropertyTypeRrule, "":
 		f.Kind = KindString

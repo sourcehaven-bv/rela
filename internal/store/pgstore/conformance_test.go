@@ -39,6 +39,7 @@ func TestConformance(t *testing.T) {
 		// memstore deliberately do not.
 		TxRollback: true,
 		RetiredIDs: true,
+		Sequences:  true,
 		// Versioning was pgstore's alone until sqlitestore implemented it
 		// (TKT-4NU9ZD), which is what moved the contract into storetest.
 		// Declaring it here is the point of that move: the suite now states

@@ -12,7 +12,8 @@ import (
 
 // ComputedWriteError reports an attempt to author a read-only property: a
 // materialized computed property, or a roll-up (TKT-6I2OPG), which is computed
-// on read and never stored. Callers may errors.As this into a
+// on read and never stored, or a sequence (TKT-YGCBXGR), which rela assigns on
+// create. Callers may errors.As this into a
 // surface-specific 422 response.
 type ComputedWriteError struct {
 	EntityType string
@@ -20,12 +21,12 @@ type ComputedWriteError struct {
 }
 
 func (e *ComputedWriteError) Error() string {
-	return fmt.Sprintf("computed and roll-up properties are read-only for entity type %q: %v",
+	return fmt.Sprintf("computed, roll-up and sequence properties are read-only for entity type %q: %v",
 		e.EntityType, e.Properties)
 }
 
-// readOnly reports whether name is a computed or roll-up property of
-// entityType.
+// readOnly reports whether name is a computed, roll-up or sequence
+// property of entityType.
 func readOnly(deps Deps, entityType, name string) bool {
 	if deps.Computed.IsComputed(entityType, name) {
 		return true
@@ -35,7 +36,7 @@ func readOnly(deps Deps, entityType, name string) bool {
 		return false
 	}
 	pd, ok := def.Properties[name]
-	return ok && pd.Rollup != nil
+	return ok && (pd.Rollup != nil || pd.Sequence != nil)
 }
 
 func rejectComputedPresent(deps Deps, entityType string, props map[string]any) error {
@@ -68,7 +69,8 @@ func rejectComputedPatch(deps Deps, entityType string, props map[string]any, uns
 // save round-trips the read, which carries the computed roll-up value, and
 // that value is never stored. Pinning (as for file values) keeps whatever the
 // row holds under the name, so the save neither stores the read's value nor
-// erases a hand-edited one; reads never serve it.
+// erases a hand-edited one; reads never serve it. An omitted sequence is
+// pinned too, because a reader may not see its value; another value is refused.
 func rejectComputedChanges(deps Deps, old, updated *entity.Entity) error {
 	var names []string
 	def, ok := deps.Meta.GetEntityDef(updated.Type)
@@ -81,7 +83,12 @@ func rejectComputedChanges(deps Deps, old, updated *entity.Entity) error {
 			cloned = pinStored(old, updated, name, cloned)
 			continue
 		}
-		if pd.Computed == "" {
+		if pd.Sequence != nil {
+			if _, sent := updated.Properties[name]; !sent {
+				cloned = pinStored(old, updated, name, cloned)
+				continue
+			}
+		} else if pd.Computed == "" {
 			continue
 		}
 		ov, ook := old.Properties[name]
