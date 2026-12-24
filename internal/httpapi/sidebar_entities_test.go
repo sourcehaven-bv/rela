@@ -68,12 +68,10 @@ func listQueryFor(e *v1.SidebarEntities) string {
 // carries the query, never the rows, and no href or label of its own.
 func TestSidebarEntities_ServesDefinitionOnly(t *testing.T) {
 	app := newScopeTestApp(t)
-	installNav(app, []dataentryconfig.NavigationEntry{{NavGroup: dataentryconfig.NavGroup{Group: "Werk",
-		Items: []dataentryconfig.NavigationEntry{
-			{NavEntities: dataentryconfig.NavEntities{Entities: "taak", QueryScope: "mijn",
-				Sort: []dataentryconfig.SortSpec{{Property: "title", Direction: "desc"}}}},
-			{NavEntities: dataentryconfig.NavEntities{Entities: "taak"}},
-		}}}})
+	installNav(app, []dataentryconfig.NavigationEntry{{Group: "Werk", Items: []dataentryconfig.NavigationEntry{
+		{Entities: "taak", QueryScope: "mijn", Sort: []dataentryconfig.SortSpec{{Property: "title", Direction: "desc"}}},
+		{Entities: "taak"},
+	}}})
 
 	items := sidebarEntityItems(context.Background(), t, app)
 	if len(items) != 2 {
@@ -102,10 +100,9 @@ func TestSidebarEntities_ServesDefinitionOnly(t *testing.T) {
 // are not.
 func TestSidebarEntities_RowsFollowThePrincipal(t *testing.T) {
 	app := newScopeTestApp(t)
-	installNav(app, []dataentryconfig.NavigationEntry{{NavGroup: dataentryconfig.NavGroup{Group: "Mijn werk",
-		Items: []dataentryconfig.NavigationEntry{
-			{NavEntities: dataentryconfig.NavEntities{Entities: "taak", QueryScope: "mijn"}},
-		}}}})
+	installNav(app, []dataentryconfig.NavigationEntry{{Group: "Mijn werk", Items: []dataentryconfig.NavigationEntry{
+		{Entities: "taak", QueryScope: "mijn"},
+	}}})
 
 	items := sidebarEntityItems(context.Background(), t, app)
 	if len(items) != 1 {
@@ -138,10 +135,9 @@ func TestSidebarEntities_RowsAreACLGated(t *testing.T) {
 		Assignments: map[string]string{"alice": "viewer", "bob": "lead"},
 	}, app.store)
 	setTestACL(t, app, d)
-	installNav(app, []dataentryconfig.NavigationEntry{{NavGroup: dataentryconfig.NavGroup{Group: "Features",
-		Items: []dataentryconfig.NavigationEntry{
-			{NavEntities: dataentryconfig.NavEntities{Entities: "feature"}},
-		}}}})
+	installNav(app, []dataentryconfig.NavigationEntry{{Group: "Features", Items: []dataentryconfig.NavigationEntry{
+		{Entities: "feature"},
+	}}})
 
 	aliceItems := sidebarEntityItems(gateCtxFor(aliceCtx(), t, d), t, app)
 	bobItems := sidebarEntityItems(gateCtxFor(principalCtx("bob"), t, d), t, app)

@@ -319,12 +319,10 @@ func (t PageTab) Destination() NavigationEntry {
 		Permission: t.Permission,
 		List:       t.List,
 		Kanban:     t.Kanban,
-		NavChart: NavChart{
-			Calendar: t.Calendar,
-			Gantt:    t.Gantt,
-		},
-		Dashboard: t.Dashboard,
-		Document:  t.Document,
+		Calendar:   t.Calendar,
+		Gantt:      t.Gantt,
+		Dashboard:  t.Dashboard,
+		Document:   t.Document,
 	}
 }
 

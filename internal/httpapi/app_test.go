@@ -454,11 +454,9 @@ func TestFirstNavTarget(t *testing.T) {
 	t.Run("group first item", func(t *testing.T) {
 		nav := []NavigationEntry{
 			{
-				NavGroup: dataentryconfig.NavGroup{
-					Group: "Tickets",
-					Items: []NavigationEntry{
-						{Label: "All Tickets", List: "tickets"},
-					},
+				Group: "Tickets",
+				Items: []NavigationEntry{
+					{Label: "All Tickets", List: "tickets"},
 				},
 			},
 		}
@@ -473,7 +471,7 @@ func TestFirstNavTarget(t *testing.T) {
 
 	t.Run("empty group skipped", func(t *testing.T) {
 		nav := []NavigationEntry{
-			{NavGroup: dataentryconfig.NavGroup{Group: "Empty", Items: []NavigationEntry{}}},
+			{Group: "Empty", Items: []NavigationEntry{}},
 			{Label: "Dashboard", Dashboard: dataentryconfig.DefaultDashboard},
 		}
 		target := firstNavTarget(nav)
@@ -566,16 +564,12 @@ func TestValidateConfigNestedGroups(t *testing.T) {
 		cfg := &Config{
 			Navigation: []NavigationEntry{
 				{
-					NavGroup: dataentryconfig.NavGroup{
-						Group: "Outer",
-						Items: []NavigationEntry{
-							{
-								NavGroup: dataentryconfig.NavGroup{
-									Group: "Inner",
-									Items: []NavigationEntry{
-										{Label: "Tickets", List: "tickets"},
-									},
-								},
+					Group: "Outer",
+					Items: []NavigationEntry{
+						{
+							Group: "Inner",
+							Items: []NavigationEntry{
+								{Label: "Tickets", List: "tickets"},
 							},
 						},
 					},
@@ -598,11 +592,9 @@ func TestValidateConfigNestedGroups(t *testing.T) {
 			},
 			Navigation: []NavigationEntry{
 				{
-					NavGroup: dataentryconfig.NavGroup{
-						Group: "Tickets",
-						Items: []NavigationEntry{
-							{Label: "All", List: "tickets"},
-						},
+					Group: "Tickets",
+					Items: []NavigationEntry{
+						{Label: "All", List: "tickets"},
 					},
 				},
 			},
@@ -618,11 +610,9 @@ func TestFindListByEntityTypeWithGroups(t *testing.T) {
 	app, _ := testAppInstance()
 	app.Cfg().Navigation = []NavigationEntry{
 		{
-			NavGroup: dataentryconfig.NavGroup{
-				Group: "Tickets",
-				Items: []NavigationEntry{
-					{Label: "All Tickets", List: "tickets"},
-				},
+			Group: "Tickets",
+			Items: []NavigationEntry{
+				{Label: "All Tickets", List: "tickets"},
 			},
 		},
 		{Label: "Components", List: "components"},

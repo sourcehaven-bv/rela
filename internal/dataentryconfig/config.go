@@ -1865,13 +1865,13 @@ func (f KanbanCardField) DisplayLabel() string {
 // or a group (Group + Items). Nested groups are not supported.
 type NavigationEntry struct {
 	// Direct item fields
-	Label     string       `yaml:"label,omitempty" json:"label,omitempty"`
-	List      string       `yaml:"list,omitempty" json:"list,omitempty"`
-	Dashboard DashboardRef `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
-	Kanban    string       `yaml:"kanban,omitempty" json:"kanban,omitempty"`
-	NavChart  `yaml:",inline"`
-	AppPages  `yaml:",inline"`
-	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
+	Label       string       `yaml:"label,omitempty" json:"label,omitempty"`
+	List        string       `yaml:"list,omitempty" json:"list,omitempty"`
+	Dashboard   DashboardRef `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
+	Kanban      string       `yaml:"kanban,omitempty" json:"kanban,omitempty"`
+	NavDataView `yaml:",inline"`
+	AppPages    `yaml:",inline"`
+	Action      string `yaml:"action,omitempty" json:"action,omitempty"`
 	// Document names a STANDALONE document (one with no entity_type) under
 	// documents:. Entity-anchored documents cannot appear here — they need
 	// an entry id the sidebar has no way to supply. Enforced by
@@ -1938,10 +1938,10 @@ type NavigationEntry struct {
 	NavGroup `yaml:",inline"`
 }
 
-// NavChart names the chart view a navigation entry opens; at most one is set.
-// It is embedded inline in [NavigationEntry], so its keys sit directly on the
-// entry in YAML and JSON.
-type NavChart struct {
+// NavDataView names the calendar, gantt, sankey or record grid a navigation
+// entry opens. It is embedded inline in [NavigationEntry], so its keys sit
+// directly on the entry in YAML and JSON.
+type NavDataView struct {
 	Calendar string `yaml:"calendar,omitempty" json:"calendar,omitempty"`
 	Gantt    string `yaml:"gantt,omitempty" json:"gantt,omitempty"`
 	Sankey   string `yaml:"sankey,omitempty" json:"sankey,omitempty"`

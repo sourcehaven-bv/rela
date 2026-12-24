@@ -37,7 +37,7 @@ func installNavItemsGroup(app *App, list dataentryconfig.List, from dataentrycon
 	from.List = "tickets"
 	installNavStatusConfig(app,
 		map[string]dataentryconfig.List{"tickets": list},
-		[]dataentryconfig.NavigationEntry{{NavGroup: dataentryconfig.NavGroup{Group: "Tickets", ItemsFrom: &from}}})
+		[]dataentryconfig.NavigationEntry{{Group: "Tickets", ItemsFrom: &from}})
 }
 
 // entryIDs returns the ids of a group's entries, in order.
@@ -302,8 +302,7 @@ func TestNavItems_RefusedSortIsDroppedRefusedFilterStands(t *testing.T) {
 		name string
 		list dataentryconfig.List
 	}{
-		{"group_by", dataentryconfig.List{EntityType: "ticket",
-			ListArrangement: dataentryconfig.ListArrangement{GroupBy: &dataentryconfig.ListGroupBy{Property: "status"}}}},
+		{"group_by", dataentryconfig.List{EntityType: "ticket", GroupBy: &dataentryconfig.ListGroupBy{Property: "status"}}},
 		{"sort", dataentryconfig.List{EntityType: "ticket", Sort: []dataentryconfig.SortSpec{{Property: "status"}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -334,9 +333,8 @@ func TestNavItemsListQuery_GroupSortFollowsBucketOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := navItemsListQuery("l", dataentryconfig.List{
-				ListArrangement: dataentryconfig.ListArrangement{GroupBy: &dataentryconfig.ListGroupBy{Property: "due",
-					Buckets: tc.buckets}},
-				Sort: []dataentryconfig.SortSpec{{Property: "title"}},
+				GroupBy: &dataentryconfig.ListGroupBy{Property: "due", Buckets: tc.buckets},
+				Sort:    []dataentryconfig.SortSpec{{Property: "title"}},
 			})
 			if got := q["sort"]; len(got) != 1 || got[0] != tc.want {
 				t.Fatalf("sort = %v, want %s", got, tc.want)

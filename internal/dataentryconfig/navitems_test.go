@@ -27,7 +27,7 @@ func TestValidateNavItemsFrom(t *testing.T) {
 		if mut != nil {
 			mut(&from)
 		}
-		return []NavigationEntry{{NavGroup: NavGroup{Group: "Categories", ItemsFrom: &from}}}
+		return []NavigationEntry{{Group: "Categories", ItemsFrom: &from}}
 	}
 
 	cases := []struct {
@@ -75,14 +75,13 @@ func TestValidateNavItemsFrom(t *testing.T) {
 		{"status unknown relation", group(func(f *NavItemsFrom) {
 			f.Status = &NavItemsStatus{List: "tickets", Via: "nope", Tone: "info", Label: "x"}
 		}), nil, `items_from.status: relation "nope" not in metamodel`},
-		{"on an item", []NavigationEntry{{Label: "Cats", List: "cats",
-			NavGroup: NavGroup{ItemsFrom: &NavItemsFrom{List: "cats"}}}}, nil,
+		{"on an item", []NavigationEntry{{Label: "Cats", List: "cats", ItemsFrom: &NavItemsFrom{List: "cats"}}}, nil,
 			`navigation "Cats": items_from is only supported on a group`},
-		{"on an item inside a group", []NavigationEntry{{NavGroup: NavGroup{Group: "G", Items: []NavigationEntry{
-			{Label: "Cats", List: "cats", NavGroup: NavGroup{ItemsFrom: &NavItemsFrom{List: "cats"}}},
-		}}}}, nil, `navigation "Cats": items_from is only supported on a group`},
-		{"with static items", []NavigationEntry{{NavGroup: NavGroup{Group: "G", ItemsFrom: &NavItemsFrom{List: "cats"},
-			Items: []NavigationEntry{{Label: "T", List: "tickets"}}}}}, nil,
+		{"on an item inside a group", []NavigationEntry{{Group: "G", Items: []NavigationEntry{
+			{Label: "Cats", List: "cats", ItemsFrom: &NavItemsFrom{List: "cats"}},
+		}}}, nil, `navigation "Cats": items_from is only supported on a group`},
+		{"with static items", []NavigationEntry{{Group: "G", ItemsFrom: &NavItemsFrom{List: "cats"},
+			Items: []NavigationEntry{{Label: "T", List: "tickets"}}}}, nil,
 			`group "G": items_from and items cannot both be set`},
 		{"no list", group(func(f *NavItemsFrom) { f.List = "" }), nil, "items_from.list is required"},
 		{"unknown list", group(func(f *NavItemsFrom) { f.List = "nope" }), nil,
@@ -117,7 +116,7 @@ func TestValidateNavItemsFrom(t *testing.T) {
 			func(c *Config) { c.Forms = map[string]Form{"new_cat": {EntityType: "category"}} }, ""},
 		{"create with no form", group(func(f *NavItemsFrom) { f.Create = true }), nil,
 			`items_from.create: list "cats" has no create_form and no form creates "category"`},
-		{"group with status", []NavigationEntry{{NavGroup: NavGroup{Group: "G", ItemsFrom: &NavItemsFrom{List: "cats"}},
+		{"group with status", []NavigationEntry{{Group: "G", ItemsFrom: &NavItemsFrom{List: "cats"},
 			Status: []NavStatusRule{{Tone: "new", Label: "{count}"}}}}, nil,
 			"status is only supported on a list or page entry"},
 		{"inside a space", nil, func(c *Config) {
@@ -125,7 +124,7 @@ func TestValidateNavItemsFrom(t *testing.T) {
 		}, `spaces[crm]: navigation: group "Categories": items_from: references unknown list "nope"`},
 		{"space home", nil, func(c *Config) {
 			c.Spaces = []Space{{ID: "crm", Label: "CRM",
-				Home: &NavigationEntry{List: "cats", NavGroup: NavGroup{ItemsFrom: &NavItemsFrom{List: "cats"}}}}}
+				Home: &NavigationEntry{List: "cats", ItemsFrom: &NavItemsFrom{List: "cats"}}}}
 		}, "spaces[crm].home: items_from is not supported"},
 	}
 
@@ -160,10 +159,10 @@ func TestNavItemsFromEntries_Keys(t *testing.T) {
 	cfg := &Config{
 		Navigation: []NavigationEntry{
 			{Label: "Home", Dashboard: DefaultDashboard},
-			{NavGroup: NavGroup{Group: "Categories", ItemsFrom: from}},
-			{NavGroup: NavGroup{Group: "Static", Items: []NavigationEntry{{Label: "T", List: "tickets"}}}},
+			{Group: "Categories", ItemsFrom: from},
+			{Group: "Static", Items: []NavigationEntry{{Label: "T", List: "tickets"}}},
 		},
-		Spaces: []Space{{ID: "crm", Navigation: []NavigationEntry{{NavGroup: NavGroup{Group: "Mine", ItemsFrom: from}}}}},
+		Spaces: []Space{{ID: "crm", Navigation: []NavigationEntry{{Group: "Mine", ItemsFrom: from}}}},
 	}
 	got := NavItemsFromEntries(cfg)
 	if len(got) != 2 {

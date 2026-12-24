@@ -121,10 +121,8 @@ func TestValidateConfig_ValidConfig(t *testing.T) {
 					{Property: "title"},
 					{Property: "status"},
 				},
-				ListForms: ListForms{
-					CreateForm: "create_ticket",
-					DetailView: "ticket_view",
-				},
+				CreateForm: "create_ticket",
+				DetailView: "ticket_view",
 			},
 		},
 		Views: map[string]ViewConfig{
@@ -364,7 +362,7 @@ func TestValidateConfig_Errors(t *testing.T) {
 				Lists: map[string]List{
 					"test": {
 						EntityType: "ticket",
-						ListForms:  ListForms{CreateForm: "nonexistent_form"},
+						CreateForm: "nonexistent_form",
 					},
 				},
 			},
@@ -379,7 +377,7 @@ func TestValidateConfig_Errors(t *testing.T) {
 				Lists: map[string]List{
 					"test": {
 						EntityType: "ticket",
-						ListForms:  ListForms{DetailView: "nonexistent_view"},
+						DetailView: "nonexistent_view",
 					},
 				},
 			},
@@ -604,11 +602,9 @@ func TestValidateConfig_Errors(t *testing.T) {
 			cfg: &Config{
 				Navigation: []NavigationEntry{
 					{
-						NavGroup: NavGroup{
-							Group: "Outer",
-							Items: []NavigationEntry{
-								{NavGroup: NavGroup{Group: "Inner"}},
-							},
+						Group: "Outer",
+						Items: []NavigationEntry{
+							{Group: "Inner"},
 						},
 					},
 				},
@@ -1648,9 +1644,9 @@ func TestValidateActions_Errors(t *testing.T) {
 				},
 				Lists: map[string]List{
 					"tickets": {
-						EntityType:  "ticket",
-						Columns:     []ListColumn{{Property: "title"}},
-						ListActions: ListActions{Actions: []string{"act1", "act2"}},
+						EntityType: "ticket",
+						Columns:    []ListColumn{{Property: "title"}},
+						Actions:    []string{"act1", "act2"},
 					},
 				},
 			},
@@ -1661,9 +1657,9 @@ func TestValidateActions_Errors(t *testing.T) {
 			cfg: &Config{
 				Lists: map[string]List{
 					"tickets": {
-						EntityType:  "ticket",
-						Columns:     []ListColumn{{Property: "title"}},
-						ListActions: ListActions{Actions: []string{"nonexistent"}},
+						EntityType: "ticket",
+						Columns:    []ListColumn{{Property: "title"}},
+						Actions:    []string{"nonexistent"},
 					},
 				},
 			},
@@ -1677,9 +1673,9 @@ func TestValidateActions_Errors(t *testing.T) {
 				},
 				Lists: map[string]List{
 					"tickets": {
-						EntityType:  "ticket",
-						Columns:     []ListColumn{{Property: "title"}},
-						ListActions: ListActions{Actions: []string{"act"}},
+						EntityType: "ticket",
+						Columns:    []ListColumn{{Property: "title"}},
+						Actions:    []string{"act"},
 					},
 				},
 			},
@@ -1693,9 +1689,9 @@ func TestValidateActions_Errors(t *testing.T) {
 				},
 				Lists: map[string]List{
 					"tickets": {
-						EntityType:  "ticket",
-						Columns:     []ListColumn{{Property: "title"}},
-						ListActions: ListActions{Actions: []string{"act"}},
+						EntityType: "ticket",
+						Columns:    []ListColumn{{Property: "title"}},
+						Actions:    []string{"act"},
 					},
 				},
 			},
@@ -1709,9 +1705,9 @@ func TestValidateActions_Errors(t *testing.T) {
 				},
 				Lists: map[string]List{
 					"tickets": {
-						EntityType:  "ticket",
-						Columns:     []ListColumn{{Property: "title"}},
-						ListActions: ListActions{Actions: []string{"act"}},
+						EntityType: "ticket",
+						Columns:    []ListColumn{{Property: "title"}},
+						Actions:    []string{"act"},
 					},
 				},
 			},
@@ -1758,9 +1754,9 @@ func TestValidateActions_Accepts(t *testing.T) {
 				},
 				Lists: map[string]List{
 					"tickets": {
-						EntityType:  "ticket",
-						Columns:     []ListColumn{{Property: "title"}},
-						ListActions: ListActions{Actions: []string{"mark-done"}},
+						EntityType: "ticket",
+						Columns:    []ListColumn{{Property: "title"}},
+						Actions:    []string{"mark-done"},
 					},
 				},
 			},
@@ -1962,18 +1958,18 @@ func TestValidateNavigation_Permission(t *testing.T) {
 		{
 			name: "permission on a group is an error",
 			nav: []NavigationEntry{
-				{NavGroup: NavGroup{Group: "Admin", Items: []NavigationEntry{
+				{Group: "Admin", Permission: "admin:read", Items: []NavigationEntry{
 					{Label: "Audit", List: "tickets"},
-				}}, Permission: "admin:read"},
+				}},
 			},
 			wantErr: `group "Admin" cannot have a permission`,
 		},
 		{
 			name: "permission on an item inside a group is valid",
 			nav: []NavigationEntry{
-				{NavGroup: NavGroup{Group: "Admin", Items: []NavigationEntry{
+				{Group: "Admin", Items: []NavigationEntry{
 					{Label: "Audit", List: "tickets", Permission: "admin:read"},
-				}}},
+				}},
 			},
 			wantErr: "",
 		},
@@ -2014,9 +2010,9 @@ func TestValidateNavigation_Open(t *testing.T) {
 		{"flyout on a list", []NavigationEntry{{Label: "Mine", List: "tickets", NavPlacement: NavPlacement{Open: "flyout"}}}, ""},
 		{
 			"flyout inside a group",
-			[]NavigationEntry{{NavGroup: NavGroup{Group: "Work", Items: []NavigationEntry{
+			[]NavigationEntry{{Group: "Work", Items: []NavigationEntry{
 				{Label: "Mine", List: "tickets", NavPlacement: NavPlacement{Open: "flyout"}},
-			}}}},
+			}}},
 			"",
 		},
 		{
@@ -2063,20 +2059,18 @@ func TestValidateNavigation_Weight(t *testing.T) {
 		wantErr string // substring; "" means expect success
 	}{
 		{"main list", []NavigationEntry{main(NavigationEntry{Label: "All", List: "tickets"})}, ""},
-		{"main inside a group", []NavigationEntry{{NavGroup: NavGroup{Group: "Work", Items: []NavigationEntry{
+		{"main inside a group", []NavigationEntry{{Group: "Work", Items: []NavigationEntry{
 			main(NavigationEntry{Label: "All", List: "tickets"}),
 			main(NavigationEntry{Label: "Search", AppPages: AppPages{Search: true}}),
 			main(NavigationEntry{Label: "Pile", Pile: "Later"}),
-		}}}}, ""},
+		}}}, ""},
 		{"unknown value", []NavigationEntry{{Label: "All", List: "tickets", NavPlacement: NavPlacement{Weight: "big"}}},
 			`navigation "All": unknown weight "big"`},
-		{"on a group", []NavigationEntry{{NavGroup: NavGroup{Group: "Work",
-			Items: []NavigationEntry{{Label: "All", List: "tickets"}}}, NavPlacement: NavPlacement{Weight: "main"}}},
+		{"on a group", []NavigationEntry{{Group: "Work", NavPlacement: NavPlacement{Weight: "main"}, Items: []NavigationEntry{{Label: "All", List: "tickets"}}}},
 			`navigation: group "Work" cannot have weight main`},
 		{"with flyout", []NavigationEntry{main(NavigationEntry{Label: "Mine", List: "tickets", NavPlacement: NavPlacement{Open: "flyout"}})},
 			`navigation "Mine": weight main is not supported with open: flyout`},
-		{"on an entities entry", []NavigationEntry{{NavGroup: NavGroup{Group: "G",
-			Items: []NavigationEntry{main(NavigationEntry{NavEntities: NavEntities{Entities: "ticket"}})}}}},
+		{"on an entities entry", []NavigationEntry{{Group: "G", Items: []NavigationEntry{main(NavigationEntry{Entities: "ticket"})}}},
 			`weight main needs a destination entry`},
 		{"same destination twice", []NavigationEntry{
 			main(NavigationEntry{Label: "A", List: "tickets"}), main(NavigationEntry{Label: "B", List: "tickets"}),
@@ -2087,10 +2081,10 @@ func TestValidateNavigation_Weight(t *testing.T) {
 		{"four mains, counting group items", []NavigationEntry{
 			main(NavigationEntry{Label: "A", List: "tickets"}),
 			main(NavigationEntry{Label: "S", AppPages: AppPages{Search: true}}),
-			{NavGroup: NavGroup{Group: "G", Items: []NavigationEntry{
+			{Group: "G", Items: []NavigationEntry{
 				main(NavigationEntry{Label: "D", Dashboard: DefaultDashboard}),
 				main(NavigationEntry{Label: "P", Pile: "Later"}),
-			}}},
+			}},
 		}, "navigation: 4 entries have weight main (at most 3)"},
 	}
 	for _, tc := range cases {
@@ -2117,9 +2111,9 @@ func TestValidateNavigation_DocumentInGroup(t *testing.T) {
 	cfg := &Config{
 		Documents: map[string]DocumentConfig{"spec": {Script: "docs/spec.lua", EntityType: "ticket"}},
 		Navigation: []NavigationEntry{
-			{NavGroup: NavGroup{Group: "Reports", Items: []NavigationEntry{
+			{Group: "Reports", Items: []NavigationEntry{
 				{Label: "Spec", Document: "spec"},
-			}}},
+			}},
 		},
 	}
 	err := ValidateConfig([]byte(`version: "1.0"`), cfg, meta)
@@ -2924,7 +2918,7 @@ func TestValidateLists_CreateWorld(t *testing.T) {
 				"policies": {
 					EntityType: "policy",
 					Title:      "Policies",
-					ListForms:  ListForms{CreateForm: "new_policy"},
+					CreateForm: "new_policy",
 					ListTypes:  ListTypes{CreateWorld: tt.createWorld},
 					Columns:    []ListColumn{{Property: "title"}},
 				},
@@ -3414,9 +3408,9 @@ func TestValidateNavigation_Status(t *testing.T) {
 			Status: []NavStatusRule{rule("error", "{count} late"), rule("new", "{count} open")}}}, ""},
 		{
 			"inside a group",
-			[]NavigationEntry{{NavGroup: NavGroup{Group: "Work", Items: []NavigationEntry{
+			[]NavigationEntry{{Group: "Work", Items: []NavigationEntry{
 				{Label: "Mine", List: "tickets", Status: []NavStatusRule{rule("warning", "{count} soon")}},
-			}}}},
+			}}},
 			"",
 		},
 		{
@@ -3471,10 +3465,10 @@ func TestNavStatusEntries_KeysFollowTheTree(t *testing.T) {
 	cfg := &Config{Navigation: []NavigationEntry{
 		{Label: "Home", Dashboard: DefaultDashboard},
 		{Label: "Top", List: "a", Status: status},
-		{NavGroup: NavGroup{Group: "Work", Items: []NavigationEntry{
+		{Group: "Work", Items: []NavigationEntry{
 			{Label: "Plain", List: "b"},
 			{Label: "Mine", List: "c", Status: status},
-		}}},
+		}},
 	}}
 
 	got := NavStatusEntries(cfg)

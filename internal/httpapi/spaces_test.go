@@ -292,8 +292,7 @@ func TestSpaces_HomeDerivation(t *testing.T) {
 		{ID: "derived", Label: "Derived", Navigation: []dataentryconfig.NavigationEntry{
 			{Label: "Run", Action: "run"},
 			{Label: "Audit", List: "all", Permission: "admin:read"},
-			{NavGroup: dataentryconfig.NavGroup{Group: "Work",
-				Items: []dataentryconfig.NavigationEntry{{Label: "Mine", List: "mine"}}}},
+			{Group: "Work", Items: []dataentryconfig.NavigationEntry{{Label: "Mine", List: "mine"}}},
 		}},
 		{ID: "empty", Label: "Empty"},
 		// A dashboard entry's href is "/"; as a home it would redirect to
@@ -327,10 +326,10 @@ func statusSpaces() []dataentryconfig.Space {
 	return []dataentryconfig.Space{
 		{ID: "crm", Label: "CRM", Navigation: []dataentryconfig.NavigationEntry{
 			{Label: "Plain", List: "all"},
-			{NavGroup: dataentryconfig.NavGroup{Group: "Work", Items: []dataentryconfig.NavigationEntry{
+			{Group: "Work", Items: []dataentryconfig.NavigationEntry{
 				{Label: "Plain", List: "all"},
 				{Label: "Counted", List: "all", Status: status},
-			}}},
+			}},
 		}},
 		{ID: "sales", Label: "Sales", Navigation: []dataentryconfig.NavigationEntry{
 			{Label: "Counted", List: "all", Status: status},

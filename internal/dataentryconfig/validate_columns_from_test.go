@@ -133,8 +133,7 @@ func TestValidateListGroupBy_Relation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			g := tt.groupBy
-			cfg := &Config{Lists: map[string]List{"tasks": {EntityType: "ticket",
-				ListArrangement: ListArrangement{GroupBy: &g}}}}
+			cfg := &Config{Lists: map[string]List{"tasks": {EntityType: "ticket", GroupBy: &g}}}
 			err := ValidateConfig([]byte(`version: "1.0"`), cfg, columnsFromMetamodel())
 			if tt.wantErr == "" {
 				if err != nil {

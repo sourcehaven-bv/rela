@@ -191,7 +191,7 @@ func TestNavEntitiesDeriveTheListIndex(t *testing.T) {
 
 	navOnly := func(nav dataentryconfig.NavigationEntry) *dataentryconfig.Config {
 		return &dataentryconfig.Config{Navigation: []dataentryconfig.NavigationEntry{
-			{NavGroup: dataentryconfig.NavGroup{Group: "G", Items: []dataentryconfig.NavigationEntry{nav}}},
+			{Group: "G", Items: []dataentryconfig.NavigationEntry{nav}},
 		}}
 	}
 	listSpecs := func(cfg *dataentryconfig.Config) []store.DerivedObjectSpec {
@@ -211,14 +211,14 @@ func TestNavEntitiesDeriveTheListIndex(t *testing.T) {
 	}{
 		{
 			name: "own sort and identity scope",
-			nav: dataentryconfig.NavigationEntry{NavEntities: dataentryconfig.NavEntities{Entities: "taak", QueryScope: "mijn",
-				Sort: []dataentryconfig.SortSpec{{Property: "status"}}}},
+			nav: dataentryconfig.NavigationEntry{Entities: "taak", QueryScope: "mijn",
+				Sort: []dataentryconfig.SortSpec{{Property: "status"}}},
 			list: dataentryconfig.List{EntityType: "taak", QueryScope: "mijn",
 				Sort: []dataentryconfig.SortSpec{{Property: "status"}}},
 		},
 		{
 			name: "default_sort and inherited default scope",
-			nav:  dataentryconfig.NavigationEntry{NavEntities: dataentryconfig.NavEntities{Entities: "taak"}},
+			nav:  dataentryconfig.NavigationEntry{Entities: "taak"},
 			list: dataentryconfig.List{EntityType: "taak", Sort: []dataentryconfig.SortSpec{{Property: "title"}}},
 		},
 	}

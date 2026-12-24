@@ -231,9 +231,9 @@ func TestSidebarBuiltins_PlacedInNavigation(t *testing.T) {
 		[]dataentryconfig.Space{
 			{ID: "ops", Label: "Ops", Navigation: []dataentryconfig.NavigationEntry{
 				{Label: "All", List: "all"},
-				{NavGroup: dataentryconfig.NavGroup{Group: "Tools", Items: []dataentryconfig.NavigationEntry{
+				{Group: "Tools", Items: []dataentryconfig.NavigationEntry{
 					{Label: "Find", AppPages: dataentryconfig.AppPages{Search: true}}, {Label: "Checks", AppPages: dataentryconfig.AppPages{Analysis: true}, Permission: "admin:read"},
-				}}},
+				}},
 			}},
 			{ID: "plain", Label: "Plain", Navigation: []dataentryconfig.NavigationEntry{{Label: "All", List: "all"}}},
 		})

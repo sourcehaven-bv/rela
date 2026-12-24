@@ -104,15 +104,14 @@ func TestValidate_EntityBoundActionReferences(t *testing.T) {
 		cfg   *Config
 	}{
 		{
-			name: "list",
-			cfg: &Config{Lists: map[string]List{"notes": {EntityType: "note",
-				ListActions: ListActions{Actions: []string{"regen"}}}}},
+			name:  "list",
+			cfg:   &Config{Lists: map[string]List{"notes": {EntityType: "note", Actions: []string{"regen"}}}},
 			check: func(cfg *Config) []string { return validateActions(cfg, actionScopeMeta()) },
 		},
 		{
 			name: "list toolbar",
 			cfg: &Config{Lists: map[string]List{
-				"notes": {EntityType: "note", ListActions: ListActions{ToolbarActions: []string{"regen"}}},
+				"notes": {EntityType: "note", ToolbarActions: []string{"regen"}},
 			}},
 			check: func(cfg *Config) []string { return validateActions(cfg, actionScopeMeta()) },
 		},
@@ -262,7 +261,7 @@ func TestValidateToolbarActions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &Config{
 				Actions: actions,
-				Lists:   map[string]List{"notes": {EntityType: "note", ListActions: ListActions{ToolbarActions: tc.ids}}},
+				Lists:   map[string]List{"notes": {EntityType: "note", ToolbarActions: tc.ids}},
 			}
 			joined := strings.Join(validateToolbarActions("notes", cfg.Lists["notes"], cfg), "\n")
 			if tc.wantErr == "" {

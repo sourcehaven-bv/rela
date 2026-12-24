@@ -179,14 +179,14 @@ func TestNavigationIconValidation(t *testing.T) {
 		{"unknown icon is rejected", NavigationEntry{Label: "Inbox", Dashboard: DefaultDashboard, Icon: "nope"}, "unknown icon"},
 		{
 			"icon on a group is rejected",
-			NavigationEntry{NavGroup: NavGroup{Group: "Tickets"}, Icon: "inbox"},
+			NavigationEntry{Group: "Tickets", Icon: "inbox"},
 			"cannot have an icon",
 		},
 		{
 			// The group-specific message must win: "unknown icon" would send
 			// the author looking for a typo in a name that is perfectly valid.
 			"none on a group is rejected with the group message",
-			NavigationEntry{NavGroup: NavGroup{Group: "Tickets"}, Icon: NoIcon},
+			NavigationEntry{Group: "Tickets", Icon: NoIcon},
 			"cannot have an icon",
 		},
 	}

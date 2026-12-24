@@ -235,12 +235,11 @@ func TestQueryBudget_NavItemsTreeIsSizeIndependent(t *testing.T) {
 					"epics":   {EntityType: "epic", Condition: "related(entity, 'in-program')"},
 					"tickets": {EntityType: "ticket"},
 				},
-				[]dataentryconfig.NavigationEntry{{NavGroup: dataentryconfig.NavGroup{Group: "Epics",
-					ItemsFrom: &dataentryconfig.NavItemsFrom{
-						List: "epics", Limit: 50, Status: st,
-						Children: &dataentryconfig.NavItemsChildren{List: "tickets", Via: "in-epic", Limit: 50,
-							Status: &dataentryconfig.NavItemsStatus{List: "tickets", Via: "blocks", Tone: "info", Label: "{count}"}},
-					}}}})
+				[]dataentryconfig.NavigationEntry{{Group: "Epics", ItemsFrom: &dataentryconfig.NavItemsFrom{
+					List: "epics", Limit: 50, Status: st,
+					Children: &dataentryconfig.NavItemsChildren{List: "tickets", Via: "in-epic", Limit: 50,
+						Status: &dataentryconfig.NavItemsStatus{List: "tickets", Via: "blocks", Tone: "info", Label: "{count}"}},
+				}}})
 		},
 		func(app *App, ctx context.Context) {
 			items, _ := navItemsAs(ctx, t, app)

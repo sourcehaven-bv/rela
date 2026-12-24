@@ -165,7 +165,7 @@ func TestValidateLists_BatchAction(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &Config{Actions: actions, Lists: map[string]List{
-				"l": {EntityType: tc.entityType, ListActions: ListActions{Actions: []string{tc.action}}},
+				"l": {EntityType: tc.entityType, Actions: []string{tc.action}},
 			}}
 			var errs []string
 			for _, e := range validateActions(cfg, llmTestMeta()) {

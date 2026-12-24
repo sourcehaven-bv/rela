@@ -13,12 +13,11 @@ func TestValidateConfig_ListOrder(t *testing.T) {
 		list List
 		want string
 	}{
-		{"manual", List{ListArrangement: ListArrangement{Order: "manual"}}, ""},
-		{"manual grouped on a property",
-			List{ListArrangement: ListArrangement{Order: "manual", GroupBy: &ListGroupBy{Property: "status"}}}, ""},
-		{"unknown order", List{ListArrangement: ListArrangement{Order: "random"}}, `invalid order "random"`},
-		{"manual with buckets", List{ListArrangement: ListArrangement{Order: "manual",
-			GroupBy: &ListGroupBy{Property: "created", Buckets: &ListBuckets{By: "month"}}}},
+		{"manual", List{Order: "manual"}, ""},
+		{"manual grouped on a property", List{Order: "manual", GroupBy: &ListGroupBy{Property: "status"}}, ""},
+		{"unknown order", List{Order: "random"}, `invalid order "random"`},
+		{"manual with buckets", List{Order: "manual",
+			GroupBy: &ListGroupBy{Property: "created", Buckets: &ListBuckets{By: "month"}}},
 			"order: manual needs group_by on a property without buckets"},
 	}
 	for _, tc := range tests {

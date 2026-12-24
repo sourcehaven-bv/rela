@@ -2025,15 +2025,13 @@ func TestV1SidebarWithNavigation(t *testing.T) {
 	// Set up navigation with groups using actual struct fields
 	app.Cfg().Navigation = []dataentryconfig.NavigationEntry{
 		{
-			NavGroup: dataentryconfig.NavGroup{
-				Group: "Main",
-				Items: []dataentryconfig.NavigationEntry{
-					{Label: "Tickets", List: "tickets"},
-					{Label: "Kanban", Kanban: "board"},
-					{Label: "Dashboard", Dashboard: dataentryconfig.DefaultDashboard},
-					{Label: "Search", AppPages: dataentryconfig.AppPages{Search: true}},
-					{Label: "Settings", AppPages: dataentryconfig.AppPages{Settings: true}},
-				},
+			Group: "Main",
+			Items: []dataentryconfig.NavigationEntry{
+				{Label: "Tickets", List: "tickets"},
+				{Label: "Kanban", Kanban: "board"},
+				{Label: "Dashboard", Dashboard: dataentryconfig.DefaultDashboard},
+				{Label: "Search", AppPages: dataentryconfig.AppPages{Search: true}},
+				{Label: "Settings", AppPages: dataentryconfig.AppPages{Settings: true}},
 			},
 		},
 		// Top-level item without group

@@ -385,7 +385,7 @@ func TestNormalizeGantts(t *testing.T) {
 // unknown gantt fails the load.
 func TestValidateGantts_NavReference(t *testing.T) {
 	cfg := ganttCfg(validGantt())
-	cfg.Navigation = []NavigationEntry{{Label: "Plan", NavChart: NavChart{Gantt: "ghost"}}}
+	cfg.Navigation = []NavigationEntry{{Label: "Plan", Gantt: "ghost"}}
 
 	errs := validateNavigation(cfg)
 	if !containsSubstring(errs, `unknown gantt "ghost"`) {

@@ -207,15 +207,13 @@ func TestPlacedBuiltins(t *testing.T) {
 	}{
 		{"none", []NavigationEntry{{Label: "L", List: "l"}}, nil},
 		{"top level search", []NavigationEntry{{Label: "S", AppPages: AppPages{Search: true}}}, []BuiltinRow{BuiltinSearch}},
-		{"analysis in a group", []NavigationEntry{{NavGroup: NavGroup{Group: "Tools",
-			Items: []NavigationEntry{{Label: "A", AppPages: AppPages{Analysis: true}}}}}},
+		{"analysis in a group", []NavigationEntry{{Group: "Tools", Items: []NavigationEntry{{Label: "A", AppPages: AppPages{Analysis: true}}}}},
 			[]BuiltinRow{BuiltinAnalysis}},
 		{"both", []NavigationEntry{{Label: "A", AppPages: AppPages{Analysis: true}}, {Label: "S", AppPages: AppPages{Search: true}}},
 			[]BuiltinRow{BuiltinSearch, BuiltinAnalysis}},
 		{"search beside a list does not place", []NavigationEntry{{Label: "T", List: "l", AppPages: AppPages{Search: true}}}, nil},
 		{"search on a group header does not place",
-			[]NavigationEntry{{NavGroup: NavGroup{Group: "G", Items: []NavigationEntry{{Label: "L", List: "l"}}},
-				AppPages: AppPages{Search: true}}}, nil},
+			[]NavigationEntry{{Group: "G", AppPages: AppPages{Search: true}, Items: []NavigationEntry{{Label: "L", List: "l"}}}}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,8 +244,7 @@ func TestValidatePlacedBuiltins(t *testing.T) {
 		{"search beside a list", nil, nil, []NavigationEntry{{Label: "T", List: "tickets", AppPages: AppPages{Search: true}}},
 			`navigation[0] "T": search and analysis cannot be combined with list, search`},
 		{"analysis on a group header", nil, nil,
-			[]NavigationEntry{{NavGroup: NavGroup{Group: "G", Items: []NavigationEntry{{Label: "T", List: "tickets"}}},
-				AppPages: AppPages{Analysis: true}}},
+			[]NavigationEntry{{Group: "G", AppPages: AppPages{Analysis: true}, Items: []NavigationEntry{{Label: "T", List: "tickets"}}}},
 			`navigation[0] "G": search and analysis cannot be combined with analysis, group`},
 		{"placed in a space", nil, []Space{{ID: "crm", Label: "CRM", Navigation: placed,
 			Builtins: Builtins{BuiltinAnalysis: {Permission: "p"}}}}, nil,

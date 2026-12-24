@@ -20,7 +20,7 @@ func TestInlineGroupsKeepKeys(t *testing.T) {
 	}{
 		{
 			name:  "List",
-			value: &List{},
+			value: &List{Assign: &Assign{Relations: map[string]string{"x": "y"}}},
 			yaml: "entity_type entity_types create_forms create_world title header footer " +
 				"description empty_message columns sort filters filter_controls condition " +
 				"query_scope create_form edit_form detail_view page_size actions " +
@@ -76,7 +76,7 @@ func TestInlineGroupsKeepKeys(t *testing.T) {
 }
 
 // setEveryField gives every field below v a value that `omitempty` keeps.
-// A slice or a map gets one zero element, and a pointer a zero value.
+// A slice or a map gets one zero element, and a nil pointer a zero value.
 func setEveryField(v reflect.Value) {
 	switch v.Kind() {
 	case reflect.Struct:
@@ -86,6 +86,9 @@ func setEveryField(v reflect.Value) {
 			}
 		}
 	case reflect.Pointer:
+		if !v.IsNil() {
+			return
+		}
 		v.Set(reflect.New(v.Type().Elem()))
 	case reflect.Slice:
 		v.Set(reflect.MakeSlice(v.Type(), 1, 1))

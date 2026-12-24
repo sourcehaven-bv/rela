@@ -75,14 +75,14 @@ func installGatedNavConfig(app *App) {
 	cfg.Navigation = []dataentryconfig.NavigationEntry{
 		{Label: "Open", List: "all-tickets"},
 		{Label: "Audit", List: "all-tickets", Permission: "admin:read"},
-		{NavGroup: dataentryconfig.NavGroup{Group: "Admin", Items: []dataentryconfig.NavigationEntry{
+		{Group: "Admin", Items: []dataentryconfig.NavigationEntry{
 			{Label: "Secrets", List: "all-tickets", Permission: "admin:read"},
 			{Label: "Keys", List: "all-tickets", Permission: "admin:read"},
-		}}},
-		{NavGroup: dataentryconfig.NavGroup{Group: "Mixed", Items: []dataentryconfig.NavigationEntry{
+		}},
+		{Group: "Mixed", Items: []dataentryconfig.NavigationEntry{
 			{Label: "Public", List: "all-tickets"},
 			{Label: "Private", List: "all-tickets", Permission: "admin:read"},
-		}}},
+		}},
 	}
 	next.Cfg = &cfg
 	app.schema.Publish(&next)

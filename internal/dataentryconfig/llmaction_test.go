@@ -397,7 +397,7 @@ func TestValidateListActions_LLM(t *testing.T) {
 			})
 			cfg := &Config{
 				Actions: map[string]Action{"triage": a},
-				Lists:   map[string]List{"l": {EntityType: tc.listType, ListActions: ListActions{Actions: []string{"triage"}}}},
+				Lists:   map[string]List{"l": {EntityType: tc.listType, Actions: []string{"triage"}}},
 			}
 			joined := strings.Join(validateActions(cfg, llmTestMeta()), "\n")
 			if tc.wantErr == "" {

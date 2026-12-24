@@ -41,8 +41,7 @@ func groupByMetamodel() *metamodel.Metamodel {
 
 func groupByErrors(g *ListGroupBy) []string {
 	cfg := &Config{Lists: map[string]List{
-		"tasks": {EntityType: "task", Columns: []ListColumn{{Property: "title"}},
-			ListArrangement: ListArrangement{GroupBy: g}},
+		"tasks": {EntityType: "task", Columns: []ListColumn{{Property: "title"}}, GroupBy: g},
 	}}
 	return validateListsGroupBy(cfg, groupByMetamodel())
 }
@@ -254,9 +253,8 @@ func TestListGroupBy_UnmarshalYAML(t *testing.T) {
 func TestNormalizeListGroupBy(t *testing.T) {
 	cfg := &Config{Lists: map[string]List{
 		"flat":    {EntityType: "task"},
-		"default": {EntityType: "task", ListArrangement: ListArrangement{GroupBy: &ListGroupBy{Property: "status"}}},
-		"set": {EntityType: "task",
-			ListArrangement: ListArrangement{GroupBy: &ListGroupBy{Property: "status", MaxRows: 40}}},
+		"default": {EntityType: "task", GroupBy: &ListGroupBy{Property: "status"}},
+		"set":     {EntityType: "task", GroupBy: &ListGroupBy{Property: "status", MaxRows: 40}},
 	}}
 	NormalizeListGroupBy(cfg)
 	assert.Nil(t, cfg.Lists["flat"].GroupBy)
@@ -298,7 +296,7 @@ func groupColorConfig(groups ...ListGroup) *Config {
 		Lists: map[string]List{
 			"tasks": {
 				EntityType: "task", Columns: []ListColumn{{Property: "title"}},
-				ListArrangement: ListArrangement{GroupBy: &ListGroupBy{Property: "status", Groups: groups}},
+				GroupBy: &ListGroupBy{Property: "status", Groups: groups},
 			},
 		},
 	}
@@ -394,8 +392,7 @@ func TestValidateListGroupColors_MultiTypeList(t *testing.T) {
 	cfg := groupColorConfig()
 	cfg.Lists["mixed"] = List{
 		ListTypes: ListTypes{EntityTypes: []string{"task", "project"}},
-		ListArrangement: ListArrangement{GroupBy: &ListGroupBy{Groups: []ListGroup{{ID: "a", Condition: "true",
-			Color: "pink"}}}},
+		GroupBy:   &ListGroupBy{Groups: []ListGroup{{ID: "a", Condition: "true", Color: "pink"}}},
 	}
 	errs := validateListsGroupBy(cfg, groupByMetamodel())
 	assert.Contains(t, strings.Join(errs, "\n"), `list "mixed": group_by: groups[0]: unknown color "pink"`)

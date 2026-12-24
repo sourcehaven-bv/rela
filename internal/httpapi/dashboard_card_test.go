@@ -99,9 +99,8 @@ func TestDashboardCard_Displays(t *testing.T) {
 		dataentryconfig.DashboardCard{Title: "Latest", List: "all", Display: "table", Limit: 2,
 			Columns: []dataentryconfig.ListColumn{{Property: "title"}},
 			Sort:    []dataentryconfig.SortSpec{{Property: "title", Direction: "desc"}}},
-		dataentryconfig.DashboardCard{Title: "Grid", List: "all", Display: "matrix",
-			CardMatrix: dataentryconfig.CardMatrix{Rows: "points", MatrixColumns: "points",
-				RowsLabel: "Effort", RowsOrder: dataentryconfig.MatrixOrderDesc}},
+		dataentryconfig.DashboardCard{Title: "Grid", List: "all", Display: "matrix", Rows: "points", MatrixColumns: "points",
+			RowsLabel: "Effort", RowsOrder: dataentryconfig.MatrixOrderDesc},
 		dataentryconfig.DashboardCard{Title: "Query", Query: "type:ticket", Display: "count"},
 	)
 	ctx := principalCtx("alice")
@@ -220,8 +219,7 @@ func TestDashboardCard_HiddenValueIsLeftOutAndPartial(t *testing.T) {
 	setTestACL(t, app, d)
 	installDashboardCards(app, map[string]dataentryconfig.List{"all": {EntityType: "ticket"}},
 		dataentryconfig.DashboardCard{Title: "By status", List: "all", Display: "breakdown", GroupBy: "status"},
-		dataentryconfig.DashboardCard{Title: "Grid", List: "all", Display: "matrix",
-			CardMatrix: dataentryconfig.CardMatrix{Rows: "status", MatrixColumns: "title"}},
+		dataentryconfig.DashboardCard{Title: "Grid", List: "all", Display: "matrix", Rows: "status", MatrixColumns: "title"},
 		dataentryconfig.DashboardCard{Title: "Rows", List: "all", Display: "table",
 			Columns: []dataentryconfig.ListColumn{{Property: "title"}, {Property: "status"}}},
 	)
@@ -501,8 +499,7 @@ func TestFoldMatrix_AxisTitles(t *testing.T) {
 
 func TestMatrixColorFor(t *testing.T) {
 	cfg := &dataentryconfig.Config{}
-	card := dataentryconfig.DashboardCard{CardMatrix: dataentryconfig.CardMatrix{Colors: map[string]string{
-		"high": "error", "medium": "orange/300"}}}
+	card := dataentryconfig.DashboardCard{Colors: map[string]string{"high": "error", "medium": "orange/300"}}
 	color := matrixColorFor(card, cfg, map[string]string{"low": "badge-green", "very_low": "badge-teal"})
 	require.Equal(t, "badge-red", color("high"))
 	require.Equal(t, "kit-orange-300", color("medium"))
@@ -518,11 +515,9 @@ func TestQueryBudget_DashboardCardsAreSizeIndependent(t *testing.T) {
 	cards := []dataentryconfig.DashboardCard{
 		{Title: "Count", List: "tickets", Display: "count"},
 		{Title: "Breakdown", List: "tickets", Display: "breakdown", GroupBy: "status"},
-		{Title: "Matrix", List: "tickets", Display: "matrix",
-			CardMatrix: dataentryconfig.CardMatrix{Rows: "status", MatrixColumns: "status"}},
+		{Title: "Matrix", List: "tickets", Display: "matrix", Rows: "status", MatrixColumns: "status"},
 		// tone_by runs a third value read per row and the color resolver.
-		{Title: "Toned", List: "tickets", Display: "matrix",
-			CardMatrix: dataentryconfig.CardMatrix{Rows: "status", MatrixColumns: "status", ToneBy: "status"}},
+		{Title: "Toned", List: "tickets", Display: "matrix", Rows: "status", MatrixColumns: "status", ToneBy: "status"},
 		{Title: "Ratio", List: "tickets", Display: "ratio", Match: "feature-one", GroupBy: "status"},
 		{Title: "Table", List: "tickets", Display: "table", Limit: 5,
 			Columns: []dataentryconfig.ListColumn{{Property: "title"}}},

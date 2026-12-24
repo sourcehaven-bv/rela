@@ -29,11 +29,9 @@ type manualEnv struct {
 func newManualEnv(t *testing.T, policy *acl.Policy, ids ...string) *manualEnv {
 	t.Helper()
 	cfg := &Config{App: AppConfig{Name: "Test"}, Lists: map[string]dataentryconfig.List{
-		"todo": {EntityType: "ticket", Title: "Todo",
-			ListArrangement: dataentryconfig.ListArrangement{Order: dataentryconfig.ListOrderManual}},
-		"grouped": {EntityType: "ticket", Title: "Grouped",
-			ListArrangement: dataentryconfig.ListArrangement{Order: dataentryconfig.ListOrderManual,
-				GroupBy: &dataentryconfig.ListGroupBy{Property: "owner"}}},
+		"todo": {EntityType: "ticket", Title: "Todo", Order: dataentryconfig.ListOrderManual},
+		"grouped": {EntityType: "ticket", Title: "Grouped", Order: dataentryconfig.ListOrderManual,
+			GroupBy: &dataentryconfig.ListGroupBy{Property: "owner"}},
 		"plain": {EntityType: "ticket", Title: "Plain"},
 	}}
 	app := newAppFromParts(cfg, busyRowsMeta(t), newFixture())

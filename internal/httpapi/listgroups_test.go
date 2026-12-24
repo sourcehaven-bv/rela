@@ -14,14 +14,13 @@ import (
 
 // groupedList is a computed grouping over the budget fixture: ticket i
 // implements feature i%5+1 and is open when i is even.
-var groupedList = dataentryconfig.List{EntityType: "ticket",
-	ListArrangement: dataentryconfig.ListArrangement{GroupBy: &dataentryconfig.ListGroupBy{
-		Groups: []dataentryconfig.ListGroup{
-			{ID: "feature-one", Condition: "related(entity, 'implements', { title = 'Feature 1' })"},
-			{ID: "open", Condition: "entity.status == 'open'"},
-			{ID: "rest"},
-		},
-	}}}
+var groupedList = dataentryconfig.List{EntityType: "ticket", GroupBy: &dataentryconfig.ListGroupBy{
+	Groups: []dataentryconfig.ListGroup{
+		{ID: "feature-one", Condition: "related(entity, 'implements', { title = 'Feature 1' })"},
+		{ID: "open", Condition: "entity.status == 'open'"},
+		{ID: "rest"},
+	},
+}}
 
 // newGroupedListApp is the budget app with groupedList configured as
 // "grouped" and the policy installed; visible limits the ticket fields the
