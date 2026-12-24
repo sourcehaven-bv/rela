@@ -1216,6 +1216,10 @@ type Hooks struct {
 
 // MessageLimits caps the size and rate of updates and messages (rela fork).
 type MessageLimits struct {
+	// MaxIntegrateScan limits conflict scans per peer update. Nonpositive
+	// values, stored updates and relayed updates have no scan limit.
+	MaxIntegrateScan int
+
 	// MaxUpdateBytes is the maximum size of a single V1 update that
 	// BroadcastUpdate will fan out, or that Apply will produce and
 	// fan out. Zero means use the same 64 MiB default applied to
@@ -1940,8 +1944,16 @@ func (s *Server) getOrCreateRoomFor(ctx context.Context, name string, join bool)
 			}
 		}
 	} else {
-		// Someone else is (or was) loading this room; wait for the barrier.
-		<-r.ready
+		select {
+		case <-r.ready:
+		case <-ctx.Done():
+		}
+		if err := ctx.Err(); err != nil {
+			if s.release(r, join) {
+				s.reapAsync(name, r)
+			}
+			return nil, false, err
+		}
 	}
 	if r.loadErr != nil {
 		return nil, false, r.loadErr
