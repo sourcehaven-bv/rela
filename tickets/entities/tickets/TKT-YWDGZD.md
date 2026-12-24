@@ -123,6 +123,8 @@ ticket documents the multiplier and moves on; this is the real fix.
 ## Closed as wont-fix
 
 Done by TKT-DLYBWE and TKT-P9QMEVI. `rela.list_entities` takes `limit` and is
-capped by `maxReadLimit` (`internal/lua/readopts.go`), and the result carries
-`count`, `total` and `truncated`. Status is wont-fix, not done, because this
-ticket has no review checklist.
+capped by `maxReadLimit` (`internal/lua/readopts.go`). The result is a plain
+array, so a script cannot see that it was cut off, and a property filter runs
+on the rows read within the limit. Resolving that needs the cursor of
+DEC-IYHLNF stage 2. Status is wont-fix, not done, because this ticket has no
+review checklist.

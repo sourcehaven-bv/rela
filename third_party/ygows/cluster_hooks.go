@@ -16,7 +16,7 @@ import (
 // This accessor exists so external coordinators (e.g. a cluster relay) can
 // merge inbound awareness updates into the canonical per-room state. It mirrors
 // GetDoc, which exposes the room's *crdt.Doc.
-func (s *Server) GetAwareness(room string) (*awareness.Awareness, bool) {
+func (s *roomRegistry) GetAwareness(room string) (*awareness.Awareness, bool) {
 	s.rmu.RLock()
 	r, ok := s.rooms[room]
 	s.rmu.RUnlock()
@@ -45,7 +45,7 @@ func (s *Server) GetAwareness(room string) (*awareness.Awareness, bool) {
 // evicted concurrently. Intended for observability and for a cluster relay to
 // enumerate the rooms it should subscribe to; do not use as a synchronization
 // primitive.
-func (s *Server) Rooms() []string {
+func (s *roomRegistry) Rooms() []string {
 	s.rmu.RLock()
 	defer s.rmu.RUnlock()
 	out := make([]string, 0, len(s.rooms))

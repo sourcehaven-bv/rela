@@ -42,7 +42,7 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 **Review Responses:** Design review: RR-CRKSI3K, RR-E1QSU4C, RR-GXR4R4K,
 RR-JTCOJ32, RR-D8W20GO, RR-WE32LGI, RR-YMDPDE6, RR-TTTDNQ3. Security review:
-RR-992ONO1. Code review: RR-3AUBGTE (deferred to BUG-9QQQ83Q), RR-HG8PRJY,
+RR-992ONO1. Code review: RR-3AUBGTE (fixed in this PR), RR-HG8PRJY,
 RR-LQI3FX7, RR-TP759GL, RR-3RG0G48, RR-SVZB6WJ, RR-YWBZ31U, RR-MW1S0OU,
 RR-N60T563.
 

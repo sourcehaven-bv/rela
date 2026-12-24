@@ -130,9 +130,7 @@ var errMailDenied = errors.New(
 
 // registerMailModule installs the top-level `mail` global.
 //
-// A free function rather than a *Runtime method, matching crypto.go: Runtime
-// sits at its plimsoll load line, and the fix for a full type is to take
-// fields off it (TKT-N0IKN9), not to route new methods around the counter.
+// A free function rather than a *Runtime method, matching crypto.go.
 func registerMailModule(r *Runtime) {
 	tbl := r.L.NewTable()
 	// A METHOD VALUE, not a closure, and that is not stylistic. contextcheck

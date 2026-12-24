@@ -192,6 +192,23 @@ func TestMarkdown(t *testing.T) {
 	}
 }
 
+func TestMarkdown_NamesWhereToReportPrivately(t *testing.T) {
+	const doc, section = "docs/server-security.md", "Reporting vulnerabilities"
+	md := compare(t, "a && b\n", nil, mutant(1, 1, statusLived)).Markdown()
+	for _, want := range []string{doc, section} {
+		if !strings.Contains(md, want) {
+			t.Errorf("want %q in:\n%s", want, md)
+		}
+	}
+	data, err := os.ReadFile("../../" + doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "\n## "+section+"\n") {
+		t.Errorf("%s has no section %q", doc, section)
+	}
+}
+
 func TestWorkflowSweepsThePackages(t *testing.T) {
 	data, err := os.ReadFile("../../.github/workflows/mutation-sweep.yml")
 	if err != nil {

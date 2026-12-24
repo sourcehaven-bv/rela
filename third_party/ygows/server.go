@@ -148,7 +148,7 @@ const (
 const maxWSMessageBytes int64 = 64 << 20 // 64 MiB
 
 // maxMessageBytes returns the configured per-message cap or the default.
-func (s *Server) maxMessageBytes() int64 {
+func (s *MessageLimits) maxMessageBytes() int64 {
 	if s.MaxMessageBytes > 0 {
 		return s.MaxMessageBytes
 	}
@@ -175,7 +175,7 @@ func (s *Server) log() *slog.Logger {
 
 // peerWriteQueueSize returns the configured per-peer write queue capacity or
 // the default.
-func (s *Server) peerWriteQueueSize() int {
+func (s *WriteQueueOptions) peerWriteQueueSize() int {
 	if s.PeerWriteQueueSize > 0 {
 		return s.PeerWriteQueueSize
 	}
@@ -214,7 +214,7 @@ const defaultMaxAwarenessClientsPerConn = 64
 
 // maxAwarenessClientsPerConn returns the configured per-connection
 // introduction cap or the default. Negative disables the gate.
-func (s *Server) maxAwarenessClientsPerConn() int {
+func (s *AwarenessLimits) maxAwarenessClientsPerConn() int {
 	if s.MaxAwarenessClientsPerConn == 0 {
 		return defaultMaxAwarenessClientsPerConn
 	}
@@ -832,7 +832,7 @@ func (r *room) clearIdle() {
 // connected. Apply and Inject defer it after clearIdle so rooms only they touch
 // are still swept; it runs before releaseInflightAsync, so the room is not
 // evicted mid-call.
-func (s *Server) markIdleIfEmpty(r *room) {
+func (s *IdleOptions) markIdleIfEmpty(r *room) {
 	if s.RoomIdleTimeout <= 0 {
 		return
 	}
@@ -889,10 +889,8 @@ type roomRegistry struct {
 // Server is a net/http-compatible WebSocket handler.
 // Each distinct room name maps to an independent Yjs document.
 //
-// rela fork: retain the existing Server limits across upstream syncs.
-//
-//plimsoll:max-methods=63
-//plimsoll:max-fields=38
+// rela fork: the options and the relay lanes live in the embedded groups below,
+// which keep upstream's field and method names.
 type Server struct {
 	upgrader gws.Upgrader
 	roomRegistry
@@ -915,37 +913,8 @@ type Server struct {
 	// enqueueRelayOutbound (the CRDT commit path) only ever takes its read
 	// side — lane creation (ensureRelayLane, room-creation time) and teardown
 	// (stopRelayLane, room-eviction time) take the write side. See cluster.go.
-	relayMu      sync.Mutex
-	relayAttach  atomic.Pointer[relayState]
-	relayLanesMu sync.RWMutex
-	relayLanes   map[string]*relayRoomLane
-	relayDropped atomic.Uint64
-
-	// relayWG counts live lane-worker goroutines (one per relayLaneWorker,
-	// Add under relayLanesMu in ensureRelayLane, Done when the worker
-	// returns) so Shutdown can JOIN them: without the join, a relay.Publish
-	// call could still be in flight after Shutdown returned, making the
-	// documented "the caller must Close() the relay once every attached
-	// server is done with it" rule unsafe for relays that free resources in
-	// Close (#202). The Add-vs-Wait ordering is safe because every Add
-	// happens under relayLanesMu while relayLanes is non-nil, and Shutdown's
-	// waits only start after retireRelayLanes has set relayLanes to nil under
-	// that same mutex — after which no Add can ever happen again.
-	relayWG sync.WaitGroup
-
-	// relayRetired accumulates the Coalesced/AwarenessSuperseded/HardDrops of
-	// every outbound lane this server has ever retired, folded in (under
-	// relayLanesMu, already held for the delete/replace) at retirement time —
-	// mirrors cluster/redis's Relay.retired field for the identical reason:
-	// without this, a room's counters would simply vanish from RelayStats()
-	// the moment its lane is retired, letting the running totals go
-	// backwards. There are TWO retirement sites, both folding into this same
-	// field: stopRelayLane (ordinary teardown — idle eviction, last peer
-	// disconnects) and ensureRelayLane's predecessor-displacement handoff
-	// (the reconnect-during-teardown race — see ensureRelayLane's doc). See
-	// RelayStats' doc in cluster.go for the monotonic-not-exact guarantee
-	// this buys.
-	relayRetired relaylane.Stats
+	relayMu sync.Mutex
+	relayOutbound
 
 	shutdownOnce sync.Once
 	shutdownCh   chan struct{} // closed by Shutdown
@@ -1039,6 +1008,95 @@ type Server struct {
 	// Zero (the default) means unlimited (N-H5).
 	MaxPeersPerRoom int
 
+	// MaxRooms caps the total number of rooms the server will hold at
+	// once, across both peer-upgrade-created and Apply-created rooms.
+	// Zero means unlimited. Enforcement applies uniformly: peer upgrades
+	// past the cap receive HTTP 503; Apply past the cap returns
+	// ErrTooManyRooms.
+	MaxRooms int
+
+	// Logger receives structured log entries for connection lifecycle, write
+	// failures, slow-peer disconnects, and persistence errors. nil falls back
+	// to slog.Default(). Most operators want to wire this to their app logger
+	// rather than rely on the default.
+	Logger *slog.Logger
+
+	// MaxPendingItems caps each document's parked items and, separately, parked
+	// delete ranges (crdt.WithMaxPendingItems).
+	MaxPendingItems int
+
+	// HandshakeTimeout caps how long a peer may stay connected without sending
+	// any message after the WebSocket upgrade completes. This is the first-line
+	// defense against slow-loris-style attacks where an attacker completes the
+	// handshake on many connections and then sends nothing, holding goroutines
+	// and buffers indefinitely. After the first successful ReadMessage the
+	// deadline is cleared. Zero or negative uses the default (30 seconds).
+	// See #47.
+	HandshakeTimeout time.Duration
+
+	Hooks
+	MessageLimits
+	WriteQueueOptions
+	IdleOptions
+	PersistenceOptions
+	AwarenessLimits
+
+	// connSem enforces MaxConnections as a hard cap. Lazily initialised on
+	// first ServeHTTP. nil when MaxConnections == 0 (unlimited).
+	connSem     *semaphore.Weighted
+	connSemOnce sync.Once
+
+	// Idle-room sweeper (#183, G4). A single background goroutine per Server,
+	// started lazily by ensureIdleSweeper the first time a room is created while
+	// RoomIdleTimeout > 0, that periodically evicts rooms idle longer than
+	// RoomIdleTimeout and enforces the MaxResidentRooms LRU bound. sweeperDone is
+	// closed when the loop exits (on Shutdown), letting tests observe a clean
+	// stop. sweeperStarted records whether the loop was ever launched.
+	// idleSweepInterval overrides the poll cadence in tests; production derives
+	// it from RoomIdleTimeout.
+	sweeperOnce       sync.Once
+	sweeperStarted    atomic.Bool
+	sweeperDone       chan struct{}
+	idleSweepInterval time.Duration
+}
+
+// relayOutbound holds the attached relay and one outbound lane per room
+// (rela fork).
+type relayOutbound struct {
+	relayAttach  atomic.Pointer[relayState]
+	relayLanesMu sync.RWMutex
+	relayLanes   map[string]*relayRoomLane
+	relayDropped atomic.Uint64
+
+	// relayWG counts live lane-worker goroutines (one per relayLaneWorker,
+	// Add under relayLanesMu in ensureRelayLane, Done when the worker
+	// returns) so Shutdown can JOIN them: without the join, a relay.Publish
+	// call could still be in flight after Shutdown returned, making the
+	// documented "the caller must Close() the relay once every attached
+	// server is done with it" rule unsafe for relays that free resources in
+	// Close (#202). The Add-vs-Wait ordering is safe because every Add
+	// happens under relayLanesMu while relayLanes is non-nil, and Shutdown's
+	// waits only start after retireRelayLanes has set relayLanes to nil under
+	// that same mutex — after which no Add can ever happen again.
+	relayWG sync.WaitGroup
+
+	// relayRetired accumulates the Coalesced/AwarenessSuperseded/HardDrops of
+	// every outbound lane this server has ever retired, folded in (under
+	// relayLanesMu, already held for the delete/replace) at retirement time —
+	// mirrors cluster/redis's Relay.retired field for the identical reason:
+	// without this, a room's counters would simply vanish from RelayStats()
+	// the moment its lane is retired, letting the running totals go
+	// backwards. There are TWO retirement sites, both folding into this same
+	// field: stopRelayLane (ordinary teardown — idle eviction, last peer
+	// disconnects) and ensureRelayLane's predecessor-displacement handoff
+	// (the reconnect-during-teardown race — see ensureRelayLane's doc). See
+	// RelayStats' doc in cluster.go for the monotonic-not-exact guarantee
+	// this buys.
+	relayRetired relaylane.Stats
+}
+
+// Hooks are the callbacks a Server runs for the embedder (rela fork).
+type Hooks struct {
 	// OnInject, if non-nil, is called before every server-side write
 	// (BroadcastUpdate or Apply). Return a non-nil error to refuse the
 	// operation; the error is wrapped and returned to the caller.
@@ -1154,19 +1212,15 @@ type Server struct {
 	// and fired OnUnloadDocument. ctx is context.Background() — the WS
 	// request that owned the peer has already terminated by this point.
 	OnLastPeer func(ctx context.Context, room string)
+}
 
+// MessageLimits caps the size and rate of updates and messages (rela fork).
+type MessageLimits struct {
 	// MaxUpdateBytes is the maximum size of a single V1 update that
 	// BroadcastUpdate will fan out, or that Apply will produce and
 	// fan out. Zero means use the same 64 MiB default applied to
 	// WebSocket peer frames (maxWSMessageBytes).
 	MaxUpdateBytes int
-
-	// MaxRooms caps the total number of rooms the server will hold at
-	// once, across both peer-upgrade-created and Apply-created rooms.
-	// Zero means unlimited. Enforcement applies uniformly: peer upgrades
-	// past the cap receive HTTP 503; Apply past the cap returns
-	// ErrTooManyRooms.
-	MaxRooms int
 
 	// MaxMessageBytes is the per-message size cap on the WebSocket read path.
 	// Frames larger than this are rejected by the underlying gorilla/websocket
@@ -1191,13 +1245,10 @@ type Server struct {
 	// sustained rate applies). Ignored when MessageRateLimit is zero. Zero or
 	// negative with a non-zero MessageRateLimit defaults to defaultRateBurst.
 	MessageRateBurst int
+}
 
-	// Logger receives structured log entries for connection lifecycle, write
-	// failures, slow-peer disconnects, and persistence errors. nil falls back
-	// to slog.Default(). Most operators want to wire this to their app logger
-	// rather than rely on the default.
-	Logger *slog.Logger
-
+// WriteQueueOptions bounds the write queue of each peer (rela fork).
+type WriteQueueOptions struct {
 	// PeerWriteQueueSize is the buffer capacity of each peer's broadcast
 	// write queue. When the queue fills (slow peer / dead connection), the
 	// peer is disconnected — forcing them to reconnect and re-sync via the
@@ -1220,7 +1271,10 @@ type Server struct {
 	// synchronisation and must not be mutated while the server is handling
 	// connections.
 	SlowPeerPolicy SlowPeerPolicy
+}
 
+// IdleOptions says how long empty rooms stay resident (rela fork).
+type IdleOptions struct {
 	// RoomIdleTimeout, when > 0, switches room eviction from eager to lazy
 	// (#183): when the last peer leaves a room, the v1.37.0 durable
 	// flush-before-evict still runs (so pending writes are never lost), but
@@ -1261,7 +1315,10 @@ type Server struct {
 	// fields, set it before serving; it is read without synchronisation and must
 	// not be mutated while the server is handling connections.
 	MaxResidentRooms int
+}
 
+// PersistenceOptions schedules the writes to the PersistenceAdapter (rela fork).
+type PersistenceOptions struct {
 	// PersistCoalesceWindow controls debounced coalescing of persistence
 	// writes. Buffered updates are merged into a single StoreUpdate rather than
 	// written one-per-update. The window is a debounce: each new update resets
@@ -1362,20 +1419,10 @@ type Server struct {
 	// mergeFn merges a batch of V1 updates. nil in production (resolves to
 	// crdt.MergeUpdatesV1). Tests inject a failing merge to exercise fallback.
 	mergeFn func(...[]byte) ([]byte, error)
+}
 
-	// MaxPendingItems caps each document's parked items and, separately, parked
-	// delete ranges (crdt.WithMaxPendingItems).
-	MaxPendingItems int
-
-	// HandshakeTimeout caps how long a peer may stay connected without sending
-	// any message after the WebSocket upgrade completes. This is the first-line
-	// defense against slow-loris-style attacks where an attacker completes the
-	// handshake on many connections and then sends nothing, holding goroutines
-	// and buffers indefinitely. After the first successful ReadMessage the
-	// deadline is cleared. Zero or negative uses the default (30 seconds).
-	// See #47.
-	HandshakeTimeout time.Duration
-
+// AwarenessLimits caps the presence a room holds (rela fork).
+type AwarenessLimits struct {
 	// MaxAwarenessBytesPerRoom caps the cumulative byte size of awareness
 	// state held in one room across all remote clients. Without this cap a
 	// single peer can claim up to maxAwarenessClientsPerPeer (10,000)
@@ -1455,24 +1502,6 @@ type Server struct {
 	// last-update time here. The default suggested value 30s leaves ample margin;
 	// values at or below ~15s risk flapping live peers offline.
 	AwarenessExpiry time.Duration
-
-	// connSem enforces MaxConnections as a hard cap. Lazily initialised on
-	// first ServeHTTP. nil when MaxConnections == 0 (unlimited).
-	connSem     *semaphore.Weighted
-	connSemOnce sync.Once
-
-	// Idle-room sweeper (#183, G4). A single background goroutine per Server,
-	// started lazily by ensureIdleSweeper the first time a room is created while
-	// RoomIdleTimeout > 0, that periodically evicts rooms idle longer than
-	// RoomIdleTimeout and enforces the MaxResidentRooms LRU bound. sweeperDone is
-	// closed when the loop exits (on Shutdown), letting tests observe a clean
-	// stop. sweeperStarted records whether the loop was ever launched.
-	// idleSweepInterval overrides the poll cadence in tests; production derives
-	// it from RoomIdleTimeout.
-	sweeperOnce       sync.Once
-	sweeperStarted    atomic.Bool
-	sweeperDone       chan struct{}
-	idleSweepInterval time.Duration
 }
 
 // connSemaphore lazily initialises and returns the server-wide connection
@@ -1595,7 +1624,7 @@ const defaultRateBurst = 32
 
 // newPeerLimiter returns a per-peer inbound-message limiter, or nil when rate
 // limiting is disabled (MessageRateLimit == 0).
-func (s *Server) newPeerLimiter() *rate.Limiter {
+func (s *MessageLimits) newPeerLimiter() *rate.Limiter {
 	if s.MessageRateLimit <= 0 {
 		return nil
 	}
@@ -1817,7 +1846,7 @@ func (s *Server) shuttingDown() bool {
 // expires, whichever comes first. The helper goroutine holds no lock and
 // exits as soon as the WaitGroup drains, so an expired-ctx return leaks it
 // only for as long as the workers themselves keep running.
-func (s *Server) waitRelayWorkers(ctx context.Context) {
+func (s *relayOutbound) waitRelayWorkers(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -1849,7 +1878,7 @@ func NewServerWithPersistence(p PersistenceAdapter) *Server {
 // matches the documented "no room yet" contract: the result is an
 // immediately-stale snapshot. Once the load completes, GetDoc returns the doc;
 // if the load failed, the room was removed and GetDoc returns nil.
-func (s *Server) GetDoc(name string) *crdt.Doc {
+func (s *roomRegistry) GetDoc(name string) *crdt.Doc {
 	s.rmu.RLock()
 	r, ok := s.rooms[name]
 	s.rmu.RUnlock()
@@ -2015,16 +2044,16 @@ func (s *Server) createRoomPlaceholder(name string, join bool) (*room, bool, err
 // room's last peer left while callers were inside it, in eager-evict mode, and
 // this was the last of those callers: the eviction handleDisconnect skipped
 // is now the caller's to do.
-func (s *Server) releaseInflight(rm *room) (reap bool) {
+func (s *roomRegistry) releaseInflight(rm *room) (reap bool) {
 	return s.release(rm, false)
 }
 
 // releaseJoin is releaseInflight for a WS join that registers no peer.
-func (s *Server) releaseJoin(rm *room) (reap bool) {
+func (s *roomRegistry) releaseJoin(rm *room) (reap bool) {
 	return s.release(rm, true)
 }
 
-func (s *Server) release(rm *room, join bool) (reap bool) {
+func (s *roomRegistry) release(rm *room, join bool) (reap bool) {
 	rm.mu.Lock()
 	rm.inflight--
 	if join {
@@ -2087,7 +2116,7 @@ func (s *Server) reapAsync(name string, rm *room) {
 
 // endReap releases rm's reap unless done is false and a request came in for an
 // empty room meanwhile, in which case it reports that the reap should go again.
-func (s *Server) endReap(rm *room, done bool) (again bool) {
+func (s *roomRegistry) endReap(rm *room, done bool) (again bool) {
 	rm.mu.Lock()
 	again = !done && rm.evictPending && rm.inflight == 0 && len(rm.peers) == 0 &&
 		rm.lastPeerHooks == 0
@@ -2282,7 +2311,7 @@ func (s *Server) loadRoomDoc(r *room, name string) (loadErr error) {
 // it was already replaced), stop the awareness auto-expiry sweep, record
 // loadErr, then close r.ready so every waiter — including the caller that
 // created the placeholder — wakes with the error instead of blocking.
-func (s *Server) failRoomLoad(r *room, name string, loadErr error) {
+func (s *roomRegistry) failRoomLoad(r *room, name string, loadErr error) {
 	s.rmu.Lock()
 	if cur, ok := s.rooms[name]; ok && cur == r {
 		delete(s.rooms, name)

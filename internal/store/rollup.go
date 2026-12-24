@@ -131,7 +131,8 @@ type RollupStep struct {
 // against the row itself at every face of its endpoints, as a field grant's
 // `when:` is (search.FieldGrant): EntityType is the related type or empty,
 // FaceIn restricts the row's own face, and Faces, OrderBy, Limit and Offset
-// are ignored.
+// are ignored. A query over a graph-query limit, such as [MaxRelationDepth],
+// is an [ErrInvalidQuery], never cut to the limit.
 type RowCondition struct {
 	Any []*GraphQuery
 }

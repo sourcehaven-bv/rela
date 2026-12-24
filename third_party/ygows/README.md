@@ -31,6 +31,13 @@ applied:
 
 - The embedded `roomRegistry` groups the room maps, their lock and retirement
   methods so the server stays within rela’s existing lint limits.
+- For the same reason, `Server` embeds its options in groups: `Hooks`,
+  `MessageLimits`, `WriteQueueOptions`, `IdleOptions`, `PersistenceOptions`
+  and `AwarenessLimits`. The embedded `relayOutbound` holds the attached relay
+  and the outbound lanes. Fields and methods keep their upstream names, so
+  `srv.OnInject` still works, but a composite literal must name the group.
+  A new upstream option goes into the group that fits. A new upstream method
+  that needs only one group gets that group as its receiver.
 
 - `ConnectionConfig.StampAwareness` rewrites every non-null awareness state
   a connection sends, before the room applies or forwards it

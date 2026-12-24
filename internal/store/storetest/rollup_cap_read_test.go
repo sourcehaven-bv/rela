@@ -17,9 +17,9 @@ const capHubRows = 500
 // relationRows is the relation rows c's reads returned since its last
 // Reset.
 func relationRows(c *Counting) int {
-	c.counts.mu.Lock()
-	defer c.counts.mu.Unlock()
-	return c.counts.rows["ListRelations"]
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rows["ListRelations"]
 }
 
 // TestRollupGenericSiblingsHubBounded: two hubs of hidden rows, one a
