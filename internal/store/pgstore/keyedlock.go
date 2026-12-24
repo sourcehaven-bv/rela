@@ -43,7 +43,7 @@ const keyedLockClassKey int64 = 0x52_45_4c_4b // "RELK"
 //
 // This is an optional store capability discovered by type-assert, like
 // Formatter and the version capabilities — not part of store.Store.
-func (s *Store) AcquireKeyedLock(ctx context.Context, key string) (release func(), err error) {
+func (s advisoryLocks) AcquireKeyedLock(ctx context.Context, key string) (release func(), err error) {
 	pool, isPool := unwrapDB(s.db).(*pgxpool.Pool)
 	if !isPool {
 		// A bare handle (unit-test store) has no pool to pin a session lock
@@ -139,7 +139,7 @@ func (s *Store) AcquireKeyedLock(ctx context.Context, key string) (release func(
 // [HeldLock.Check] now and then and stops acting as the holder once it
 // fails.
 //
-// It shares the key space of [Store.AcquireKeyedLock], so the two exclude
+// It shares the key space of [advisoryLocks.AcquireKeyedLock], so the two exclude
 // each other on one key. It takes no keyed slot: a held lock never makes
 // another caller wait for one. A store that is not a pool-backed pgstore is
 // an error.
@@ -177,7 +177,7 @@ func TryKeyedLock(ctx context.Context, st store.Store, key string) (lock *HeldLo
 // pool leaves the map when its count drops to zero.
 //
 // The pins and the keyed slots share one budget: a pool keeps
-// keyedSlotCount connections for [Store.AcquireKeyedLock] holders, one
+// keyedSlotCount connections for [advisoryLocks.AcquireKeyedLock] holders, one
 // more for their writes and for requests, and the rest may be pinned. So
 // pins + slots + 1 <= pool_max_conns however many workers lead in one
 // process.
@@ -307,7 +307,7 @@ func (l *HeldLock) Release() {
 // keyedSlotCount). Each holder pins a connection and needs another to
 // write, so capping holders here leaves connections for their writes and for
 // unrelated requests (see the C+1 <= MaxConns note in
-// [Store.AcquireKeyedLock]). Nil for a store without a pool, which cannot take
+// [advisoryLocks.AcquireKeyedLock]). Nil for a store without a pool, which cannot take
 // a keyed lock anyway.
 func keyedLockSlots(db DBTX) chan struct{} {
 	pool, isPool := db.(*pgxpool.Pool)
@@ -334,7 +334,7 @@ func takeKeyedSlot(ctx context.Context, slots chan struct{}) (func(), error) {
 	}
 }
 
-// KeyedLocker is the optional store capability [Store.AcquireKeyedLock]
+// KeyedLocker is the optional store capability [advisoryLocks.AcquireKeyedLock]
 // implements. Declared here so a consumer can type-assert for it without
 // importing internal/lock, and so a second postgres-shaped backend can satisfy
 // it (the TKT-L3FNEN "discover by interface, not by concrete type" rule).

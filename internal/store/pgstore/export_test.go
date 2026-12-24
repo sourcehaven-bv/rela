@@ -54,11 +54,11 @@ func FeedPayloadForTest(origin, schema string, op store.EventOp, id string) stri
 // the exact failure mode the schema filter exists to prevent.
 func NotificationEmitsForTest(t *testing.T, selfOrigin, selfSchema, payload string) bool {
 	t.Helper()
-	s := &Store{subscribers: make(map[int]chan store.Event)}
+	s := newStore(&session{hub: newHub()})
 	ch, cancel := s.Subscribe(1)
 	defer cancel()
 
-	l := &listener{store: s, originID: selfOrigin, schema: selfSchema}
+	l := &listener{store: s.session, originID: selfOrigin, schema: selfSchema}
 	l.handleNotification(&pgconn.Notification{Payload: payload})
 
 	select {
@@ -204,7 +204,9 @@ func HealSearchTitlesForTest(ctx context.Context, db DBTX, full bool) error {
 }
 
 // ReindexMentionsForTest runs one mention reindex pass synchronously.
-func ReindexMentionsForTest(ctx context.Context, s *Store) error { return reindexMentions(ctx, s) }
+func ReindexMentionsForTest(ctx context.Context, s *Store) error {
+	return reindexMentions(ctx, s.session)
+}
 
 // BuildVisibleSearchSQLForTest exposes buildVisibleSearchSQL for the
 // search EXPLAIN test (first page, no keyset).
@@ -247,7 +249,7 @@ func BuildSiblingsSQLForTest(q store.RollupQuery) (sqlText string, args []any, e
 // transaction a roll-up statement runs in. Test-only.
 func RollupStatementTimeoutSettingForTest(ctx context.Context, s *Store) (string, error) {
 	var got string
-	err := boundedDB{s: s}.query(ctx, "SELECT current_setting('statement_timeout')", nil, func(rows pgx.Rows) error {
+	err := boundedDB{s.session}.query(ctx, "SELECT current_setting('statement_timeout')", nil, func(rows pgx.Rows) error {
 		return rows.Scan(&got)
 	})
 	return got, err

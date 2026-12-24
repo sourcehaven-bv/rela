@@ -79,7 +79,7 @@ func (s *Store) MentionSources(
 // from the older body; that row is left to the writer, which indexes it
 // itself. Several processes may run this at once: the condition makes their
 // updates idempotent.
-func reindexMentions(ctx context.Context, s *Store) error {
+func reindexMentions(ctx context.Context, s *session) error {
 	for {
 		rows, err := s.db.Query(ctx, `
 			SELECT id, face, content, `+contentHashSQL+`
@@ -136,7 +136,7 @@ type mentionReindexer struct {
 
 // startMentionReindexer detaches from openCtx's cancellation: the loop
 // outlives Open and ends only at stop.
-func startMentionReindexer(openCtx context.Context, s *Store) *mentionReindexer {
+func startMentionReindexer(openCtx context.Context, s *session) *mentionReindexer {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(openCtx))
 	r := &mentionReindexer{cancel: cancel, done: make(chan struct{})}
 	go func() {

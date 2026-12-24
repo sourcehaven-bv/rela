@@ -37,11 +37,11 @@ func checkGraphQueryScope(q store.GraphQuery) error {
 	return graphquerynaive.CheckEndpointShape(q)
 }
 
-func (s *Store) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
+func (s graphReader) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*entity.Entity, error] {
 	if err := checkGraphQueryScope(q); err != nil {
 		return func(yield func(*entity.Entity, error) bool) { yield(nil, err) }
 	}
-	return graphPages(ctx, graphDB(s, q), q, graphSelectRows, scanEntity,
+	return graphPages(ctx, graphDB(s.session, q), q, graphSelectRows, scanEntity,
 		(*entity.Entity).Ref, "pgstore: graph query")
 }
 
@@ -51,7 +51,7 @@ func (s *Store) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*e
 // With a roll-up leaf the count runs the leaf's walk for every candidate of
 // the type, so its cost follows the population (accepted debt, design gap
 // 3.5); a statement timeout bounds it.
-func (s *Store) CountMatched(ctx context.Context, q store.GraphQuery) (int, error) {
+func (s graphReader) CountMatched(ctx context.Context, q store.GraphQuery) (int, error) {
 	if err := checkGraphQueryScope(q); err != nil {
 		return 0, err
 	}
@@ -59,7 +59,7 @@ func (s *Store) CountMatched(ctx context.Context, q store.GraphQuery) (int, erro
 	if err != nil {
 		return 0, err
 	}
-	matched, err := countMatched(ctx, s, q, matchedSQL, matchedArgs)
+	matched, err := countMatched(ctx, s.session, q, matchedSQL, matchedArgs)
 	if err != nil {
 		return 0, fmt.Errorf("pgstore: graph count (matched): %w", err)
 	}
@@ -68,10 +68,10 @@ func (s *Store) CountMatched(ctx context.Context, q store.GraphQuery) (int, erro
 
 // countMatched runs the matched-count statement of q, under
 // [RollupStatementTimeout] when q's Where holds a roll-up leaf.
-func countMatched(ctx context.Context, s *Store, q store.GraphQuery, sqlText string, args []any) (int, error) {
+func countMatched(ctx context.Context, s *session, q store.GraphQuery, sqlText string, args []any) (int, error) {
 	var matched int
 	if store.HasRollupLeaf(q.Where) {
-		err := boundedDB{s: s}.query(ctx, sqlText, args, func(rows pgx.Rows) error { return rows.Scan(&matched) })
+		err := boundedDB{s}.query(ctx, sqlText, args, func(rows pgx.Rows) error { return rows.Scan(&matched) })
 		return matched, err
 	}
 	return matched, s.db.QueryRow(ctx, sqlText, args...).Scan(&matched)
@@ -81,11 +81,11 @@ func countMatched(ctx context.Context, s *Store, q store.GraphQuery, sqlText str
 // predicate evaluation with the content column projected away, so a list
 // page's filter/sort/paginate pass over a whole type never transfers the
 // bodies it will not render (TKT-1U8XYN).
-func (s *Store) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.Seq2[store.EntityHeader, error] {
+func (s graphReader) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.Seq2[store.EntityHeader, error] {
 	if err := checkGraphQueryScope(q); err != nil {
 		return func(yield func(store.EntityHeader, error) bool) { yield(store.EntityHeader{}, err) }
 	}
-	return graphPages(ctx, graphDB(s, q), q, graphSelectHeaders, scanEntityHeader,
+	return graphPages(ctx, graphDB(s.session, q), q, graphSelectHeaders, scanEntityHeader,
 		func(h store.EntityHeader) entity.Ref { return entity.Ref{ID: h.ID, Face: h.Face} },
 		"pgstore: graph query headers")
 }
@@ -135,7 +135,7 @@ func graphPages[T any](
 // round-trips beats one COUNT FILTER because both rely on the same
 // recursive CTE shape — duplicating the WITH RECURSIVE inside a
 // single FILTER expression saves nothing.
-func (s *Store) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
+func (s graphReader) GraphCount(ctx context.Context, q store.GraphQuery) (matched, total int, err error) {
 	if scopeErr := checkGraphQueryScope(q); scopeErr != nil {
 		return 0, 0, scopeErr
 	}
@@ -143,7 +143,7 @@ func (s *Store) GraphCount(ctx context.Context, q store.GraphQuery) (matched, to
 	if err != nil {
 		return 0, 0, err
 	}
-	if matched, err = countMatched(ctx, s, q, matchedSQL, matchedArgs); err != nil {
+	if matched, err = countMatched(ctx, s.session, q, matchedSQL, matchedArgs); err != nil {
 		return 0, 0, fmt.Errorf("pgstore: graph count (matched): %w", err)
 	}
 	totalSQL, totalArgs := buildGraphTotalSQL(q)
@@ -175,7 +175,7 @@ func buildGraphTotalSQL(q store.GraphQuery) (sqlText string, args []any) {
 // via `e.id = ANY($ids)` and returns each matching (id, face) row, per
 // [store.GraphQueryer.MatchingFaces]. Push-down: a single SQL round trip
 // regardless of |ids|.
-func (s *Store) MatchingFaces(
+func (s graphReader) MatchingFaces(
 	ctx context.Context, q store.GraphQuery, ids []string,
 ) (map[string][]entity.Face, error) {
 	if err := checkGraphQueryScope(q); err != nil {
@@ -231,7 +231,7 @@ func buildMatchingFacesSQL(q store.GraphQuery, ids []string) (sqlText string, ar
 // one statement: one UNION ALL branch per probe, each built like
 // [buildMatchingFacesSQL] under its own CTE prefix and tagged with its
 // probe index.
-func (s *Store) MatchingFacesBatch(
+func (s graphReader) MatchingFacesBatch(
 	ctx context.Context, probes []store.FaceProbe,
 ) ([]map[string][]entity.Face, error) {
 	out := make([]map[string][]entity.Face, len(probes))
@@ -273,7 +273,7 @@ func (s *Store) MatchingFacesBatch(
 }
 
 // buildMatchingFacesBatchSQL renders the statement of
-// [Store.MatchingFacesBatch], or "" when no probe has ids.
+// [graphReader.MatchingFacesBatch], or "" when no probe has ids.
 func buildMatchingFacesBatchSQL(probes []store.FaceProbe) (sqlText string, args []any, err error) {
 	b := &sqlBuilder{}
 	var with, branches []string
