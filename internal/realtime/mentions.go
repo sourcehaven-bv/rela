@@ -24,7 +24,7 @@ const maxCandidateSpans = 64
 // ([channels.MaxMentions]), for transports that do not import channels.
 const MaxMentions = channels.MaxMentions
 
-// MaxBatch caps the messages of one [Service.PostBatch].
+// MaxBatch caps the messages of one Service.PostBatch.
 const MaxBatch = channels.MaxBatch
 
 // loginPrefix starts a login mention: `@jeroen` names the login jeroen.
@@ -181,7 +181,7 @@ func (p mentionPlan) targets(got map[string]RefView, userType, self string) []ch
 // candidate reports whether target m is still named by p: a user target
 // whose id or span is a user candidate or a notifying ref, or a job or
 // login target p holds. An edit keeps such a target even when the editor
-// can no longer read it (see [Service.Edit]).
+// can no longer read it (see Service.Edit).
 func (p mentionPlan) candidate(m channels.Mention) bool {
 	if m.Form == channels.FormUser {
 		for _, id := range p.ids() {

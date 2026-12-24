@@ -67,7 +67,7 @@ type call struct {
 // [ErrRealtimeOff] before it asks anything about the caller. A caller the
 // ACL cannot evaluate ([ErrNoPrincipal]) is a 403 no_principal; any other
 // failure to open the access is a server error.
-func (s *Service) begin(ctx context.Context) (*call, error) {
+func (s *opener) begin(ctx context.Context) (*call, error) {
 	snap := s.cfg.Load()
 	if snap.Config == nil {
 		return nil, ErrRealtimeOff
@@ -117,7 +117,7 @@ func (c *call) channelType(entityType, typ string) error {
 // answers 404. A readable entity whose type the channel type does not
 // attach to is 404 unknown_channel_type; only a route that names no entity
 // type (MCP) can reach it.
-func (s *Service) resolveAnchor(c *call, raw string) error {
+func (s *opener) resolveAnchor(c *call, raw string) error {
 	addr, err := entity.ParseAddress(raw)
 	if err != nil {
 		return ErrAnchorNotFound
@@ -177,7 +177,7 @@ func roleProps(ct realtimecfg.ChannelType) []string {
 // role, then the channel itself. The order is the point: a caller who may
 // not read the channel learns nothing about its name, and the anchor is
 // read only for a type that exists.
-func (s *Service) open(ctx context.Context, addr RawAddress) (*call, error) {
+func (s *opener) open(ctx context.Context, addr RawAddress) (*call, error) {
 	c, err := s.begin(ctx)
 	if err != nil {
 		return nil, err
@@ -193,7 +193,7 @@ func (s *Service) open(ctx context.Context, addr RawAddress) (*call, error) {
 
 // openChannel is the part of open after the channel type: the
 // anchor, the read role, then the channel itself.
-func (s *Service) openChannel(c *call, addr RawAddress) error {
+func (s *opener) openChannel(c *call, addr RawAddress) error {
 	if err := s.resolveAnchor(c, addr.Anchor); err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func readDenied(ct realtimecfg.ChannelType) *DenialError {
 // loadHead sets c.key's name and reads the channel. A many type needs a
 // name and a stored channel (404 channel_not_found). A one type takes no
 // name, and a missing channel reads as an empty open one.
-func (s *Service) loadHead(c *call, name string) error {
+func (s *opener) loadHead(c *call, name string) error {
 	if c.ct.Cardinality == realtimecfg.CardinalityMany {
 		if name == "" {
 			return channelNotFound()

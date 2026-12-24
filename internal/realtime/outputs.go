@@ -296,7 +296,7 @@ type outputPlan struct {
 // Afterwards every post's gate is active: under the store's lock, a
 // decider may move along an entry with outputs only when it is the one
 // checked here.
-func (s *Service) precheckOutputs(c *call, posts []logPost) (*outputPlan, error) {
+func (s *messageWriter) precheckOutputs(c *call, posts []logPost) (*outputPlan, error) {
 	plan := &outputPlan{claim: channels.NewName(), anchorType: c.anchor.Type}
 	stepped := false
 	for _, p := range posts {

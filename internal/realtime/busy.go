@@ -38,8 +38,7 @@ type BusyView struct {
 }
 
 // BusyReader answers which channels of one type are busy on a page of
-// rows. It is a type of its own because [Service] is at its plimsoll
-// method cap.
+// rows.
 type BusyReader struct {
 	s *Service
 }

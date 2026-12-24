@@ -16,7 +16,7 @@ import (
 
 // message reads the message at seq that an operation acts on. A missing
 // message is 404 and a removed one 409.
-func (s *Service) message(c *call, seq int64) (channels.Message, error) {
+func (s *opener) message(c *call, seq int64) (channels.Message, error) {
 	if c.head == nil || seq <= 0 {
 		return channels.Message{}, messageNotFound()
 	}
@@ -54,7 +54,9 @@ func requireNotPending(m channels.Message) error {
 // back, and dropping it would erase what they cannot see (the rule
 // entitymanager.Manager.PatchEntity keeps for entities). Naming the
 // property replaces it like any other.
-func (s *Service) Edit(ctx context.Context, addr RawAddress, seq int64, props map[string]any) (MessageView, error) {
+func (s *messageWriter) Edit(
+	ctx context.Context, addr RawAddress, seq int64, props map[string]any,
+) (MessageView, error) {
 	c, openErr := s.open(ctx, addr)
 	if openErr != nil {
 		return MessageView{}, openErr
@@ -129,7 +131,7 @@ func editTargets(resolved, old []channels.Mention, p mentionPlan) []channels.Men
 // that props does not name and whose stored entity the caller cannot read,
 // and the names of those properties with their ids. props itself is not
 // changed.
-func (s *Service) keepUnreadableRefs(
+func (s *messageWriter) keepUnreadableRefs(
 	c *call, mt *realtimecfg.MessageType, m channels.Message, props map[string]any,
 ) (merged map[string]any, kept map[string]string, err error) {
 	stored := map[string]string{}
@@ -178,7 +180,7 @@ func (s *Service) keepUnreadableRefs(
 //
 // The reason is kept for moderators and the audit trail; an author's own
 // delete records none.
-func (s *Service) Delete(ctx context.Context, addr RawAddress, seq int64, reason string) (MessageView, error) {
+func (s *messageWriter) Delete(ctx context.Context, addr RawAddress, seq int64, reason string) (MessageView, error) {
 	c, openErr := s.open(ctx, addr)
 	if openErr != nil {
 		return MessageView{}, openErr
@@ -235,7 +237,7 @@ func (s *Service) Delete(ctx context.Context, addr RawAddress, seq int64, reason
 }
 
 // deleteOwn reports why the caller may not delete m as its author, or nil
-// when they may. [Service.Delete] and [call.messageActions] both ask it. A
+// when they may. Service.Delete and [call.messageActions] both ask it. A
 // refusal with a Rule is specific to an author who passed the gate (the
 // channel is not in the `from:` state); one without a Rule means
 // delete_own does not apply.
@@ -283,7 +285,7 @@ func (c *call) deleteTitle() string {
 // requireOutputsSettled refuses the removal of m, a message that moved the
 // session, while the outputs mark on its notice is pending: a retry reads
 // the cause's properties. It reads the notice only for such a message.
-func (s *Service) requireOutputsSettled(c *call, m channels.Message) error {
+func (s *messageWriter) requireOutputsSettled(c *call, m channels.Message) error {
 	if !m.MovedSession {
 		return nil
 	}
