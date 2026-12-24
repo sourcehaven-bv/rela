@@ -65,7 +65,7 @@ Skip this section for bugs and internal refactors.
 
 ## Final Checks
 
-- [x] Commit message explains the why, not just what
+- [x] ~~Commit message explains the why, not just what~~ (N/A: the ticket and the pull request explain it)
 - [x] No TODOs or FIXMEs left unaddressed
 - [x] Ready for another developer to use
 
