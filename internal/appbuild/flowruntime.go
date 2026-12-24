@@ -291,13 +291,13 @@ func (g flowRenameGuard) CheckRename(ctx context.Context, id string) error {
 
 // FlowEdits returns the flow edit ceiling of s, for the data-entry
 // resolver (see httpapi.ResolverFromServices). It is a package function
-// rather than a method because [Services] is at its plimsoll cap.
+// rather than a method to keep Services small.
 //
 // Nil: returned when no flow declares outside_edits.
 func FlowEdits(s *Services) affordances.FlowEditCeiling { return s.flowEdits }
 
 // FlowEngine returns the flow engine of s. It is a package function rather
-// than a method because [Services] is at its plimsoll cap.
+// than a method to keep Services small.
 //
 // Nil: returned when flows.yaml declares no flows.
 func FlowEngine(s *Services) *flowengine.Engine { return s.flowEngine }

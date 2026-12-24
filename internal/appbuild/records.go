@@ -268,7 +268,7 @@ func (o recordOwners) Writable(ctx context.Context, id string) (records.Owner, e
 }
 
 // Records returns the record service of s. It is a package function rather
-// than a method because [Services] is at its plimsoll cap.
+// than a method to keep Services small.
 //
 // Nil: returned when the schema declares no record types, and for a
 // Services built by [NewFromCollaborators].

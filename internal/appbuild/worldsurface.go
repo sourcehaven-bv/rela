@@ -33,8 +33,7 @@ func (c metamodelScopes) IsContentScoped(relType string) bool {
 // must not reimplement the identity-vs-content dispatch — can supply the one
 // metamodel fact worldreader.RelationReader needs.
 //
-// A package-level function for the same reason [CompiledWorlds] is: Services
-// sits at its plimsoll exported-method cap.
+// A package-level function, to keep Services small.
 func RelationScopes(svc *Services) worldreader.ScopeClassifier {
 	if svc == nil {
 		return metamodelScopes{}
@@ -51,8 +50,7 @@ func RelationScopes(svc *Services) worldreader.ScopeClassifier {
 // resolve a world NAME to its metamodel-free compiled scope.
 //
 // A package-level function rather than a Services method for the same reason
-// [RelationScopes] is one: Services sits at its plimsoll exported-method cap,
-// and that cap is a ratchet to narrow rather than raise.
+// [RelationScopes] is one: to keep Services small.
 func CompiledWorlds(svc *Services) worlds.Compiled {
 	if svc == nil {
 		return worlds.Compiled{}

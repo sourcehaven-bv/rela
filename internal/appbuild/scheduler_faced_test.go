@@ -23,7 +23,7 @@ func TestScheduledForEachPrincipal_FacedUser(t *testing.T) {
 	require.NoError(t, st.CreateEntity(t.Context(), &entity.Entity{ID: "U-1", Type: "person"}))
 	require.NoError(t, st.CreateEntity(t.Context(), &entity.Entity{ID: "U-F", Type: "person", Face: "draft"}))
 	require.NoError(t, st.CreateEntity(t.Context(), &entity.Entity{ID: "T-1", Type: "task"}))
-	svc := &Services{store: st, aclPolicy: &acl.Policy{UserEntityType: "person"}}
+	svc := &Services{store: st, accessPolicy: accessPolicy{aclPolicy: &acl.Policy{UserEntityType: "person"}}}
 
 	for id, want := range map[string]string{"U-1": "U-1", "U-F": "U-F", "T-1": "", "NOPE": ""} {
 		got, err := svc.Scheduler().ScheduledForEachPrincipal(t.Context(), id)
@@ -49,15 +49,15 @@ func TestRunScheduledTemplate_FacedRecipientInDefaultWorld(t *testing.T) {
 	}}
 	sender := mail.NewMemorySender(4)
 	svc := &Services{
-		store: st, meta: meta, fieldReads: visibility.NopRedactor{},
-		cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
+		store: st, meta: meta, accessPolicy: accessPolicy{fieldReads: visibility.NopRedactor{}},
+		projectIO: projectIO{cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
   digest:
     subject: Daily digest
     address_property: email
     sections:
       - entity_type: task
         columns: [title]
-`)},
+`)}},
 		mail: &mailRuntime{config: &mail.Config{BaseURL: "https://rela.example"}, sender: sender},
 	}
 

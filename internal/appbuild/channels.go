@@ -64,7 +64,7 @@ func memoryChannels() channels.Store {
 }
 
 // Channels returns the channel store of s. It is a package function rather
-// than a method because [Services] is at its plimsoll cap.
+// than a method to keep Services small.
 //
 // Nil: returned only for a Services built by [NewFromCollaborators].
 func Channels(s *Services) channels.Store { return s.channels }

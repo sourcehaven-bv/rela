@@ -29,7 +29,7 @@ type ConfigFiles interface {
 // ConfigFilesFor returns svc's editable configuration. On the sqlite build
 // it layers the project directory over the database's project_files table,
 // as the server reads them; elsewhere it is the project directory. A package
-// function because Services is at its plimsoll cap.
+// function to keep Services small.
 func ConfigFilesFor(s *Services) (ConfigFiles, error) {
 	disk, err := rooted.New(s.fs, s.paths.Root)
 	if err != nil {

@@ -52,8 +52,8 @@ func buildVersionTags(s *Services) (*entitymanager.VersionTags, error) {
 
 // VersionTags returns the version tag writer (TKT-VO6VG9): it authorizes
 // tag writes for the ctx principal, attributes and audits them. Never nil on
-// an assembled Services. A package function because Services sits at its
-// plimsoll exported-method line, like [FieldGatedEntityManager].
+// an assembled Services. A package function to keep Services small, like
+// [FieldGatedEntityManager].
 func VersionTags(s *Services) *entitymanager.VersionTags { return s.versionTags }
 
 // VersionTagReader returns the tag reads a script read surface serves

@@ -45,7 +45,7 @@ type IDPRoleWriter struct {
 }
 
 // IDPRoles returns the role writer of s. It is a package function rather than
-// a method because [Services] is at its plimsoll cap.
+// a method to keep Services small.
 //
 // Nil: returned only for a Services built by [NewFromCollaborators]; every
 // assembled build has a store.

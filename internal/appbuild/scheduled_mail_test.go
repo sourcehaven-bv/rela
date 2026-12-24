@@ -42,8 +42,8 @@ func TestRunScheduledTemplateSendsRenderedRecipientMessage(t *testing.T) {
 	}}
 	sender := mail.NewMemorySender(4)
 	svc := &Services{
-		store: st, meta: meta, fieldReads: visibility.NopRedactor{},
-		cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
+		store: st, meta: meta, accessPolicy: accessPolicy{fieldReads: visibility.NopRedactor{}},
+		projectIO: projectIO{cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
   digest:
     subject: Daily digest
     address_property: email
@@ -55,7 +55,7 @@ func TestRunScheduledTemplateSendsRenderedRecipientMessage(t *testing.T) {
     template: digest
     every: day
     for_each: {entity_type: person}
-`)},
+`)}},
 		mail: &mailRuntime{config: &mail.Config{BaseURL: "https://rela.example"}, sender: sender},
 	}
 
