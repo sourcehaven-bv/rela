@@ -36,19 +36,11 @@ import (
 // The field redactor still runs PER ROW (one verdict resolution each), which
 // batching does not amortize (RR-3U1V80). Bounding these bindings is
 // TKT-YWDGZD; this type does not paper over it.
-//
-// Its exported methods are the gated read surface every reader family
-// implements (appbuild's scriptEntityReaderFamily), a required interface
-// rather than a ratchet target. ListEntityPage (TKT-D9UO9Y4) and
-// ListRelationsPage (TKT-P9QMEVI) took it over the line.
-//
-//plimsoll:max-exported-methods=22
 type ScriptReader struct {
+	addressReader
+
 	reader Reader
-	res    *Resolver
-	world  World
 	raw    store.Store
-	binder Binder
 
 	// provider, when non-nil, lets ListEntities push the row gate into the
 	// store as a query instead of probing per batch. Derived from binder in
@@ -65,14 +57,6 @@ type ScriptReader struct {
 
 	// schema: see [ScriptReader.WithHistory].
 	schema EntitySchema
-}
-
-// Binder attaches a per-operation ACL scope to a ctx. [DeclarativeGate]
-// implements it. Optional on [ScriptReader]: when supplied, every read
-// binds once and reuses that scope for both the row gate and the field
-// redactor.
-type Binder interface {
-	Bind(ctx context.Context) (context.Context, error)
 }
 
 // NewScriptReader wraps reader over the raw store. Both are required: raw
@@ -98,7 +82,7 @@ func NewScriptReader(reader Reader, raw store.Store, binder Binder) (*ScriptRead
 	if res == nil {
 		return nil, errors.New("visibility: NewScriptReader: reader's Resolver must be non-nil")
 	}
-	s := &ScriptReader{reader: reader, res: res, raw: raw, binder: binder}
+	s := &ScriptReader{addressReader: addressReader{res: res, binder: binder}, reader: reader, raw: raw}
 	// The binder IS the gate in every production wiring, and DeclarativeGate
 	// composes the read scope as a store predicate. Deriving the provider
 	// from it rather than taking a fourth constructor argument keeps the two
@@ -117,75 +101,6 @@ func (s *ScriptReader) WithWorld(w World) *ScriptReader {
 	c := *s
 	c.world = w
 	return &c
-}
-
-// bind opens (or reuses) the per-operation ACL scope. A bind failure —
-// notably an unstamped principal — is NOT swallowed here: the caller
-// proceeds with the original ctx, and the gate then denies on its own
-// terms, so a failure can never widen visibility.
-func (s *ScriptReader) bind(ctx context.Context) context.Context {
-	if s.binder == nil {
-		return ctx
-	}
-	bound, err := s.binder.Bind(ctx)
-	if err != nil {
-		return ctx
-	}
-	return bound
-}
-
-// GetAddress reads the face addr names (`ID@face`), or the face the reader's
-// world resolves a bare id to, gated and redacted. Every miss, including a
-// denied entity and an address the grammar refuses, is [store.ErrNotFound],
-// so a script cannot tell hidden from absent. A gate failure is logged and
-// answered the same way, because it can only occur for an id that exists.
-func (s *ScriptReader) GetAddress(ctx context.Context, addr string) (*entity.Entity, error) {
-	return s.res.addressAny(s.bind(ctx), worldIn(ctx, s.world), addr)
-}
-
-// WriteTarget resolves addr to the one face a face-level write edits (see
-// [Resolver.WriteTarget]). Every miss is [store.ErrNotFound]; a bare id on a
-// faced type is an [*AmbiguousAddressError] naming the faces the caller may
-// read.
-//
-// It uses the world the reader was built with and ignores a per-operation
-// read world ([WithReadWorld]): the world a caller reads in must not change
-// which face a write lands on. The reader's world still refuses when the
-// wiring never set one.
-func (s *ScriptReader) WriteTarget(ctx context.Context, addr string) (entity.Ref, error) {
-	return s.res.writeTargetAny(s.bind(ctx), s.world, addr)
-}
-
-// Family reports which faces of the entity id the caller may read, reading
-// headers only. It answers the entity-level question a write asks before it
-// names an id: does a readable face of it exist. See [Resolver.Family].
-func (s *ScriptReader) Family(ctx context.Context, id string) (Family, bool, error) {
-	return s.res.familyAny(s.bind(ctx), id)
-}
-
-// ResolveHeaders answers a batch of addresses from headers only, gated and
-// redacted, with the reader's world for bare ids. See
-// [Resolver.ResolveHeaders].
-func (s *ScriptReader) ResolveHeaders(ctx context.Context, refs []entity.Ref) map[entity.Ref]ResolvedHeader {
-	return s.res.ResolveHeaders(s.bind(ctx), worldIn(ctx, s.world), refs)
-}
-
-// ResolveHeadersErr is [ScriptReader.ResolveHeaders] with a failed header
-// read, or an unset world, returned instead of answered as misses. See
-// [Resolver.ResolveHeadersErr].
-func (s *ScriptReader) ResolveHeadersErr(
-	ctx context.Context, refs []entity.Ref,
-) (map[entity.Ref]ResolvedHeader, error) {
-	return s.res.ResolveHeadersErr(s.bind(ctx), worldIn(ctx, s.world), refs)
-}
-
-// MentionedBy pages the entities whose body mentions target that the caller
-// may read, gated and redacted, in the reader's world. See
-// [Resolver.MentionedBy].
-func (s *ScriptReader) MentionedBy(
-	ctx context.Context, target, after string, limit int,
-) (MentionPage, error) {
-	return s.res.MentionedBy(s.bind(ctx), worldIn(ctx, s.world), target, after, limit)
 }
 
 // ListEntities yields only the entities the caller may read, redacted.

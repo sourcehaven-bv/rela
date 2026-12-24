@@ -28,16 +28,13 @@ import (
 // cannot be passed where a full store is wanted (a write path, say) and
 // cannot silently widen back into one.
 //
-// Its exported methods are the gated read surface every reader family
-// implements (appbuild's scriptEntityReaderFamily) plus the history and count
-// reads, a required interface rather than a ratchet target. ListEntityPage
-// (TKT-D9UO9Y4) and the paged reads of TKT-P9QMEVI took it over the line.
-//
-//plimsoll:max-exported-methods=23
+// Its single-entity reads resolve exactly as the gated [ScriptReader]'s do:
+// both embed addressReader, here over the allow-all [Resolver]. Only the gate
+// and the redaction are absent.
 type UnrestrictedReader struct {
-	st    store.Store
-	res   *Resolver
-	world World
+	addressReader
+
+	st store.Store
 
 	// history: see [UnrestrictedReader.WithHistory].
 	history store.HistoryReader
@@ -88,7 +85,7 @@ func Unrestricted(st store.Store, opts ...ResolverOption) *UnrestrictedReader {
 	if err != nil {
 		panic("visibility.Unrestricted: " + err.Error())
 	}
-	return &UnrestrictedReader{st: st, res: res}
+	return &UnrestrictedReader{addressReader: addressReader{res: res}, st: st}
 }
 
 // WithWorld returns a copy of r whose bare-id reads resolve in w. Until the
@@ -97,50 +94,6 @@ func (r *UnrestrictedReader) WithWorld(w World) *UnrestrictedReader {
 	c := *r
 	c.world = w
 	return &c
-}
-
-// GetAddress implements the script read surface. It resolves addr exactly as
-// the gated [ScriptReader.GetAddress] does, through the allow-all [Resolver]:
-// `ID@face` reads that face, a bare id resolves in the reader's world, and an
-// address the grammar refuses misses. Only the gate and the redaction are
-// absent.
-func (r *UnrestrictedReader) GetAddress(ctx context.Context, addr string) (*entity.Entity, error) {
-	return r.res.addressAny(ctx, worldIn(ctx, r.world), addr)
-}
-
-// WriteTarget resolves addr to the face a write edits, through the allow-all
-// resolver. Like [ScriptReader.WriteTarget] it ignores a per-operation read
-// world.
-func (r *UnrestrictedReader) WriteTarget(ctx context.Context, addr string) (entity.Ref, error) {
-	return r.res.writeTargetAny(ctx, r.world, addr)
-}
-
-// Family reports every stored face of the entity id, reading headers only.
-// See [ScriptReader.Family].
-func (r *UnrestrictedReader) Family(ctx context.Context, id string) (Family, bool, error) {
-	return r.res.familyAny(ctx, id)
-}
-
-// ResolveHeaders answers a batch of addresses from headers only. See
-// [ScriptReader.ResolveHeaders].
-func (r *UnrestrictedReader) ResolveHeaders(ctx context.Context, refs []entity.Ref) map[entity.Ref]ResolvedHeader {
-	return r.res.ResolveHeaders(ctx, worldIn(ctx, r.world), refs)
-}
-
-// ResolveHeadersErr is [UnrestrictedReader.ResolveHeaders] with a failed
-// header read returned. See [ScriptReader.ResolveHeadersErr].
-func (r *UnrestrictedReader) ResolveHeadersErr(
-	ctx context.Context, refs []entity.Ref,
-) (map[entity.Ref]ResolvedHeader, error) {
-	return r.res.ResolveHeadersErr(ctx, worldIn(ctx, r.world), refs)
-}
-
-// MentionedBy pages the entities whose body mentions target, in the
-// reader's world. See [Resolver.MentionedBy].
-func (r *UnrestrictedReader) MentionedBy(
-	ctx context.Context, target, after string, limit int,
-) (MentionPage, error) {
-	return r.res.MentionedBy(ctx, worldIn(ctx, r.world), target, after, limit)
 }
 
 // ListEntities implements the script read surface: straight pass-through.

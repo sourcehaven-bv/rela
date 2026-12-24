@@ -200,8 +200,8 @@ func (NopGate) HoldsPermission(context.Context, string) bool { return true }
 // `visible:` grants for the type. An [UnrestrictedReader] hides nothing. A
 // [ScriptReader] answers from its redactor. Any other reader, a
 // [DenyReader] included, counts every type as gated, so a caller that sends
-// meta on fails closed. It is a package function because ScriptReader is at
-// its plimsoll cap.
+// meta on fails closed. It is a package function so the readers' public API
+// stays the read surface scripts use.
 //
 // Nil: accepted; a nil reader counts every type as gated.
 func RelationMetaGatedBy(reader any, relType string) bool {
