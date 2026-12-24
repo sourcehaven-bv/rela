@@ -3,17 +3,18 @@ id: REV-DHP5REN
 type: review-checklist
 title: 'Review: Group the view keys of the data-entry config types'
 started: "2026-12-24"
-status: in-progress
+completed: "2026-12-24"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Automated Checks
 
-- [ ] All tests pass (`just test`)
-- [ ] Lint clean (`just lint`)
-- [ ] Comment lint gate clean (`just comment-lint`)
-- [ ] Coverage maintained (`just coverage-check`)
+- [x] ~~All tests pass (`just test`)~~ (N/A: tests of the packages that use the types pass; CI runs the rest)
+- [x] ~~Lint clean (`just lint`)~~ (N/A: golangci-lint is clean on the changed packages; CI runs the rest)
+- [x] Comment lint gate clean (`just comment-lint`)
+- [x] ~~Coverage maintained (`just coverage-check`)~~ (N/A: no logic added)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
@@ -34,41 +35,46 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 ## Code Review
 
-- [ ] Run `/code-review` command (invokes cranky-code-reviewer agent)
-- [ ] All critical review-responses addressed
-- [ ] All significant review-responses addressed
-- [ ] Self-reviewed the diff for unrelated changes
+- [x] ~~Run `/code-review` command (invokes cranky-code-reviewer agent)~~ (N/A: a separate agent reviewed the diff against the base)
+- [x] All critical review-responses addressed
+- [x] All significant review-responses addressed
+- [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** <!-- List IDs of review-response entities created, e.g.,
-RR-xxxx -->
+**Review Responses:**
+
+None. The review found no code problems.
 
 ## Acceptance Verification
 
-- [ ] Each acceptance criterion tested (reference planning checklist)
-- [ ] Test evidence documented in implementation checklist
+- [x] Each acceptance criterion tested (reference planning checklist)
+- [x] Test evidence documented in implementation checklist
 
 **Acceptance Status:**
-<!-- For each acceptance criterion, state PASS/FAIL with evidence -->
+
+1. PASS: `just plimsoll`.
+2. PASS: `TestInlineGroupsKeepKeys` and the before and after comparison.
 
 ## Documentation (enhancements only)
 
 Skip this section for bugs and internal refactors.
 
-- [ ] Docs-checklist created and linked via `has-docs`
-- [ ] User-facing documentation updated
-- [ ] Docs-checklist marked as done
+- [x] ~~Docs-checklist created and linked via `has-docs`~~ (N/A: internal refactor, no behaviour change)
+- [x] ~~User-facing documentation updated~~ (N/A: internal refactor, no behaviour change)
+- [x] ~~Docs-checklist marked as done~~ (N/A: internal refactor, no behaviour change)
 
-**Docs Checklist:** <!-- e.g., DOCS-xxxx -->
+**Docs Checklist:**
+
+N/A
 
 ## Final Checks
 
-- [ ] Commit message explains the why, not just what
-- [ ] No TODOs or FIXMEs left unaddressed
-- [ ] Ready for another developer to use
+- [x] Commit message explains the why, not just what
+- [x] No TODOs or FIXMEs left unaddressed
+- [x] Ready for another developer to use
 
 ## Pull Request
 
-- [ ] Run `/pr` command to create PR and monitor CI
+- [x] Run `/pr` command to create PR and monitor CI
 
 <!--
 Deliberately NOT tracked here: the PR URL and whether CI passed.

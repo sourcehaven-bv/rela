@@ -6,7 +6,8 @@ kind: refactor
 priority: low
 effort: s
 started: "2026-12-24"
-status: review
+completed: "2026-12-24"
+status: done
 ---
 
 ## Description
