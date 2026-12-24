@@ -139,11 +139,13 @@ func newRelTriggerManagerWith(t *testing.T, st store.Store, a acl.ACL) (*entitym
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: aud,
 		ACL: a, Transitions: set,
-		Automations: engine, Cascade: runner,
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
+		Automation:  entitymanager.AutomationDeps{Engine: engine, Cascade: runner},
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
 	})
 	require.NoError(t, err)
 	ctx := context.Background()

@@ -155,7 +155,7 @@ func aclWorld(t *testing.T, policy, user string) *world {
 	w.mgr, err = entitymanager.New(entitymanager.Deps{
 		Store: w.st, Meta: w.meta, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: d,
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: copyVis,
+		Copies:           entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: copyVis},
 		AttachmentLocker: lock.NewMemoryLocker(), AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

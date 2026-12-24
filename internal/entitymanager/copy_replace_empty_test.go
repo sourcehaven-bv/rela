@@ -54,7 +54,9 @@ func TestCopyReplace_EmptySourceEmptiesTarget(t *testing.T) {
 				ACL:         acl.NopACL{},
 				Transitions: transitions.NoTransitions(),
 				FieldGate:   entitymanager.AllowAllFieldGate{},
-				CopyGuard:   allowGuard{allow: true},
+				Copies: entitymanager.CopyDeps{
+					Guard: allowGuard{allow: true},
+				},
 				AnchorGuard: entitymanager.NopAnchorGuard{},
 			})
 			if err != nil {
@@ -205,11 +207,13 @@ func TestCopyReplace_EmptySourceRemovalAsksTheACL(t *testing.T) {
 			mgr, err := entitymanager.New(entitymanager.Deps{
 				Store: st, Meta: meta, Templater: nopTemplater{},
 				Audit: audit.Nop{}, ACL: tc.acl,
-				Transitions:  transitions.NoTransitions(),
-				FieldGate:    entitymanager.AllowAllFieldGate{},
-				CopyGuard:    allowGuard{allow: true},
-				CopyReadGate: entitymanager.AllowAllCopyReadGate{},
-				AnchorGuard:  entitymanager.NopAnchorGuard{},
+				Transitions: transitions.NoTransitions(),
+				FieldGate:   entitymanager.AllowAllFieldGate{},
+				Copies: entitymanager.CopyDeps{
+					Guard:    allowGuard{allow: true},
+					ReadGate: entitymanager.AllowAllCopyReadGate{},
+				},
+				AnchorGuard: entitymanager.NopAnchorGuard{},
 			})
 			if err != nil {
 				t.Fatalf("entitymanager.New: %v", err)

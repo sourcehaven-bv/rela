@@ -96,7 +96,7 @@ func (f guardFixture) manager(t *testing.T, g entitymanager.AnchorGuard) *entity
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: f.st, Meta: f.meta, Templater: gcNopTemplater{}, Audit: audit.Nop{},
 		ACL: acl.NopACL{}, Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		AliasRewriter: newAliasFanout(aliases), AnchorGuard: g,
+		Observers: entitymanager.WriteObservers{Aliases: newAliasFanout(aliases)}, AnchorGuard: g,
 	})
 	require.NoError(t, err)
 	return mgr

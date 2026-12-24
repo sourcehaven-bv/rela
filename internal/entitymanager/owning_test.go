@@ -494,7 +494,7 @@ func TestAutomationCreateRelation_OwningRules(t *testing.T) {
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: m, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		Automations: engine, Cascade: runner,
+		Automation:  entitymanager.AutomationDeps{Engine: engine, Cascade: runner},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

@@ -204,14 +204,14 @@ func recordSoftDelete(
 		if len(marks) == 0 {
 			marks = []*entity.Entity{current}
 		}
-		notifyDeletedStates(ctx, m.deps.AliasRewriter, marks)
+		m.deps.Observers.statesDeleted(ctx, marks)
 		out.DeletedRelations = append(out.DeletedRelations, res.DeletedRelations...)
 	}
 	for _, r := range marked.owned {
 		if len(r.DeletedEntities) > 0 {
 			out.DeletedEntities = append(out.DeletedEntities, r.DeletedEntities[0])
 		}
-		notifyDeletedStates(ctx, m.deps.AliasRewriter, r.DeletedEntities)
+		m.deps.Observers.statesDeleted(ctx, r.DeletedEntities)
 		out.DeletedRelations = append(out.DeletedRelations, r.DeletedRelations...)
 	}
 	return out
@@ -603,8 +603,8 @@ func recordPurge(
 	for _, e := range res.DeletedEntities {
 		m.recordDeleteVersion(ctx, e)
 	}
-	m.notifyAliasesOfDelete(ctx, id)
-	notifyPurged(ctx, m.deps.AliasRewriter, id)
+	m.deps.Observers.deleted(ctx, id)
+	m.deps.Observers.purged(ctx, id)
 	cascadeTB := "cascade:delete-entity:" + id
 	for _, rel := range res.DeletedRelations {
 		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)

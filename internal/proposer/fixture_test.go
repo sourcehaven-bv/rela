@@ -350,8 +350,8 @@ func (f *fixture) load(t *testing.T, policy string) {
 	f.mgr, err = entitymanager.New(entitymanager.Deps{
 		Store: f.st, Meta: f.meta, Templater: templater{}, Audit: f.aud, ACL: f.acl, Transitions: machines,
 		FieldGate: entitymanager.AllowAllFieldGate{}, AnchorGuard: entitymanager.NopAnchorGuard{},
-		ReservedIDs:  reserved{store: f.kv, clock: f.clock},
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: seesAll,
+		ReservedIDs: reserved{store: f.kv, clock: f.clock},
+		Copies:      entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: seesAll},
 	})
 	require.NoError(t, err)
 	f.deps.Planner, err = entitymanager.NewChangesets(f.mgr)

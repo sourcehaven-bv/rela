@@ -107,7 +107,7 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 // enforce checks the transitions from old to e.
 func (u *updateWork) enforce(ctx context.Context) error {
 	deps := u.m.deps
-	err := deps.Transitions.EnforceUpdate(ctx, u.old, u.e, deps.TransitionGuard, deps.TransitionGraph)
+	err := deps.Transitions.EnforceUpdate(ctx, u.old, u.e, deps.TransitionChecks.Guard, deps.TransitionChecks.Graph)
 	return u.m.mapTransitionError(ctx, acl.NewEntitySubject(u.e.Type, u.e.ID, u.e.Face), err)
 }
 
@@ -160,11 +160,11 @@ func (u *updateWork) followUp(ctx context.Context) (*entity.UpdateResult, error)
 		return u.result, nil
 	}
 	deps := u.m.deps
-	outcome, err := deps.Cascade.Process(ctx, &cascadeHost{deps: deps}, autocascade.Request{
+	outcome, err := deps.Automation.Cascade.Process(ctx, &cascadeHost{deps: deps}, autocascade.Request{
 		Trigger:    u.e,
 		OldTrigger: u.old,
 		Result:     u.auto,
-		Scripts:    deps.ScriptRunner,
+		Scripts:    deps.Automation.Scripts,
 		Mutator:    u.m.gated(),
 	})
 	if err != nil {

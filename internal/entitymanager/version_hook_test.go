@@ -29,15 +29,17 @@ func newVersionManager(t *testing.T) (*entitymanager.Manager, *fakeRecorder) {
 	t.Helper()
 	rec := &fakeRecorder{}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:           memstore.New(),
-		Meta:            parseMeta(t),
-		Templater:       nopTemplater{},
-		Audit:           audit.Nop{},
-		ACL:             acl.NopACL{},
-		Transitions:     transitions.NoTransitions(),
-		FieldGate:       entitymanager.AllowAllFieldGate{},
-		VersionRecorder: rec,
-		AnchorGuard:     entitymanager.NopAnchorGuard{},
+		Store:       memstore.New(),
+		Meta:        parseMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Observers: entitymanager.WriteObservers{
+			Versions: rec,
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

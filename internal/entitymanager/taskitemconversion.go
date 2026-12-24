@@ -363,7 +363,7 @@ func (c *TaskItemConverter) visibleTaskItemSource(
 // copy reader, or one that bypasses the ACL, sees the stored row.
 func (c *TaskItemConverter) seenTaskItemSource(ctx context.Context, source *entity.Entity) (*entity.Entity, error) {
 	m := c.m
-	reader := m.deps.CopyVisibility
+	reader := m.deps.Copies.Visibility
 	if reader == nil || m.bypassACL || m.cascadeWrite {
 		return source, nil
 	}

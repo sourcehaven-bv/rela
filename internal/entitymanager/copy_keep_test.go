@@ -53,7 +53,9 @@ func TestCopyKeep(t *testing.T) {
 		ACL:         acl.NopACL{},
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		CopyGuard:   allowGuard{allow: true},
+		Copies: entitymanager.CopyDeps{
+			Guard: allowGuard{allow: true},
+		},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

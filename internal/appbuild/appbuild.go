@@ -2877,37 +2877,45 @@ func buildEntityManager(
 		return nil, err
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		AliasRewriter: aliases,
-		Store:         st,
-		Meta:          base.meta,
-		Templater:     templater,
-		Audit:         base.cfg.Audit,
-		ACL:           resolvedACL,
-		Automations:   autoEngine,
-		Cascade:       cascadeRunner,
-		ScriptRunner: cascadeScriptRunner(base.cfg.ScriptEngine, readDeps, st, base.cfg.Audit,
-			base.worlds, pileWriter),
-		VersionRecorder:         versionRecorderFor(versions),
-		RelationVersionRecorder: relationVersionRecorderFor(versions),
-		Computed:                computedSet,
-		Transitions:             tw.Enforcer,
-		FieldGate:               fieldGate,
-		TransitionGuard:         tw.Guard,
-		TransitionGraph:         tw.Graph,
-		// The copy deps (TKT-WRLDAPI item 5). Before this, NONE of the three
-		// was wired in any deployment — so every guarded copy 403'd
-		// ("no guard is wired") and every copy's source read took the
-		// no-policy branch, which CopyReadGate's own godoc says must never
-		// happen on a deployment that has a policy.
-		//
-		// CopyGuard reuses tw.Guard: entitymanager.CopyGuard and
-		// transitions.PermissionGuard are the same shape ON PURPOSE, so a copy's
-		// `guard:` and a transition's ask the identical question of the
-		// identical implementation and cannot drift into asking different
-		// ones.
-		CopyGuard:      tw.Guard,
-		CopyReadGate:   tw.ReadGate,
-		CopyVisibility: tw.Visibility,
+		Observers: entitymanager.WriteObservers{
+			Aliases:          aliases,
+			Versions:         versionRecorderFor(versions),
+			RelationVersions: relationVersionRecorderFor(versions),
+		},
+		Store:     st,
+		Meta:      base.meta,
+		Templater: templater,
+		Audit:     base.cfg.Audit,
+		ACL:       resolvedACL,
+		Automation: entitymanager.AutomationDeps{
+			Engine:  autoEngine,
+			Cascade: cascadeRunner,
+			Scripts: cascadeScriptRunner(base.cfg.ScriptEngine, readDeps, st, base.cfg.Audit,
+				base.worlds, pileWriter),
+		},
+		Computed:    computedSet,
+		Transitions: tw.Enforcer,
+		FieldGate:   fieldGate,
+		TransitionChecks: entitymanager.TransitionChecks{
+			Guard: tw.Guard,
+			Graph: tw.Graph,
+		},
+		Copies: entitymanager.CopyDeps{
+			// The copy deps (TKT-WRLDAPI item 5). Before this, NONE of the three
+			// was wired in any deployment — so every guarded copy 403'd
+			// ("no guard is wired") and every copy's source read took the
+			// no-policy branch, which ReadGate's own godoc says must never
+			// happen on a deployment that has a policy.
+			//
+			// Guard reuses tw.Guard: entitymanager.CopyGuard and
+			// transitions.PermissionGuard are the same shape ON PURPOSE, so a copy's
+			// `guard:` and a transition's ask the identical question of the
+			// identical implementation and cannot drift into asking different
+			// ones.
+			Guard:      tw.Guard,
+			ReadGate:   tw.ReadGate,
+			Visibility: tw.Visibility,
+		},
 		// One lock instance shared with every attachment service built
 		// from this manager (entitymanager.AttachmentsOf), so the copy
 		// engine, face deletes and uploads exclude each other.

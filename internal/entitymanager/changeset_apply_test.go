@@ -271,10 +271,10 @@ func newApplyFixtureWith(t *testing.T, st store.Store, fields entitymanager.Fiel
 	}
 	f.mgr, err = entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: laneTemplater{}, Audit: f.aud, ACL: d,
-		Automations: engine, Cascade: runner, Transitions: machines, TransitionGraph: edgeCounts{reads},
+		Automation: entitymanager.AutomationDeps{Engine: engine, Cascade: runner}, Transitions: machines, TransitionChecks: entitymanager.TransitionChecks{Graph: edgeCounts{reads}},
 		FieldGate: fields, AnchorGuard: f.guard, ReservedIDs: reservedIDs{}, TxHooks: entitymanager.TxHooks{Save: f.hooks},
-		VersionRecorder: f.log, RelationVersionRecorder: f.log,
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, st),
+		Observers: entitymanager.WriteObservers{Versions: f.log, RelationVersions: f.log},
+		Copies:    entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: allowAllCopyVisibility(t, st)},
 	})
 	require.NoError(t, err)
 	f.cs, err = entitymanager.NewChangesets(f.mgr)

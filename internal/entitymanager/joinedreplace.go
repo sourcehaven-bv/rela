@@ -55,7 +55,7 @@ func PatchWithRelations(
 	if prepErr := rp.prepare(ctx); prepErr != nil {
 		return nil, nil, &JoinedRelationError{Err: prepErr}
 	}
-	ids, err := lineageIDs(ctx, m.deps.RelationVersionRecorder, rp.removes)
+	ids, err := lineageIDs(ctx, m.deps.Observers.RelationVersions, rp.removes)
 	if err != nil {
 		return nil, nil, err
 	}

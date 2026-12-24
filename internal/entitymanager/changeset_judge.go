@@ -201,7 +201,7 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) (bool, error
 		a.refuseRow(u.foldedRow, err)
 	}
 	deps := a.m.deps
-	err = deps.Transitions.EnforceUpdate(ctx, stored, updated, deps.TransitionGuard, deps.TransitionGraph)
+	err = deps.Transitions.EnforceUpdate(ctx, stored, updated, deps.TransitionChecks.Guard, deps.TransitionChecks.Graph)
 	if errors.Is(err, transitions.ErrGuardDenied) {
 		refused := u.blame(err)
 		err = a.m.mapTransitionError(ctx, acl.NewEntitySubject(updated.Type, updated.ID, updated.Face), err)

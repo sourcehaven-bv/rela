@@ -326,7 +326,7 @@ func (r *conversionRun) rename() *familyRename {
 	for src, dst := range p.faceMap {
 		rn.prevFaces[dst] = src
 	}
-	if m.deps.RelationVersionRecorder != nil {
+	if m.deps.Observers.RelationVersions != nil {
 		rn.preRenameRels = p.kept
 	}
 	rn.rewritten = r.rewritten
@@ -371,7 +371,7 @@ func (r *conversionRun) record(ctx context.Context, lineage map[entity.RelationK
 	oldID, newID := r.req.SourceID, r.newID
 	rows, readErr := familyRows(ctx, m.deps.Store, newID)
 	r.rename().record(ctx, rows)
-	notifyAliasesOfFaceMoves(ctx, m.deps.AliasRewriter, p.def.To, newID, p.faceMap)
+	m.deps.Observers.facesMoved(ctx, p.def.To, newID, p.faceMap)
 
 	trigger := "convert-entity:" + oldID + "->" + newID
 	for _, rel := range r.removed {

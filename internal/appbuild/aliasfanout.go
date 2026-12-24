@@ -12,7 +12,7 @@ import (
 // aliasFanout dispatches one identity-change notification to several
 // subscribers.
 //
-// [entitymanager.Deps.AliasRewriter] is a single field because it was
+// [entitymanager.WriteObservers.Aliases] is a single field because it was
 // introduced for a single consumer (the CalDAV alias service). More than one
 // subsystem now holds references BY ENTITY ID — comments are keyed on the
 // target's id too — and both must learn about a rename. Fanning out here keeps
@@ -37,8 +37,8 @@ var (
 
 // newAliasFanout returns a rewriter over the non-nil subscribers.
 //
-// Nil: returns nil when nothing subscribes, so the Manager's `if
-// AliasRewriter == nil` fast path still applies and an unused hook costs
+// Nil: returns nil when nothing subscribes, so the nil fast path of
+// [entitymanager.WriteObservers] still applies and an unused hook costs
 // nothing. Returns the single subscriber unwrapped when there is exactly one,
 // keeping the common case free of an indirection.
 //
