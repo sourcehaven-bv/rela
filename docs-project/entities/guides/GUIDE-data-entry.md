@@ -1298,8 +1298,29 @@ Each entry in `relations:` configures a relation picker:
 | `help`         | string | Help text shown below the picker (Markdown; see [Help texts](#help-texts)) |
 | `hint`         | string | Longer help behind an info button next to the label (Markdown) |
 | `required`     | bool   | At least one relation must be selected                         |
+| `default`      | string | Entity that a new item starts with: an entity id, or `$user` (see below) |
 | `widget`       | string | `"select"`, `"multi-select"`, `"cards"`, or `"search"` (auto-detected) |
 | `properties`   | list   | Editable properties on the relation (only with `cards` widget) |
+
+**Default:** `default: $user` starts a new item with a link to the signed-in
+user's entity. An entity id starts it with that entity. The user can change or
+remove the link before saving.
+
+```yaml
+relations:
+  - relation: has_owner
+    default: $user
+```
+
+`$user` needs `user_entity_type` in `acl.yaml`. The field starts empty when:
+
+- the user has no entity;
+- the entity does not exist, or the user may not read it;
+- the entity's type does not fit the field.
+
+Only an outgoing relation takes a default, and only one field per relation in a
+form. The id cannot name a face. Editing an existing item never applies the
+default, and saving checks the user's rights as always.
 
 **Relation widget types:**
 
@@ -8717,25 +8738,40 @@ exist, or a relation that does not start at the item type.
 
 ### Quick entry (`ui.deck.quick_entry`)
 
-`ui.deck.quick_entry` opens one create form from anywhere. Use it to capture
-a new item without leaving what you are doing.
+`ui.deck.quick_entry` lets users create items from anywhere with one line of
+text. Name one or more targets. Each target is a create form with a prefix:
 
 ```yaml
 ui:
   deck:
     quick_entry:
-      form: todo-form            # a create form
-      list: inbox                # optional: the list whose assign fills the form
+      targets:
+        - prefix: task             # one unique word; case does not count
+          form: create_task_quick  # a create form
+          list: inbox              # optional: the list whose assign fills the form
+        - prefix: idea
+          form: create_idea_quick
       shortcut: CmdOrCtrl+Shift+Space   # optional, desktop app only
 ```
 
-- In the browser, press `q` on any page, or open `/quick`. After a save the
-  form shows a message and opens empty again.
+With a single target, `form:` and `list:` can stand directly under
+`quick_entry:`, without `targets:` and without a prefix.
+
+- In the command palette (`Cmd+K` or `Ctrl+K`), `task: buy milk` and Enter
+  create a task named "buy milk". Shift+Enter opens the filled form instead.
+- Press `q` on any page, or open `/quick`, to start directly in create mode.
+  Text without a prefix goes to the first target.
+- Enter also opens the form when it cannot save the item as the form would, for
+  example when a required field is still empty.
+- A target whose type the user may not create is not shown.
 - In the desktop app, the shortcut works even when another application is in
   front. It opens a small window on the active project. The window closes
-  after a save. Pressing the shortcut again brings an open window to the
-  front. When you switch projects, the shortcut moves to the new project and
-  an open window closes.
+  after a save, unless there is a warning to read. Pressing the shortcut again
+  brings an open window to the front. When you switch projects, the shortcut
+  moves to the new project and an open window closes.
+
+The palette also finds the lists and pages in the user's sidebar, offers a "New"
+entry per target, and shows the `toolbar_actions` of those lists.
 
 When `list:` is set, the form is filled in with that list's `assign`, so a new
 item lands in the list. The list must have an `assign` block and the same
