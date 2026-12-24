@@ -5,7 +5,8 @@ title: Decompose god-object types flagged by plimsoll (App, Runtime, FSStore, Se
 kind: refactor
 priority: medium
 effort: l
-status: backlog
+completed: "2026-12-24"
+status: done
 ---
 
 We added the [plimsoll](https://github.com/sourcehaven-bv/plimsoll) god-object
@@ -21,28 +22,13 @@ Nothing failed when `App` grew its 200th method. (Root cause from the sync
 read-ACL review: the same "convention, not enforcement" gap.) plimsoll is the
 structural brake; this ticket is the cleanup of the debt that accrued before it.
 
-## Current offenders (develop e0187047, 2026-09-04, directives stripped)
+## Outcome (2026-12-24)
 
-| Type | Now | Line | Directive |
-| --- | --- | --- | --- |
-| `dataentry.App` | 87 methods | 40 | app.go:172 |
-| `fsstore.FSStore` | 92 methods / 36 exported | 40 / 20 | fsstore.go:159-160 |
-| `lua.Runtime` | 46 methods | 40 | runtime.go:102 |
-| `metamodel.Metamodel` | 32 exported | 20 | types.go:22 |
-| `metamodel.EntityDef` | 24 exported | 20 | types.go:278 |
-| `appbuild.Services` | 30 exported | 20 | appbuild.go:100 |
-| `cli.CLI` | 47 exported fields | 20 | kong.go:70 |
-| `dataentryconfig.Config` | 22 exported fields | 20 | config.go:93 |
-| `memstore` / `pgstore` / `sqlitestore` | 50/32, 51/42, 53/32 | required-interface exception | — |
-
-Dead directives (type already under the line): `internal/docs/runtime.go:87`
-(29) and `internal/mcp/server.go:214` (25).
-
-**Ratchet regression.** The worlds feature (#1452) RAISED directives instead of
-holding them: fsstore 81→92 / 33→36, memstore 43→50, sqlitestore 43→53, pgstore
-49→52 / 39→42, app 86→87. Exported bumps are legitimate (`store.Store` grew);
-the total-method bumps are the ratchet being defeated by a large feature PR. A
-directive bump in a feature PR should be a review flag.
+Every type fits the default lines and all `//plimsoll:max-*` directives are
+deleted. The two exceptions listed under "Settled" below (store backends and
+`dataentryconfig.Config`) were split after all, so AGENTS.md now allows no
+exemptions. The rest of this ticket is the earlier plan, kept as history. Linked
+sub-tickets that are still open have goals of their own beyond the counts.
 
 ## Plan (2026-09-04) — one PR per ticket, real abstractions only
 
@@ -106,7 +92,7 @@ syntax-preserving) + replace the package-level invocation globals with a bound
 cites a directive Manager doesn't have; worldneighbors.go:85 cites 104), and the
 two settled exceptions below.
 
-## Settled: not offenders to fix
+## Settled in September: not offenders to fix (superseded)
 
 - **Store backends.** Exported surplus over `store.Store` + optional
 capabilities: memstore 0, sqlitestore 1, fsstore 3, pgstore 7 — all consumed

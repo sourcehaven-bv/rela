@@ -71,11 +71,9 @@ type rawStateStore interface {
 // rawStateStoreFor discovers a backend's shared state handle.
 //
 // It calls pgstore.StateStoreFor rather than asserting a method on the store,
-// because obtaining the handle must NOT become a Store method: pgstore.Store
-// carries a pinned plimsoll line and an explicit warning that a further
-// capability accessor must not raise it. The package function is that
-// warning's answer, and this keeps the wiring honest about it — the *return*
-// is now an interface, so nothing downstream names a pgstore type.
+// because obtaining the handle must NOT become a Store method: it is not part
+// of the store contract. The *return* is an interface, so nothing downstream
+// names a pgstore type.
 //
 // Nil: returns a genuinely nil interface, never a typed nil, so the caller's
 // fallback to the filesystem KV engages.
