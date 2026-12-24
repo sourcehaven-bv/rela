@@ -102,8 +102,8 @@ Decoding JSON with wrong types gives the same error text before and after.
 
 **Risks:**
 
-A composite literal in rela-deck that sets a moved field would stop compiling.
-rela-deck `develop` has none.
+Unkeyed literals and code that reflects over direct fields break; keyed
+literals still compile with Go 1.27.
 
 ## Documentation Planning
 
