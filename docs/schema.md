@@ -1142,7 +1142,8 @@ The first one of 2027 gets `INV/2027/0001`.
 
 rela assigns the number, so nobody else can:
 
-- A create or a change that sets the number is refused.
+- On create, leave the number out. On a full update, omit it or return the
+  stored value unchanged. rela refuses a different number.
 - A clone, a copy to a new entity and a conversion each get a number of their
   own. Restoring an old version keeps the current number.
 - A dry run or a proposed change uses no number. The number is assigned when
@@ -1154,7 +1155,9 @@ still unset in a dry run and when rela first checks a create, so give it a
 fallback: `(entity.number or "") .. " " .. entity.title`.
 
 An import may bring its own numbers. When the next number is already in use,
-rela continues after the highest one. It ignores numbers of more than 15 digits.
+rela continues after the highest one.
+The search ignores numbers with more than
+30 digits in total or more than 15 significant digits.
 
 What happens to a number after its entity is deleted depends on the storage:
 
@@ -1171,12 +1174,13 @@ A sequence needs `type: string`. It cannot be combined with `required`,
 cannot have one. Text next to `{number}` may not be a digit, so
 `{year}{number}` is refused and `{year}-{number}` is fine.
 
-A number says how many entities came before it. Do not show it to readers who
-must not learn that, or hide it with `visible:`.
+A number can reveal how many entities came before it. Use `visible:` to hide
+the field from readers who must not see the number.
 
-Changing the format affects new entities only. In a project of Markdown files the
-number then starts again at 1. To number entities that already
-exist, use the [`assign_sequence`](data-migration.md) migration step.
+Changing the format affects new entities only. In a project of Markdown
+files, rela starts at 1 if no stored numbers match the new format.
+To number entities that already exist, use the
+[`assign_sequence`](data-migration.md) migration step.
 
 ### Roll-up properties
 
