@@ -53,7 +53,7 @@ func validateKanbanQuickAdd(
 			"%s: needs a title property; set card.title or a display_property on %q", prefix, kanban.EntityType))
 	case !ok:
 		errs = append(errs, fmt.Sprintf("%s: title property %q is not a property of %q", prefix, title, kanban.EntityType))
-	case titleDef.Computed != "" || titleDef.Rollup != nil:
+	case titleDef.IsDerived():
 		errs = append(errs, fmt.Sprintf("%s: title property %q is computed, so a card cannot set it", prefix, title))
 	}
 

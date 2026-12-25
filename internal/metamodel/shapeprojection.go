@@ -86,6 +86,9 @@ type PropertyShape struct {
 	// Computed changes affect already-materialized values and therefore take
 	// part in shape identity even though bulk recomputation is operator-driven.
 	Computed string `json:"computed,omitempty"`
+	// Sequence is the declaration of a sequence property (TKT-YGCBXGR).
+	// Stored numbers keep the format they were given.
+	Sequence *SequenceDef `json:"sequence,omitempty"`
 	// System is an external ref's system (TKT-SM20FG). Stored ids belong to
 	// one system, so moving a property to another system re-means every
 	// stored value: a needs-migration change.
@@ -183,6 +186,10 @@ func propertyShape(p PropertyDef) PropertyShape {
 		Computed: p.Computed,
 		System:   p.System,
 	}
+	if p.Sequence != nil {
+		seq := p.Sequence.canonical()
+		ps.Sequence = &seq
+	}
 	if len(p.Values) > 0 {
 		ps.Values = append([]string(nil), p.Values...)
 	}
@@ -277,6 +284,12 @@ func hashPropertyShapes(h *projectionHasher, props map[string]PropertyShape) {
 		if ps.System != "" {
 			h.tag('R')
 			h.str(ps.System)
+		}
+		if ps.Sequence != nil {
+			h.tag('Q')
+			h.str(ps.Sequence.Format)
+			h.str(ps.Sequence.Reset)
+			h.str(ps.Sequence.TimeZone)
 		}
 		if ps.Rows != nil {
 			h.tag('W')

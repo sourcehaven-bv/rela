@@ -23,3 +23,16 @@ func TestPropertySchemas_IntegerRange(t *testing.T) {
 		t.Errorf("file max surfaced as a value bound: %d", *got["files"].Max)
 	}
 }
+
+// TestPropertySchemas_Sequence pins that the schema tool marks a number that
+// rela assigns, so an agent leaves it out of a create (TKT-YGCBXGR).
+func TestPropertySchemas_Sequence(t *testing.T) {
+	h := schemaResourceHandler{meta: &metamodel.Metamodel{}}
+	got := h.propertySchemas(map[string]metamodel.PropertyDef{
+		"number": {Type: metamodel.PropertyTypeString, Sequence: &metamodel.SequenceDef{Format: "{number}"}},
+		"title":  {Type: metamodel.PropertyTypeString},
+	})
+	if !got["number"].Sequence || got["title"].Sequence {
+		t.Errorf("sequence flags = %v, %v; want true, false", got["number"].Sequence, got["title"].Sequence)
+	}
+}

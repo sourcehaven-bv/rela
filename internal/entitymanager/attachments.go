@@ -330,7 +330,7 @@ func familyReferences(family []*entity.Entity, prop, key string) bool {
 // External refs of a live face are carried the same way, because a restore
 // must not move a sync link (TKT-SM20FG). A re-created face keeps the
 // snapshot's ref; the unique check refuses it when another entity holds the
-// id now.
+// id now. The number of a sequence property follows the same rule.
 func CarryFileValues(
 	meta *metamodel.Metamodel, entityType string, props map[string]any, live *entity.Entity,
 ) map[string]any {
@@ -348,7 +348,9 @@ func CarryFileValues(
 	if live == nil {
 		return out
 	}
-	for _, prop := range metamodel.ExternalRefPropertyNames(meta, entityType) {
+	kept := append(metamodel.ExternalRefPropertyNames(meta, entityType),
+		metamodel.SequencePropertyNames(meta, entityType)...)
+	for _, prop := range kept {
 		delete(out, prop)
 		if v, ok := live.Properties[prop]; ok {
 			out[prop] = v

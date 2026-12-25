@@ -291,7 +291,7 @@ func validateTaskItemTarget(d TaskItemConversionDef, to EntityDef, bad conversio
 	slices.Sort(keys)
 	for _, key := range keys {
 		property := to.Properties[key]
-		if property.Computed != "" || property.Type != PropertyTypeFile && property.Type != PropertyTypeExternalRef {
+		if property.IsDerived() || property.Type != PropertyTypeFile && property.Type != PropertyTypeExternalRef {
 			continue
 		}
 		if _, mapped := d.Fields[key]; mapped && property.Type == PropertyTypeFile {

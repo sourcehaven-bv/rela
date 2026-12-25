@@ -99,6 +99,7 @@ func toV1PropertyDef(meta *metamodel.Metamodel, propDef metamodel.PropertyDef) v
 		Max:         propDef.Max,
 		Scale:       propDef.Scale,
 		System:      propDef.System,
+		IsSequence:  propDef.Sequence != nil,
 	}
 	if r := propDef.Rows; r != nil {
 		pd.Rows = &v1.RowsDef{Max: r.Max, Fields: make(map[string]v1.PropertyDef, len(r.Fields))}

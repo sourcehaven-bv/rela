@@ -205,6 +205,7 @@ func TestDBImportFS_SQLiteTablesAreAccounted(t *testing.T) {
 		"flow_runs":          "copied: unfinished runs, with their headers",
 		"flow_definitions":   "copied: the definition of each copied run's version",
 		"records":            "copied: every row of a declared record type",
+		"sequence_counters":  "nothing to copy: the fs tier keeps no counters, and a create counts on from the stored values",
 		"record_groups":      "copied: the ledger group claims of the copied rows",
 	}
 	// The full-text index, FTS5's shadow tables and the backlink fan-out are

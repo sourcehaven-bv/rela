@@ -178,7 +178,7 @@ func conversionTargetID(
 
 // buildTargets returns the target row of every source row, checked as a
 // create would be: the field gate on the caller's values, then computed
-// fields, validation, write-enforced rules and `unique:`.
+// fields, sequence numbers, validation, write-enforced rules and `unique:`.
 func (r *conversionRun) buildTargets(ctx context.Context, view store.Store, newID string) ([]*entity.Entity, error) {
 	m, p, req := r.c.m, r.plan, r.req
 	d := p.def
@@ -218,6 +218,13 @@ func (r *conversionRun) buildTargets(ctx context.Context, view store.Store, newI
 		validation := metamodel.NewValidator(m.deps.Meta).ValidateEntity(target.ID, target.Type, target.Properties)
 		if hard, _ := partitionValidationErrors(m.deps.ValidationMode, validation); len(hard) > 0 {
 			return nil, newValidationError(hard)
+		}
+		numbers, _, err := assignSequences(ctx, m.deps, view, target)
+		if err != nil {
+			return nil, err
+		}
+		if err := numbers.advance(ctx, view); err != nil {
+			return nil, err
 		}
 		if err := checkWriteRules(ctx, m.deps, target); err != nil {
 			return nil, err

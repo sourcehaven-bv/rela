@@ -3385,7 +3385,7 @@ func elevatedTypeErrors(id, key string, props []string, meta *metamodel.Metamode
 		case !declared:
 			errs = append(errs, fmt.Sprintf(
 				"actions: %q elevated_updates property %q is not declared on entity type %q", id, p, typ))
-		case pd.Computed != "" || pd.Rollup != nil ||
+		case pd.IsDerived() ||
 			pd.Type == metamodel.PropertyTypeFile || pd.Type == metamodel.PropertyTypeExternalRef:
 			errs = append(errs, fmt.Sprintf(
 				"actions: %q elevated_updates property %q of %q cannot be written by an update", id, p, typ))

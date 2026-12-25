@@ -190,6 +190,7 @@ recovery mechanism, so a step that finds nothing left to do does nothing.
 | `map_values: {entity, property, mapping}` | remaps enum values (scalar and list properties); unmapped values are left and reported |
 | `set_default: {entity, property, value, only_missing}` | backfills a value (`only_missing` defaults to true) |
 | `recompute_computed: {entity}` | recomputes all materialized computed properties for an entity type in dependency order |
+| `assign_sequence: {entity, property, date_property?}` | gives a number to every entity without one, for a new [sequence property](schema.md#sequence-properties). The order is that of `date_property`, then the id, and the date also decides the period. `date_property` is required when the format has a date. Entities without a readable date get no number and are reported |
 | `convert: {entity, property, to_type, from_format?, to_format?}` | coerces values to `string`/`integer`/`decimal`/`boolean`/`date`/`datetime`, restructuring scalar↔list to match the schema; unconvertible values are **left in place** and reported |
 | `canonicalize_dates: {entity?}` | rewrites every value of a `date` property in the default `YYYY-MM-DD` format as that form, taking the UTC day of a timestamp (`2026-12-04T23:00:00-05:00` becomes `2026-12-05`); without `entity` it covers every type. Values it cannot read, such as `TBD`, are **left in place** and reported. Run it once on data written before rela stored dates in this form, so filters compare those values too |
 | `drop_property: {entity, property}` | deletes orphaned values (only for properties the new schema no longer declares) |
@@ -207,6 +208,10 @@ the operator consent — but the generator only ever emits them commented out.
 Adding or changing a computed property emits one active
 `recompute_computed` step per affected entity type. The step refreshes the
 whole graph, so dependent computed properties cannot retain stale values.
+Adding a sequence property emits an `assign_sequence` step with a guessed
+`date_property`. If the property may replace an older one, the rename comes
+first, so existing numbers are kept. Renaming a sequence property or its entity type also moves the
+last number given out.
 
 ### Splitting a type
 

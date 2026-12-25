@@ -502,6 +502,8 @@ func llmUnsettable(pd metamodel.PropertyDef) string {
 		return "it is computed"
 	case pd.Rollup != nil:
 		return "it is a rollup"
+	case pd.Sequence != nil:
+		return "it is a sequence"
 	case pd.Type == metamodel.PropertyTypeFile:
 		return "it is a file"
 	case pd.Type == metamodel.PropertyTypeExternalRef:

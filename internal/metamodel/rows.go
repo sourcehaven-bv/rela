@@ -95,7 +95,7 @@ func validateRowsOptions(schemaName, propName string, p PropertyDef, m *Metamode
 		return []string{at + ": type \"rows\" needs a 'rows' block with max and fields"}
 	}
 	var errs []string
-	if p.List || p.Unique || p.Computed != "" || p.Rollup != nil || p.Default != "" || p.Display != nil ||
+	if p.List || p.Unique || p.IsDerived() || p.Default != "" || p.Display != nil ||
 		p.Min != nil || p.Max != nil || p.Scale != nil || len(p.Values) > 0 {
 
 		errs = append(errs, at+": a rows property takes only label, description, required and rows")

@@ -12,7 +12,7 @@ import (
 // schemaVersion is the shape of the tables this binary expects. Bump it
 // whenever schemaSQL changes shape, and append the step that carries an
 // existing database forward to [migrations].
-const schemaVersion = 47
+const schemaVersion = 48
 
 // SchemaVersion reports the table shape this binary expects, so the CLI can
 // show a real number rather than prose.
@@ -445,6 +445,13 @@ var migrations = []migration{
 		// A new table; older records have no values.
 		to:    47,
 		apply: sqlSteps(auditValuesDDL),
+	},
+	{
+		// v47 → v48: the last number of each sequence property (TKT-YGCBXGR).
+		// A new table; a sequence without a row counts on from the stored
+		// values.
+		to:    48,
+		apply: sqlSteps(sequenceCountersDDL),
 	},
 }
 

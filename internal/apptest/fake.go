@@ -210,7 +210,7 @@ func (g *faker) fill(entityType string, props map[string]any) ([]string, error) 
 	slices.Sort(names)
 	for _, name := range names {
 		pd := def.Properties[name]
-		if _, set := props[name]; set || !pd.Required || pd.Computed != "" || pd.Rollup != nil {
+		if _, set := props[name]; set || !pd.Required || pd.IsDerived() {
 			continue
 		}
 		// The declared default first: a state machine's initial value is the

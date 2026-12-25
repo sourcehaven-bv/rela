@@ -9,6 +9,7 @@ import (
 
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -116,7 +117,8 @@ func restoreRecreate(a *App,
 	target.Content = snap.Content
 	target.Properties = entitymanager.CarryFileValues(a.Meta(), snap.Type, snap.Properties, nil)
 
-	if denial := a.affordances.validateCreateFieldWrite(ctx, target, target.Properties); denial != nil {
+	authored := authoredProps(a.Meta(), snap.Type, target.Properties)
+	if denial := a.affordances.validateCreateFieldWrite(ctx, target, authored); denial != nil {
 		a.denyAffordance(ctx, w, r, target, *denial)
 		return
 	}
@@ -126,6 +128,19 @@ func restoreRecreate(a *App,
 		return
 	}
 	writeRestoreResult(a, w, r, target, snap.Version, snap.Type)
+}
+
+// authoredProps returns props without the values that rela itself sets, such
+// as a sequence number. Nobody may write those, so a restore that asked for
+// them would always be refused. They come from rela's own snapshot.
+func authoredProps(meta *metamodel.Metamodel, typeName string, props map[string]any) map[string]any {
+	def, ok := meta.GetEntityDef(typeName)
+	if !ok {
+		return props
+	}
+	out := maps.Clone(props)
+	maps.DeleteFunc(out, func(name string, _ any) bool { return def.Properties[name].IsDerived() })
+	return out
 }
 
 // writeRestoreWriteError maps a failed restore write. A row that appeared or
