@@ -164,12 +164,13 @@ func TestGenerate_KeepsReplacedNumbers(t *testing.T) {
 }
 
 func TestRenameMovesSequenceCounters(t *testing.T) {
-	for _, b := range readBackends() {
+	backends := append([]backendCase{{"sqlitestore", openSQLiteStore}}, pgBackend()...)
+	for _, b := range backends {
 		t.Run(b.name, func(t *testing.T) {
 			st := b.open(t)
 			p, ok := st.(store.SequenceProvider)
 			if !ok {
-				t.Skip("no counters")
+				t.Fatal("durable store must implement store.SequenceProvider")
 			}
 			key := store.SequenceKey{Type: "task", Property: "a"}
 			if err := p.Sequences().Advance(t.Context(), key, 9); err != nil {
