@@ -320,8 +320,8 @@ var errRoomClosed = errors.New("ygo/websocket: room closed")
 
 // applyToRoom applies update to the room's document and reports whether the
 // room already held all of it. Exceeding MaxPendingItems rejects the update
-// before integration. A malformed delete set can still fail after items have
-// integrated. In that case peers receive only what landed. If MaxIntegrateScan
+// before integration. On partial failure peers receive what the room kept,
+// including newly parked entries and delete ranges. If MaxIntegrateScan
 // stops a partially applied update, ask for the rest once per SyncStep2.
 func (p *peer) applyToRoom(update []byte) (bool, error) {
 	rm := p.room
