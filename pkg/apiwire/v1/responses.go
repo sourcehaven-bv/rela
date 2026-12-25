@@ -889,9 +889,9 @@ type PropertyDef struct {
 	// System names the external system of an `external_ref` property
 	// (TKT-SM20FG). The value is read-only on every interactive surface.
 	System string `json:"system,omitempty"`
-	// Sequence marks a number that the server assigns on create
+	// IsSequence marks a number that the server assigns on create
 	// (TKT-YGCBXGR). A create leaves it out and the value is read-only.
-	Sequence bool `json:"sequence,omitempty"`
+	IsSequence bool `json:"sequence,omitempty"`
 	// Display is the property's display format, such as a currency
 	// (TKT-SVLQQ6) or a link (TKT-0101IO4). The SPA applies it wherever it
 	// renders the value. Omitted when unset.

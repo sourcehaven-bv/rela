@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -40,7 +41,18 @@ func TestToV1PropertyDef_Display(t *testing.T) {
 // The SPA learns which property the server numbers (TKT-YGCBXGR).
 func TestToV1PropertyDef_Sequence(t *testing.T) {
 	pd := metamodel.PropertyDef{Type: metamodel.PropertyTypeString, Sequence: &metamodel.SequenceDef{Format: "{number}"}}
-	if !toV1PropertyDef(&metamodel.Metamodel{}, pd).Sequence {
-		t.Error("sequence is not on the wire")
+	got := toV1PropertyDef(&metamodel.Metamodel{}, pd)
+	if !got.IsSequence {
+		t.Error("sequence flag is unset")
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Sequence bool `json:"sequence"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil || !wire.Sequence {
+		t.Fatalf("expected sequence=true on the wire, got %s (error %v)", data, err)
 	}
 }
