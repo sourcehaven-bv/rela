@@ -1,7 +1,7 @@
 # ygows
 
 A fork of the WebSocket relay in
-[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.64.0, with
+[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.65.0, with
 the internal packages it needs (`relaylane`, `roomname`, `updatecheck`). The
 upstream `crdt`, `sync`, `awareness`, `encoding`, `persistence` and `cluster`
 packages are still imported from `github.com/reearth/ygo`. The code is under
@@ -22,7 +22,9 @@ applied:
 - **1** when the room fully applied the update.
 - **0** when it did not. An update that overflows `MaxPendingItems` is refused
   before it changes the room. An update that fails to decode partway still sends
-  the part that integrated to the other peers. If an optional
+  the changes the room kept, including newly parked entries, to the other
+  peers. A partial cluster update also reaches local peers, even when the
+  retained part exceeds `MaxUpdateBytes`. If an optional
   `MaxIntegrateScan` limit stops an update after partial integration, the
   server broadcasts what landed and requests the rest via SyncStep1.
   The default is unlimited.
