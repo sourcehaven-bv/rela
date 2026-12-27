@@ -291,6 +291,8 @@ func unsetSchemaErrors(meta *metamodel.Metamodel, r Rule) []string {
 					"%s has state machine %q on %q; removing it is not a declared transition", at, prop.Type, t))
 			case prop.Computed != "":
 				errs = append(errs, fmt.Sprintf("%s is computed on %q; its value is derived on every write", at, t))
+			case prop.Sequence != nil:
+				errs = append(errs, fmt.Sprintf("%s is a sequence on %q; its value never changes", at, t))
 			case slices.Contains(metamodel.FileProperties(meta, t), a.Unset):
 				errs = append(errs, fmt.Sprintf(
 					"%s is a file property of %q; file values change only through the attachments API", at, t))

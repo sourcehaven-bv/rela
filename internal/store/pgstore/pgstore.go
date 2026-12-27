@@ -106,6 +106,7 @@ type Store struct {
 
 var (
 	_ store.Store                   = (*Store)(nil)
+	_ store.SequenceProvider        = (*Store)(nil)
 	_ store.BulkMigrator            = (*Store)(nil)
 	_ store.DerivedSchemaReconciler = (*Store)(nil)
 	_ store.FamilyReplacer          = (*Store)(nil)

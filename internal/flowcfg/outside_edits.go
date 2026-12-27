@@ -194,7 +194,7 @@ func (l editLoader) level(key string, raw *rawEditLevel, subject string) editLev
 		case !declared:
 			l.add(pk, fmt.Sprintf("%s has no property %q", subject, name))
 			continue
-		case pd.Computed != "" || pd.Rollup != nil:
+		case pd.IsDerived():
 			l.add(pk, fmt.Sprintf("%s.%s is derived; nobody writes it", subject, name))
 			continue
 		case metamodel.IsReservedName(name):

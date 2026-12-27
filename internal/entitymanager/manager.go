@@ -327,7 +327,7 @@ type Deps struct {
 
 	// Clock is the clock behind `{{now}}` and `{{today}}` in copy and
 	// conversion templates, computed properties compiled here when Computed
-	// is nil, and today() in `enforce: write` rules. Audit and version
+	// is nil, sequence numbers, and today() in `enforce: write` rules. Audit and version
 	// stamps do not read it: they record when a write really happened.
 	//
 	// Nil: accepted — the wall clock.

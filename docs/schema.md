@@ -930,6 +930,7 @@ entities:
 | `list: true`     | Allow multiple values (multi-select for enum types)                                   |
 | `computed`       | Pure entity-local expression materialized on every write; the property is read-only   |
 | `rollup`         | Summary of related entities, computed on read per reader; see [Roll-up properties](#roll-up-properties) |
+| `sequence`       | A number such as `INV/2026/0042` that rela assigns on create; see [Sequence properties](#sequence-properties) |
 | `unique: true`   | Natural key: no two entities of the type may share a non-empty value (write-time 422; find pre-existing dups with `rela analyze unique`). On a type declaring `faces:` the constraint holds **per face**: two entities may not share a value within one face, while two faces of the same entity never collide with each other. Only for string-valued properties (`string`, `date`, `datetime`, `enum`, custom types) — not `list`, and not `integer`/`decimal`/`boolean`/`file`. On the PostgreSQL backend this is additionally enforced by an automatically-maintained database index, so it holds even under concurrent writers ([details](postgres-backend.md#derived-schema-unique-constraints)). |
 | `min` / `max`    | For `integer` and `decimal` properties: the lowest and highest allowed value, inclusive (see [Integer ranges](#integer-ranges-min-and-max)) |
 | `scale`          | For `decimal` properties: the most digits allowed after the point (see [Decimal numbers](#decimal-numbers)) |
@@ -1112,6 +1113,74 @@ Computed expressions run against the raw write candidate, including properties
 that may be hidden from a reader by field ACL. Treat the computed property's own
 visibility as a disclosure decision: a broadly visible derived value can reveal
 information about a more restricted source field.
+
+### Sequence properties
+
+A sequence property holds a number that rela gives to an entity when it is
+created, such as an invoice number:
+
+```yaml
+entities:
+  invoice:
+    properties:
+      number:
+        type: string
+        sequence:
+          format: "INV/{year}/{number:4}"
+          reset: year
+          time_zone: Europe/Amsterdam
+```
+
+The first invoice of 2026 gets `INV/2026/0001`, the next one `INV/2026/0002`.
+The first one of 2027 gets `INV/2027/0001`.
+
+| Option | Meaning |
+|---|---|
+| `format` | Required. Text with one `{number}`, or `{number:4}` for at least four digits. It also holds the date parts of the `reset` period: `{year}`, `{month}` and `{day}`, the date of creation. |
+| `reset` | When the number starts again at 1: `never` (default), `year`, `month` or `day`. The format must show exactly that period, so `month` needs `{year}` and `{month}`, and `never` has no date. |
+| `time_zone` | The time zone that decides the date, such as `Europe/Amsterdam`. The default is UTC. |
+
+rela assigns the number, so nobody else can:
+
+- On create, leave the number out. On a full update, omit it or return the
+  stored value unchanged. rela refuses a different number.
+- A clone, a copy to a new entity and a conversion each get a number of their
+  own. Restoring an old version keeps the current number.
+- A dry run or a proposed change uses no number. The number is assigned when
+  the change is applied.
+- A number is unique within its type without `unique: true`.
+
+A [computed property](#computed-properties) may read the number. The number is
+still unset in a dry run and when rela first checks a create, so give it a
+fallback: `(entity.number or "") .. " " .. entity.title`.
+
+An import may bring its own numbers. When the next number is already in use,
+rela continues after the highest one.
+The search ignores numbers with more than
+30 digits in total or more than 15 significant digits.
+
+What happens to a number after its entity is deleted depends on the storage:
+
+- **PostgreSQL and SQLite** remember the last number, so it does not return. A
+  create that fails uses no number. The numbers therefore have no gaps when
+  they are given out; deleting an entity does leave one.
+- **Markdown files** keep no record. The next number is one more than the
+  highest number in the files, so deleting the newest entity frees its number.
+  Two branches can give out the same number; `rela analyze unique` finds this
+  after a merge.
+
+A sequence needs `type: string`. It cannot be combined with `required`,
+`default`, `format`, `list`, `values`, `computed` or `rollup`, and a type with `faces:`
+cannot have one. Text next to `{number}` may not be a digit, so
+`{year}{number}` is refused and `{year}-{number}` is fine.
+
+A number can reveal how many entities came before it. Use `visible:` to hide
+the field from readers who must not see the number.
+
+Changing the format affects new entities only. In a project of Markdown
+files, rela starts at 1 if no stored numbers match the new format.
+To number entities that already exist, use the
+[`assign_sequence`](data-migration.md) migration step.
 
 ### Roll-up properties
 
@@ -3016,7 +3085,7 @@ The loader refuses a copy definition that:
   type does not declare;
 - declares `set:` without `fields: all`, or sets a property the target type
   does not declare, a property under `keep:`, a file property, an external
-  ref, or a computed or rollup property;
+  ref, or a computed, rollup or sequence property;
 - uses `fields: all` on a copy into a different entity. That copy reads
   through the caller's visibility, so copying every field would write a
   redacted entity;

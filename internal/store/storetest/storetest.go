@@ -104,6 +104,11 @@ type Capabilities struct {
 	// rename instead. [RunRetiredIDTests] checks the declaration either way.
 	RetiredIDs bool
 
+	// Sequences declares that the backend implements
+	// [store.SequenceProvider], so a number given out does not return
+	// (TKT-YGCBXGR).
+	Sequences bool
+
 	// StoredElements reads the reconciliation elements the backend stores on
 	// its rows (TKT-1G2XR1R). Setting it runs [RunElementTests]. Backends
 	// that compute elements on read leave it nil.
@@ -276,6 +281,7 @@ func RunAll(t *testing.T, f Factory, sf SearchFactory, vsf VisibleSearchFactory,
 	t.Run("IteratorNesting", func(t *testing.T) { RunIteratorNestingTests(t, f, vsf) })
 	t.Run("Mentions", func(t *testing.T) { RunMentionTests(t, f) })
 	t.Run("RetiredIDs", func(t *testing.T) { RunRetiredIDTests(t, f, caps.RetiredIDs) })
+	t.Run("Sequences", func(t *testing.T) { RunSequenceTests(t, f, caps.Sequences) })
 
 	// The transaction tier is declared, not inferred. RunTxRollbackTests used
 	// to be reachable only by calling it separately, so a backend with genuine

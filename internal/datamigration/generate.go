@@ -2,8 +2,10 @@ package datamigration
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -132,11 +134,28 @@ func draftSteps(
 	}
 	var act, com strings.Builder
 	recomputed := map[string]bool{}
-	for _, d := range report.Deltas {
+	ordered := slices.Clone(report.Deltas)
+	slices.SortStableFunc(ordered, func(a, b metamodel.ShapeDelta) int {
+		return cmp.Compare(draftRank(a.Kind), draftRank(b.Kind))
+	})
+	for _, d := range ordered {
 		draftActiveStep(&act, d, current, live, recomputed)
 		draftCleanupComment(&com, d, live, renamed)
 	}
 	return act.String(), com.String()
+}
+
+// draftRank puts the steps that build on stored values last. A rename must
+// come before the numbering, which gives a new number to every record that
+// has none, and a computed property may read that number.
+func draftRank(kind string) int {
+	switch kind {
+	case "sequence_property_added":
+		return 1
+	case "computed_property_added", "property_computed_changed":
+		return 2
+	}
+	return 0
 }
 
 // draftActiveStep emits the uncommented (GUESS/TODO) step for one delta,
@@ -208,6 +227,8 @@ func draftActiveStep(
 		recomputed[owner] = true
 		fmt.Fprintf(w, "  # recompute the entity's computed-property graph in dependency order\n")
 		fmt.Fprintf(w, "  - recompute_computed: {entity: %s}\n", flowYAML(owner))
+	case "sequence_property_added":
+		draftSequenceStep(w, d, live)
 	case "relation_endpoints_swapped":
 		relType := strings.TrimPrefix(d.Subject, "rel:")
 		fmt.Fprintf(w, "  # reverse every stored edge of %s to match the swapped endpoints\n", relType)
@@ -219,6 +240,35 @@ func draftActiveStep(
 		"property_system_changed":
 		fmt.Fprintf(w, "  # TODO — %s: no declarative step can fix this; write a lua step or adjust the data by hand\n", d.Detail)
 	}
+}
+
+// draftSequenceStep emits the step that numbers the existing rows. The order
+// and the period of a number come from a date the operator has to confirm.
+func draftSequenceStep(w *strings.Builder, d metamodel.ShapeDelta, live metamodel.ShapeProjection) {
+	owner, prop, ok := splitPropertyKey(d.Subject)
+	if !ok {
+		return
+	}
+	shape := live.Entities[owner]
+	var date string
+	for _, name := range slices.Sorted(maps.Keys(shape.Properties)) {
+		if isDateShape(shape.Properties[name]) {
+			date = name
+			break
+		}
+	}
+	comment := ""
+	if date == "" && shape.Properties[prop].Sequence.HasDate() {
+		date, comment = "CHANGEME", "# "
+		fmt.Fprintf(w, "  # TODO — the format has a date; name the property that says when each record was made\n")
+	} else {
+		fmt.Fprintf(w, "  # GUESS — numbers existing records in the order of this date, then of the id\n")
+	}
+	fmt.Fprintf(w, "  %s- assign_sequence: {entity: %s, property: %s", comment, flowYAML(owner), flowYAML(prop))
+	if date != "" {
+		fmt.Fprintf(w, ", date_property: %s", flowYAML(date))
+	}
+	fmt.Fprintf(w, "}\n")
 }
 
 // draftConvertStep emits the step for a property whose declared type, format

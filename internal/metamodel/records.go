@@ -198,8 +198,8 @@ func validateRecordField(m *Metamodel, at, name string, p PropertyDef) []string 
 		errs = append(errs, fmt.Sprintf("%s: type %q is not allowed; use string, integer, decimal, date, "+
 			"datetime, boolean or an enum", at, p.Type))
 	}
-	if p.List || p.Computed != "" || p.Rollup != nil || p.Unique {
-		errs = append(errs, at+": list, computed, rollup and unique are not supported on record fields")
+	if p.List || p.IsDerived() || p.Unique {
+		errs = append(errs, at+": list, computed, rollup, sequence and unique are not supported on record fields")
 	}
 	return errs
 }

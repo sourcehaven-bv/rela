@@ -455,6 +455,7 @@ func expandSchema(m *Metamodel) error {
 	if err := normalizeIRI(m); err != nil {
 		return err
 	}
+	markSequencesUnique(m)
 	if errs := expandVariants(m); len(errs) > 0 {
 		return &SchemaValidationError{Errors: errs}
 	}
@@ -866,11 +867,11 @@ func variantConversion(m *Metamodel, from, to string) (def ConversionDef, proble
 	}
 	for _, name := range slices.Sorted(maps.Keys(dst.Properties)) {
 		tp := dst.Properties[name]
-		if tp.Computed != "" || tp.Rollup != nil || tp.Type == PropertyTypeExternalRef {
+		if tp.IsDerived() || tp.Type == PropertyTypeExternalRef {
 			continue
 		}
 		sp, ok := src.Properties[name]
-		if !ok || sp.Type != tp.Type || sp.List != tp.List || sp.Computed != "" || sp.Rollup != nil {
+		if !ok || sp.Type != tp.Type || sp.List != tp.List || sp.IsDerived() {
 			continue
 		}
 		d.Fields[name] = "{{source." + name + "}}"

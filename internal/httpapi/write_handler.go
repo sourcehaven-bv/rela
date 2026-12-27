@@ -1824,6 +1824,9 @@ func (h *writeHandler) handleV1CloneEntity(
 	for _, prop := range metamodel.FileProperties(s.Meta, typeName) {
 		delete(props, prop)
 	}
+	for _, prop := range metamodel.SequencePropertyNames(s.Meta, typeName) {
+		delete(props, prop)
+	}
 
 	cloneResult, err := h.manager.CreateEntity(r.Context(),
 		&entityPkg.Entity{

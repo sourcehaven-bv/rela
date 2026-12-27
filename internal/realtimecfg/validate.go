@@ -697,7 +697,7 @@ func (v writeChecker) entityTarget(
 func requiredProps(def *metamodel.EntityDef) []string {
 	var out []string
 	for _, ep := range slices.Sorted(maps.Keys(def.Properties)) {
-		if pd := def.Properties[ep]; pd.Required && pd.Default == "" && pd.Computed == "" {
+		if pd := def.Properties[ep]; pd.Required && pd.Default == "" && !pd.IsDerived() {
 			out = append(out, ep)
 		}
 	}
@@ -718,6 +718,10 @@ func (v *validator) promoteMapping(key, entityType, ep, mp string, def *metamode
 	}
 	if pd.Rollup != nil {
 		v.add(key, fmt.Sprintf("%s.%s is a roll-up; it cannot be set", entityType, ep))
+		return
+	}
+	if pd.Sequence != nil {
+		v.add(key, fmt.Sprintf("%s.%s is a sequence; it cannot be set", entityType, ep))
 		return
 	}
 	msgProp, ok := mt.Properties[mp]

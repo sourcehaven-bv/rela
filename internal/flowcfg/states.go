@@ -376,7 +376,7 @@ func (l outputLoader) create(key string, raw *rawCreate, subject string) (Output
 	for _, name := range slices.Sorted(maps.Keys(def.Properties)) {
 		pd := def.Properties[name]
 		_, given := raw.Properties[name]
-		if pd.Required && pd.Default == "" && pd.Computed == "" && pd.Rollup == nil && !given {
+		if pd.Required && pd.Default == "" && !pd.IsDerived() && !given {
 			l.add(key+".properties", fmt.Sprintf("leaves %s.%s unset, which is required and has no default",
 				raw.Type, name))
 		}
@@ -428,7 +428,7 @@ func (l outputLoader) props(key string, raw map[string]yaml.Node, typ, subject s
 		case !ok:
 			l.add(pk, fmt.Sprintf("%s has no property %q", typ, name))
 			continue
-		case pd.Computed != "" || pd.Rollup != nil:
+		case pd.IsDerived():
 			l.add(pk, fmt.Sprintf("%s.%s is derived; an output cannot write it", typ, name))
 			continue
 		}

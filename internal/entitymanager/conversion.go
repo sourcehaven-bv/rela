@@ -312,7 +312,7 @@ func conversionRequiredFields(
 	}
 	var required []string
 	for key, property := range target.Properties {
-		if !property.Required || property.Computed != "" {
+		if !property.Required || property.IsDerived() {
 			continue
 		}
 		for _, source := range family {

@@ -381,3 +381,28 @@ func TestCloneEntity_UniqueCollisionIs422(t *testing.T) {
 		t.Fatalf("clone = %d %s, want 422 validation_failed", rec.Code, rec.Body.String())
 	}
 }
+
+// TestCloneEntity_LeavesOutTheSequenceNumber pins that a clone does not carry
+// the number of its source, which is unique and which rela assigns.
+func TestCloneEntity_LeavesOutTheSequenceNumber(t *testing.T) {
+	meta := testMeta()
+	ticket := meta.Entities["ticket"]
+	props := maps.Clone(ticket.Properties)
+	props["number"] = metamodel.PropertyDef{
+		Type: "string", Unique: true, Sequence: &metamodel.SequenceDef{Format: "N-{number}"},
+	}
+	ticket.Properties = props
+	meta.Entities["ticket"] = ticket
+
+	f := newFixture()
+	f.AddNode(&entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "One", "number": "N-1"}})
+	app := newAppFromParts(nil, meta, f)
+
+	rec := httptest.NewRecorder()
+	app.write.handleV1CloneEntity(rec,
+		httptest.NewRequest(http.MethodPost, "/api/v1/tickets/TKT-001/_actions/clone", http.NoBody),
+		"ticket", "TKT-001")
+	if rec.Code >= http.StatusBadRequest || !strings.Contains(rec.Body.String(), "N-2") {
+		t.Fatalf("clone = %d %s, want a new entity with number N-2", rec.Code, rec.Body.String())
+	}
+}

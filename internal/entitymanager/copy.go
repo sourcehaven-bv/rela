@@ -239,6 +239,30 @@ func (ce *copyEngine) copyState(ctx context.Context, req CopyRequest) (*CopyResu
 	return result, nil
 }
 
+// applyNumberedCopy gives a created target its sequence numbers and applies
+// the plan. The write rules see the numbers, so they are checked here.
+func (ce *copyEngine) applyNumberedCopy(
+	ctx context.Context, view store.Store, plan *copyPlan,
+) (*CopyResult, error) {
+	var numbers assignedSequences
+	if plan.created {
+		var err error
+		if numbers, _, err = assignSequences(ctx, ce.m.deps, view, plan.entity); err != nil {
+			return nil, err
+		}
+	}
+	if len(numbers) > 0 {
+		if err := checkWriteRules(ctx, ce.m.deps, plan.entity); err != nil {
+			return nil, err
+		}
+	}
+	res, err := applyCopy(ctx, ce.m.deps.Meta, ce.m.deps.scopes, view, plan)
+	if err != nil {
+		return nil, err
+	}
+	return res, numbers.advance(ctx, view)
+}
+
 // writeCopy is the write half of [copyEngine.copyState]: it plans the copy,
 // folds the automations' properties into it, and writes, audits and sweeps
 // it under the target's attachment lock. It returns the automation result
@@ -301,7 +325,7 @@ func (ce *copyEngine) writeCopy(
 				return refused
 			}
 		}
-		res, cerr := applyCopy(txCtx, ce.m.deps.Meta, ce.m.deps.scopes, view, plan)
+		res, cerr := ce.applyNumberedCopy(txCtx, view, plan)
 		if cerr != nil {
 			return cerr
 		}
@@ -771,6 +795,7 @@ func (ce *copyEngine) buildCopyTarget(
 		return err
 	}
 	keepTargetExternalRefs(ce.m.deps.Meta, plan, target)
+	keepTargetValues(plan, target, metamodel.SequencePropertyNames(ce.m.deps.Meta, target.Type))
 	if err := ce.checkCopyFieldWrites(ctx, plan, target); err != nil {
 		return err
 	}
@@ -782,7 +807,7 @@ func (ce *copyEngine) buildCopyTarget(
 	}
 	// A write-enforced rule reads only the target. When an automation
 	// changes the target, applyCopyAutomations checks again.
-	if err := checkWriteRules(ctx, ce.m.deps, target); err != nil {
+	if err := checkPlannedWriteRules(ctx, ce.m.deps, plan, target); err != nil {
 		return err
 	}
 	// Checked again inside the copy's transaction (applyCopy); this early

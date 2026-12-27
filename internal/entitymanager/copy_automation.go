@@ -62,7 +62,7 @@ func (ce *copyEngine) applyCopyAutomations(ctx context.Context, plan *copyPlan) 
 	if len(hard) > 0 {
 		return nil, newValidationError(hard)
 	}
-	if err := checkWriteRules(ctx, m.deps, plan.entity); err != nil {
+	if err := checkPlannedWriteRules(ctx, m.deps, plan, plan.entity); err != nil {
 		return nil, err
 	}
 	if err := m.deps.Transitions.EnforceUpdate(

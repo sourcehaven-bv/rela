@@ -223,7 +223,7 @@ func checkAssignProperty(
 	switch {
 	case !ok:
 		return []string{fmt.Sprintf("%s: property %q is not a property of the item type", at, prop)}
-	case def.Computed != "" || def.Rollup != nil:
+	case def.IsDerived():
 		return []string{fmt.Sprintf("%s: property %q is computed and cannot be assigned", at, prop)}
 	}
 	if v.Expr == "" && v.Literal == "" {

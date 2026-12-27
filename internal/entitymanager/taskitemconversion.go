@@ -613,7 +613,7 @@ func (c *TaskItemConverter) requiredFields(
 	target, _ := m.deps.Meta.GetEntityDef(d.To)
 	var required []string
 	for key, property := range target.Properties {
-		if !property.Required || property.Computed != "" {
+		if !property.Required || property.IsDerived() {
 			continue
 		}
 		if value, ok := candidate.Properties[key]; !ok || metamodel.IsEmptyValue(value) {
