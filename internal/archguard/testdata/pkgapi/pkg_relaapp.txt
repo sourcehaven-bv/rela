@@ -13,6 +13,7 @@ var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNoKeychain error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNotPrepared error
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.InspectProject(ctx context.Context, path string) (github.com/Sourcehaven-BV/rela/pkg/relaapp.ProjectInfo, error)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain interface{Delete(service string, user string) error; Get(service string, user string) (string, error); Set(service string, user string, secret string) error}
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalHistory interface{TagCurrent(ctx context.Context, id string, tag string, expected map[string]string) error; VersionByTag(ctx context.Context, id string, tag string) (map[string]string, error)}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption func(*github.com/Sourcehaven-BV/rela/pkg/relaapp.localOptions)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{scratch string; p github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend; base context.Context; cancel context.CancelFunc; mu sync.Mutex; closed bool; spent bool; inflight sync.WaitGroup; tasks sync.WaitGroup; handler net/http.Handler; bgStop context.CancelFunc; bgDone <-chan struct{}; closeOnce sync.Once; closeErr error}
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Close() error
@@ -27,7 +28,9 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{scratch stri
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Spaces(ctx context.Context) ([]github.com/Sourcehaven-BV/rela/pkg/relaapp.Space, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Start(ctx context.Context) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Stop()
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).TagCurrent(ctx context.Context, id string, tag string, expected map[string]string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).UISection(name string) github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).VersionByTag(ctx context.Context, id string, tag string) (map[string]string, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).WriteSetup(ctx context.Context, appName string) error
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.MailSettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice struct{Rule string; EntityID string; EntityType string; Title string; Body string}

@@ -1,0 +1,8 @@
+package github.com/Sourcehaven-BV/rela/pkg/replica
+
+type github.com/Sourcehaven-BV/rela/pkg/replica.Fields map[string]string
+type github.com/Sourcehaven-BV/rela/pkg/replica.State struct{Base github.com/Sourcehaven-BV/rela/pkg/replica.Fields "json:\"base,omitempty\""; Revision string "json:\"token,omitempty\""; Conflicts []string "json:\"conflicts,omitempty\""}
+	func (github.com/Sourcehaven-BV/rela/pkg/replica.State).Acknowledge(previous string, sent github.com/Sourcehaven-BV/rela/pkg/replica.Fields, token string) (github.com/Sourcehaven-BV/rela/pkg/replica.State, error)
+	func (github.com/Sourcehaven-BV/rela/pkg/replica.State).Pending(local github.com/Sourcehaven-BV/rela/pkg/replica.Fields) bool
+	func (github.com/Sourcehaven-BV/rela/pkg/replica.State).Receive(local github.com/Sourcehaven-BV/rela/pkg/replica.Fields, remote github.com/Sourcehaven-BV/rela/pkg/replica.Fields, token string) (github.com/Sourcehaven-BV/rela/pkg/replica.Fields, github.com/Sourcehaven-BV/rela/pkg/replica.State, error)
+	func (github.com/Sourcehaven-BV/rela/pkg/replica.State).Resolve(local github.com/Sourcehaven-BV/rela/pkg/replica.Fields, token string, useRemote []string) (github.com/Sourcehaven-BV/rela/pkg/replica.Fields, github.com/Sourcehaven-BV/rela/pkg/replica.State, error)

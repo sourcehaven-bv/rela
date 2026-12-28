@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
@@ -198,4 +199,19 @@ func copyDir(t *testing.T, src, dst string) {
 		}
 		return os.WriteFile(target, data, 0o600)
 	}))
+}
+
+func TestDirectoryHistory(t *testing.T) {
+	root := newProject(t, true)
+	writeTestFile(t, root, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
+	p := openLocal(t, root)
+	ctx := t.Context()
+	const tag = "sync/test"
+	_, err := p.VersionByTag(ctx, "DOC-1", tag)
+	require.Error(t, err)
+	require.Error(t, p.TagCurrent(ctx, "DOC-1", "", nil))
+	require.Error(t, p.TagCurrent(ctx, "DOC-1@draft", tag, nil))
+	require.Error(t, p.TagCurrent(ctx, "DOC-2", tag, nil))
+	require.ErrorIs(t, p.TagCurrent(ctx, "DOC-1", tag, map[string]string{"title": "stale"}), store.ErrConflict)
+	require.Error(t, p.TagCurrent(ctx, "DOC-1", tag, map[string]string{"title": "First"}))
 }
