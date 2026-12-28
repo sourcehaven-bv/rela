@@ -16,11 +16,12 @@ import (
 // Fields is a complete snapshot, including empty strings for cleared values.
 type Fields map[string]string
 
-// State holds the last observed provider version and its opaque write token.
+// State holds the last observed snapshot and its non-secret provider revision.
+// Revision is a concurrency marker, never an access credential.
 // Conflicts block upload until a human has chosen the values to retain.
 type State struct {
 	Base      Fields   `json:"base,omitempty"`
-	Token     string   `json:"token,omitempty"`
+	Revision  string   `json:"token,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
 }
 
@@ -29,13 +30,28 @@ func (s State) Pending(local Fields) bool {
 	return len(s.Conflicts) == 0 && !maps.Equal(local, s.Base)
 }
 
+func (s State) matchesSchema(fields Fields) bool {
+	if len(fields) == 0 || len(fields) != len(s.Base) {
+		return false
+	}
+	for key := range s.Base {
+		if _, ok := fields[key]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // Acknowledge records exactly what was sent. The current row may have
 // changed while the upload was in flight. Never advance past a newer fetch.
 func (s State) Acknowledge(previous string, sent Fields, token string) (State, error) {
-	if previous != s.Token || token == "" || len(sent) == 0 || len(s.Conflicts) > 0 {
+	if previous != s.Revision || token == "" || len(sent) == 0 || len(s.Conflicts) > 0 {
 		return s, errors.New("invalid or stale replica acknowledgement")
 	}
-	return State{Base: maps.Clone(sent), Token: token}, nil
+	if s.Base != nil && !s.matchesSchema(sent) {
+		return s, errors.New("replica schema mismatch")
+	}
+	return State{Base: maps.Clone(sent), Revision: token}, nil
 }
 
 func snapshot(f Fields) map[string]any {
@@ -52,7 +68,7 @@ func (s State) Receive(local, remote Fields, token string) (Fields, State, error
 	if len(remote) == 0 || token == "" {
 		return nil, s, errors.New("missing replica data")
 	}
-	next := State{Base: maps.Clone(remote), Token: token}
+	next := State{Base: maps.Clone(remote), Revision: token}
 	if local == nil && s.Base == nil {
 		return maps.Clone(remote), next, nil
 	}
@@ -99,8 +115,11 @@ func (s State) Receive(local, remote Fields, token string) (Fields, State, error
 // Resolve accepts the remote value for the selected conflicts and keeps
 // the local value for the others. Pass the token displayed to the user.
 func (s State) Resolve(local Fields, token string, useRemote []string) (Fields, State, error) {
-	if token != s.Token || len(s.Conflicts) == 0 {
+	if token != s.Revision || len(s.Conflicts) == 0 {
 		return nil, s, errors.New("conflict changed")
+	}
+	if !s.matchesSchema(local) {
+		return nil, s, errors.New("replica schema mismatch")
 	}
 	out := maps.Clone(local)
 	for _, key := range useRemote {

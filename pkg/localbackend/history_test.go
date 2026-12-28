@@ -20,6 +20,11 @@ func TestLocalHistory(t *testing.T) {
 	require.NoError(t, NewDocument(ctx, src, path))
 	p := openLocal(t, path)
 	const tag = "sync/test"
+	for _, id := range []string{"DOC-1@draft", "DOC-1@", ""} {
+		_, err := p.VersionByTag(ctx, id, tag)
+		require.Error(t, err)
+		require.Error(t, p.TagCurrent(ctx, id, tag, nil))
+	}
 	props, err := p.VersionByTag(ctx, "DOC-1", tag)
 	require.NoError(t, err)
 	require.Nil(t, props)

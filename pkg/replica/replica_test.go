@@ -1,6 +1,7 @@
 package replica
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 	"testing"
@@ -47,5 +48,30 @@ func TestReplica(t *testing.T) {
 	}
 	if _, _, err = s.Receive(local, Fields{"title": "partial"}, "5"); err == nil {
 		t.Fatal("accepted incomplete snapshot")
+	}
+}
+
+func TestRevisionCheckpoint(t *testing.T) {
+	const checkpoint = `{"base":{"title":"a","text":"b"},"token":"v1"}`
+	var state State
+	if err := json.Unmarshal([]byte(checkpoint), &state); err != nil || state.Revision != "v1" {
+		t.Fatal(state, err)
+	}
+	data, err := json.Marshal(state)
+	var saved struct {
+		Revision string `json:"token"`
+	}
+	if err != nil || json.Unmarshal(data, &saved) != nil || saved.Revision != "v1" {
+		t.Fatal(string(data), err)
+	}
+	for _, fields := range []Fields{nil, {"title": "a"}, {"title": "a", "other": "b"}} {
+		if _, err := state.Acknowledge("v1", fields, "v2"); err == nil {
+			t.Fatal("accepted mismatched acknowledgement", fields)
+		}
+		conflict := state
+		conflict.Conflicts = []string{"title"}
+		if _, _, err := conflict.Resolve(fields, "v1", []string{"title"}); err == nil {
+			t.Fatal("resolved mismatched snapshot", fields)
+		}
 	}
 }

@@ -8,14 +8,15 @@ import (
 // LocalHistory is the optional version-tag capability of a single-user
 // backend. It is scoped to the default face, just like local connectors.
 type LocalHistory interface {
-	VersionByTag(ctx context.Context, id, tag string) (map[string]any, error)
+	VersionByTag(ctx context.Context, id, tag string) (map[string]string, error)
 	TagCurrent(ctx context.Context, id, tag string, expected map[string]string) error
 }
 
 var errNoHistory = errors.New("local project does not support version tags")
 
-// VersionByTag returns the tagged properties, or nil if no such tag exists.
-func (l *LocalProject) VersionByTag(ctx context.Context, id, tag string) (map[string]any, error) {
+// VersionByTag returns only string properties of the tagged version.
+// A missing tag returns nil, distinct from a version with no strings.
+func (l *LocalProject) VersionByTag(ctx context.Context, id, tag string) (map[string]string, error) {
 	done, err := l.enter()
 	if err != nil {
 		return nil, err

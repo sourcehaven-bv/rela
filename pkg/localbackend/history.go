@@ -13,7 +13,7 @@ import (
 
 var _ relaapp.LocalHistory = (*backend)(nil)
 
-func (p *backend) VersionByTag(ctx context.Context, id, tag string) (map[string]any, error) {
+func (p *backend) VersionByTag(ctx context.Context, id, tag string) (map[string]string, error) {
 	reader := appbuild.VersionTagReader(p.svc)
 	if p.preview || reader == nil {
 		return nil, store.ErrHistoryUnsupported
@@ -22,14 +22,24 @@ func (p *backend) VersionByTag(ctx context.Context, id, tag string) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	v, err := reader.VersionByTag(ctx, entity.Ref{ID: id}, name)
+	ref, err := historyRef(id)
+	if err != nil {
+		return nil, err
+	}
+	v, err := reader.VersionByTag(ctx, ref, name)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil //nolint:nilnil // Missing tag is the documented first-sync result.
 	}
 	if err != nil {
 		return nil, err
 	}
-	return v.Properties, nil
+	fields := make(map[string]string)
+	for key, value := range v.Properties {
+		if text, ok := value.(string); ok {
+			fields[key] = text
+		}
+	}
+	return fields, nil
 }
 
 func (p *backend) TagCurrent(ctx context.Context, id, tag string, expected map[string]string) error {
@@ -41,7 +51,10 @@ func (p *backend) TagCurrent(ctx context.Context, id, tag string, expected map[s
 		return err
 	}
 	ctx = principal.With(ctx, principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop})
-	ref := entity.Ref{ID: id}
+	ref, err := historyRef(id)
+	if err != nil {
+		return err
+	}
 	read := p.svc.Store().GetEntity
 	row, err := read(ctx, ref)
 	if err != nil {
@@ -55,4 +68,12 @@ func (p *backend) TagCurrent(ctx context.Context, id, tag string, expected map[s
 	}
 	_, err = appbuild.VersionTags(p.svc).TagCurrent(ctx, ref, name, store.VersionOf(row), read)
 	return err
+}
+
+func historyRef(id string) (entity.Ref, error) {
+	ref, err := entity.ParseRef(id)
+	if err != nil || !ref.Face.IsImplicit() || ref.ID != id {
+		return entity.Ref{}, errors.New("local history requires a plain entity ID")
+	}
+	return ref, nil
 }
