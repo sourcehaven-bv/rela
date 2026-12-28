@@ -40,7 +40,7 @@ func (p *backend) TagCurrent(ctx context.Context, id, tag string, expected map[s
 	if err != nil {
 		return err
 	}
-	ctx = principal.With(ctx, principal.Principal{User: principal.SystemUser(), Tool: "local-sync"})
+	ctx = principal.With(ctx, principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop})
 	ref := entity.Ref{ID: id}
 	read := p.svc.Store().GetEntity
 	row, err := read(ctx, ref)
