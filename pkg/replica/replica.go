@@ -1,5 +1,6 @@
 // Package replica reconciles complete snapshots of a fixed set of string
-// fields for a single-user replica. Persist State atomically with the row.
+// fields for a single-user replica. Persist enough state with the row to
+// reconstruct the merge base, for example from tagged version history.
 // A provider owns identity, ordering and conditional writes. Never feed this
 // API partial or ACL-redacted rows. Use a field for archival, not hard deletes.
 package replica
