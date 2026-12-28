@@ -24,7 +24,7 @@ func (p *backend) VersionByTag(ctx context.Context, id, tag string) (map[string]
 	}
 	v, err := reader.VersionByTag(ctx, entity.Ref{ID: id}, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // Missing tag is the documented first-sync result.
 	}
 	if err != nil {
 		return nil, err

@@ -72,7 +72,9 @@ func (s State) Receive(local, remote Fields, token string) (Fields, State, error
 	if s.Base != nil {
 		base = &syncmerge.State{Properties: snapshot(s.Base)}
 	}
-	result, err := syncmerge.Merge(fields, base, syncmerge.State{Properties: snapshot(local)}, syncmerge.Theirs{Properties: snapshot(remote)})
+	result, err := syncmerge.Merge(fields, base,
+		syncmerge.State{Properties: snapshot(local)},
+		syncmerge.Theirs{Properties: snapshot(remote)})
 	if err != nil {
 		return nil, s, err
 	}

@@ -216,6 +216,7 @@ components:
   # The pure three-way merge behind Lua rela.sync.merge (TKT-SM20FG): no
   # I/O, reads the metamodel only to type the synced fields.
   syncmerge:        { in: internal/syncmerge }
+  replica:          { in: pkg/replica }
   relresolve:       { in: internal/relresolve }
   rollup:           { in: internal/rollup }
   transitions:      { in: internal/flowcfg/transitions }
@@ -2054,6 +2055,9 @@ deps:
       - yamlscalar
     canUse:
       - xnorm
+  replica:
+    mayDependOn:
+      - syncmerge
   syncmerge:
     mayDependOn:
       - metamodel
