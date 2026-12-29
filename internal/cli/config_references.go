@@ -2,9 +2,9 @@ package cli
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
-	"io/fs"
+
 	"slices"
 	"strings"
 
@@ -20,12 +20,13 @@ type ConfigReferencesCmd struct {
 	Target string `arg:"" help:"Declared property, e.g. task.status."`
 }
 
-const referenceScope = "Selected list, form and kanban fields only. Expressions and scripts are outside this report."
+const referenceScope = "Selected app fields, ACL grants and trigger properties. Expressions and scripts excluded."
 
 type referenceReport struct {
-	Target string   `json:"target"`
-	Scope  string   `json:"scope"`
-	Paths  []string `json:"paths"`
+	Locations referenceSources `json:"locations"`
+	Target    string           `json:"target"`
+	Scope     string           `json:"scope"`
+	Paths     []string         `json:"paths"`
 }
 
 func (c *ConfigReferencesCmd) Run(ctx context.Context, svc *readServices) error {
@@ -33,18 +34,26 @@ func (c *ConfigReferencesCmd) Run(ctx context.Context, svc *readServices) error 
 	if err != nil {
 		return err
 	}
-	cfg, err := referenceConfig(ctx, svc)
+	report, err := collectReferences(ctx, svc, typ, prop)
 	if err != nil {
 		return err
 	}
-	paths := directReferences(cfg, svc.Meta, typ, prop)
+	report.Target = c.Target
 	if out.Format == output.FormatJSON {
-		return writeConfigJSON(referenceReport{Target: c.Target, Scope: referenceScope, Paths: paths})
+		data, marshalErr := json.MarshalIndent(report, "", "  ")
+		if marshalErr != nil {
+			return marshalErr
+		}
+		return writeJSONLine(data)
 	}
 	out.WriteMessage("%s", referenceScope)
-	out.WriteMessage("%s has %d direct references.", c.Target, len(paths))
-	for _, path := range paths {
-		out.WriteMessage("  %s", path)
+	out.WriteMessage("%s has %d direct references.", printable(c.Target), len(report.Paths))
+	for _, path := range report.Paths {
+		if loc, ok := report.Locations[path]; ok {
+			out.WriteMessage("  %s (line %d, column %d)", printable(path), loc.Line, loc.Column)
+		} else {
+			out.WriteMessage("  %s", printable(path))
+		}
 	}
 	return nil
 }
@@ -65,14 +74,7 @@ func referenceTarget(mm *metamodel.Metamodel, target string) (entityType, proper
 	return mm.ResolveAlias(typ), prop, nil
 }
 
-func referenceConfig(ctx context.Context, svc *readServices) (*dataentryconfig.Config, error) {
-	data, err := svc.Config.Load(ctx, dataentryconfig.ConfigFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return &dataentryconfig.Config{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
+func referenceConfig(data []byte) (*dataentryconfig.Config, error) {
 	migrated, _, err := projectsetup.MigrateDataEntry(data)
 	if err != nil {
 		return nil, err
@@ -160,6 +162,31 @@ func directReferences(cfg *dataentryconfig.Config, mm *metamodel.Metamodel, typ,
 			uses.record(f.Property, fmt.Sprintf("%s.card.fields.%d.property", base, i))
 		}
 	}
+	for name, view := range cfg.Views {
+		uses.viewFields(name, view, mm, typ)
+	}
 	slices.Sort(uses.paths)
 	return uses.paths
+}
+
+func (u *fieldUses) viewFields(name string, view dataentryconfig.ViewConfig, mm *metamodel.Metamodel, typ string) {
+	sources := map[string]bool{"entry": mm.ResolveAlias(view.Entry.Type) == typ}
+	for _, tr := range view.Traverse {
+		if tr.CollectAs != "" && slices.Contains(dataentryconfig.TraverseConditionTypes(tr, mm), typ) {
+			sources[tr.CollectAs] = true
+		}
+	}
+	for i, sec := range view.Sections {
+		if !sources[sec.Source] {
+			continue
+		}
+		base := fmt.Sprintf("views.%s.sections.%d", name, i)
+		for j, f := range sec.Fields {
+			u.record(f.Property, fmt.Sprintf("%s.fields.%d.property", base, j))
+		}
+		for j, c := range sec.Columns {
+			u.record(c.Property, fmt.Sprintf("%s.columns.%d.property", base, j))
+		}
+		u.record(sec.GroupBy, base+".group_by")
+	}
 }
