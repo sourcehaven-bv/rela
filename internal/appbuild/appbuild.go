@@ -195,19 +195,10 @@ type Services struct {
 	host lua.HostConfig
 	// realtime is the base's realtime.yaml holder; see [Realtime].
 	realtime *RealtimeConfig
-	// mailStop drains and stops the mail worker. Per-assembled like gcStop,
-	// and bounded by the outbox's drain timeout so it cannot hang shutdown.
-	mailStop func()
+	workers  workerStops
 	mail     *mailRuntime
-
-	// gcStop terminates this store's data-migration GC sweep goroutine
-	// (TKT-0C57FS). Per-assembled, torn down in Close like searchCloser.
-	gcStop func()
 	// reevaluateDataGate re-runs this store's gate; see ReevaluateDataGate.
 	reevaluateDataGate func(context.Context) error
-	// softDeleteStop stops the soft-delete GC ticker. It runs before the job
-	// queue closes, so no tick enqueues into a closed queue.
-	softDeleteStop func()
 	// recordRetentionStop stops the record retention ticker.
 	recordRetentionStop func()
 	// versionSweep is the store's version-reconciliation sweep, nil on a
@@ -2767,10 +2758,8 @@ func resolveVisibleSearcher(
 // more optional services are added — each is independently nil-able and none
 // may fail boot.
 type backgroundServices struct {
-	gcStop         func()
+	workers        workerStops
 	reevaluateGate func(context.Context) error
-	softDeleteStop func()
-	mailStop       func()
 	mail           *mailRuntime
 	// host is the host config the mail runtime was built from, kept for the
 	// writer runtimes Services builds later.
@@ -2806,23 +2795,11 @@ func startBackgroundServices(
 	mailRuntime, mailStop := startMailRuntime(mailHost(host), base.opts.seams.mail)
 
 	return backgroundServices{
-		gcStop:         gcStop,
+		workers:        workerStops{mail: mailStop, migrationGC: gcStop, softDelete: softDeleteStop},
 		reevaluateGate: reevaluateGate,
-		softDeleteStop: softDeleteStop,
-		mailStop:       mailStop,
 		mail:           mailRuntime,
 		host:           host,
 	}
-}
-
-// stop ends the workers [startBackgroundServices] launched. assemble calls it
-// when a later step fails, so a failed tenant open leaves no worker running
-// against a store and pool its caller is about to close. A successful assembly
-// hands these stop functions to [Services] instead.
-func (b backgroundServices) stop() {
-	b.mailStop()
-	b.gcStop()
-	b.softDeleteStop()
 }
 
 // migrationLockDir is the directory the data-migration lock file goes in, or
@@ -3177,7 +3154,7 @@ func assembleServices(
 		base, st, stateKV, migState, cfgLoader, versions, &refs, mgr, jobQueue, readDeps.Host)
 	defer func() {
 		if retErr != nil {
-			background.stop()
+			background.workers.stop()
 		}
 	}()
 	assembled := newServices(
@@ -3384,10 +3361,8 @@ func newServices(
 			caldavAliases: aliases,
 		},
 		base:               base,
-		gcStop:             background.gcStop,
+		workers:            background.workers,
 		reevaluateDataGate: background.reevaluateGate,
-		softDeleteStop:     background.softDeleteStop,
-		mailStop:           background.mailStop,
 		mail:               background.mail,
 		host:               background.host,
 		meta:               base.meta,
@@ -3500,185 +3475,6 @@ func relationVersionRecorderFor(vs store.VersionService) entitymanager.RelationV
 // own versionsweep_<backend>.go, and in versionsweep_nosweep.go, where every
 // other build has no sweep. That keeps this build-agnostic file free of any
 // backend import. assemble calls it above.)
-
-// jobQueueShutdownTimeout bounds how long [Services.Close] waits for the job
-// queue to stop. A queue that will not drain must not wedge process shutdown.
-//
-// Build-agnostic on purpose: both tiers get the same shutdown budget, so it
-// lives here rather than once per build-tagged jobqueue_*.go file.
-const jobQueueShutdownTimeout = 5 * time.Second
-
-// CloseAssembly stops the resources this Services started during its own
-// [SharedBase.Assemble] — the mail worker, the data-migration GC sweep, the
-// version-reconciliation sweep and the background-job queue — and leaves the
-// store and search backend running.
-//
-// It exists for ONE caller shape: a host that re-assembles a base against a
-// store it already owns, and must retire the superseded Services without
-// tearing down the store underneath the new one. The MCP schema hot-reload
-// (TKT-NU247U) is that caller — every Assemble starts a fresh job queue with
-// its own worker pool (on postgres, a second connection pool and a LISTEN
-// connection too), so reloading without this would leak one per schema edit.
-//
-// It is NOT a lighter Close. The store and searcher outlive this call by
-// design, so a caller that owns them must still close them separately —
-// [Services.Close] on the LAST assembled Services does that, and running both
-// is safe because each runs its teardown exactly once.
-//
-// Safe to call repeatedly, and concurrently with Close: the shared sync.Once
-// runs the teardown exactly once. Calling Close after CloseAssembly still
-// closes the store and search backend.
-//
-// It is NOT safe against a concurrent [Services.Scheduler] — the teardown
-// clears the queue handle, and that field carries no lock. Retire an assembly
-// only once nothing is reaching for its background services.
-func (s *Services) CloseAssembly() {
-	s.assemblyCloseOnce.Do(s.stopBackgroundServices)
-}
-
-// stopBackgroundServices stops the per-assembly background workers. Shared by
-// [Services.Close] and [Services.CloseAssembly] so the two teardown paths
-// cannot drift on WHICH services count as per-assembly — the distinction the
-// whole seam rests on.
-//
-// Mail goes first: the worker may still be delivering and its drain is
-// bounded, so stopping it before anything else gives in-flight sends their
-// best chance without risking a hung shutdown.
-func (s *Services) stopBackgroundServices() {
-	// First: a tick writes entities, and those writes reach the services
-	// below.
-	if s.flowWorker != nil {
-		s.flowWorker.stop()
-	}
-	if s.mailStop != nil {
-		s.mailStop()
-		s.mailStop = nil
-	}
-	if s.gcStop != nil {
-		s.gcStop()
-		s.gcStop = nil
-	}
-	if s.softDeleteStop != nil {
-		s.softDeleteStop()
-		s.softDeleteStop = nil
-	}
-	if s.recordRetentionStop != nil {
-		s.recordRetentionStop()
-		s.recordRetentionStop = nil
-	}
-	if s.versionSweep != nil {
-		s.versionSweep.Stop()
-		s.versionSweep = nil
-	}
-	if s.realtimeRecordsStop != nil {
-		s.realtimeRecordsStop()
-		s.realtimeRecordsStop = nil
-	}
-	if s.realtimeWorker != nil {
-		s.realtimeWorker.stop()
-	}
-	if s.jobQueue != nil {
-		closeJobQueue(s.jobQueue)
-		s.jobQueue = nil
-	}
-	// Last: the workers above may still have written to a channel.
-	retireChannelHints(s)
-}
-
-// abandonFailedAssembly stops what a failed assembly (err set) started
-// before it failed: the job queue, and a realtime Local it made rather than
-// took from a predecessor.
-//
-// Nil: q and l are accepted (nothing to stop).
-func abandonFailedAssembly(base *SharedBase, q jobs.Queue, l *realtime.Local, err error) {
-	if err == nil {
-		return
-	}
-	closeJobQueue(q)
-	stopNewLocalOnError(base, l, err)
-}
-
-// closeJobQueue stops q within the shutdown budget. Shared by the teardown
-// path and by assemble's error path, so a queue is never dropped un-closed.
-//
-// Nil: accepted (no-op).
-func closeJobQueue(q jobs.Queue) {
-	if q == nil {
-		return
-	}
-	// Bounded: a queue that will not drain must not wedge shutdown.
-	ctx, cancel := context.WithTimeout(context.Background(), jobQueueShutdownTimeout)
-	defer cancel()
-	if err := q.Close(ctx); err != nil {
-		slog.Warn("appbuild: failed to close job queue", "error", err)
-	}
-}
-
-// Close releases resources held by Services: the per-assembly background
-// services first, then the audit sink (which still needs the database), then
-// the store (so any in-flight observer callbacks complete), then the search
-// backend, which also closes the database.
-//
-// The job queue is now drained BEFORE the store closes, where it used to be
-// closed after. That ordering is the safer one on its own merits — a job
-// handler may read or write the store, and draining first means a worker
-// cannot be left running against a closed one — and it is what lets
-// [Services.CloseAssembly] share this teardown.
-//
-// Safe to call repeatedly and from multiple goroutines; the close
-// sequence runs exactly once. Subsequent calls return the same nil
-// (no errors are returned from the close path today — store close
-// failures are slog.Warn'd).
-func (s *Services) Close() error {
-	s.closeOnce.Do(func() {
-		// Shared with CloseAssembly, and guarded by its own sync.Once, so a
-		// Close following a CloseAssembly does not stop these twice.
-		s.assemblyCloseOnce.Do(s.stopBackgroundServices)
-
-		// After the queue drained, so no job handler still records a run.
-		// Never fails on either backend; it only marks the store closed.
-		if s.schedulerState != nil {
-			_ = s.schedulerState.Close()
-		}
-
-		// After every writer of audit records, and before searchCloser,
-		// which closes the database that the sink writes its queue to.
-		// The sink is shared along a reassembly chain, like realtimeLocal,
-		// so it closes here and not in CloseAssembly.
-		if s.sqlAudit != nil {
-			if err := s.sqlAudit.Close(); err != nil {
-				slog.Warn("appbuild: closing the audit sink failed", "error", err)
-			}
-		}
-
-		if s.store != nil {
-			if lc, ok := s.store.(store.Lifecycle); ok {
-				// coverage-ignore-start: defensive: fsstore/memstore Close does not return an error under normal test
-				// conditions, so this warn-on-close-
-				// error branch is unreachable
-				if err := lc.Close(); err != nil {
-					slog.Warn("appbuild: failed to close store", "error", err)
-				}
-				// coverage-ignore-end
-			}
-		}
-		if s.searchCloser != nil {
-			_ = s.searchCloser.Close()
-			s.searchCloser = nil
-		}
-		// Neither backend fails on close; pglease leaves the pool to its owner.
-		if s.leaseShared.store != nil {
-			_ = s.leaseShared.store.Close()
-		}
-		if s.realtimeLocal != nil {
-			s.realtimeLocal.Stop()
-		}
-		if s.onClose != nil {
-			s.onClose()
-		}
-	})
-	return s.closeErr
-}
 
 // buildJobQueue builds the background-job queue for this build.
 //
