@@ -37,6 +37,8 @@ import (
 func RunGraphQueryTests(t *testing.T, f Factory) {
 	t.Helper()
 
+	t.Run("MutationSequence", func(t *testing.T) { runGraphSequence(t, f) })
+
 	t.Run("PropKeyEqual", func(t *testing.T) { runKeyEqualTests(t, f) })
 
 	t.Run("HasInbound_faced_subject_AllFaces", func(t *testing.T) {
