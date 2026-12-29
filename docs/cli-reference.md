@@ -2140,8 +2140,26 @@ rela config blame app.yaml:navigation.0
 rela config blame entities.ticket
 ```
 
-All three accept `-o json`. A file that cannot be diffed, such as one that
-uses YAML anchors, is reported as a problem; it still loads as before.
+All three accept `-o json`. A file that cannot be diffed, such as one that uses
+YAML anchors, is reported as a problem; it still loads as before.
+
+### rela config references
+
+Find direct uses of a declared property in the effective app configuration.
+
+```bash
+rela config references task.status
+rela config references task.status -o json
+```
+
+The report lists paths in sorted order with zero-based indexes. It covers list
+columns, sorts, grouping, filters and filter controls, form fields including
+wizard steps, and kanban columns, swimlanes, filters, controls, card fields and
+column summaries. Paths refer to configuration after in-memory migrations. JSON
+includes the target, scope and paths.
+
+An empty list does not establish that a property can be removed. Check other
+surfaces, expressions, scripts, policies and workflows separately.
 
 ### rela gc
 
