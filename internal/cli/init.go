@@ -7,7 +7,9 @@ import (
 )
 
 // InitCmd initializes a new rela project.
-type InitCmd struct{}
+type InitCmd struct {
+	Template string `enum:"architecture,tasks,crm,inventory,knowledge-base,isms,blank" default:"architecture"`
+}
 
 // Run executes `rela init`.
 func (c *InitCmd) Run() error {
@@ -16,7 +18,7 @@ func (c *InitCmd) Run() error {
 		targetDir = os.Getenv("RELA_PROJECT")
 	}
 
-	result, err := projectsetup.Initialize(targetDir)
+	result, err := projectsetup.InitializeStarter(targetDir, c.Template)
 	if err != nil {
 		return err
 	}
@@ -28,8 +30,20 @@ func (c *InitCmd) Run() error {
 	out.WriteMessage("  Created .rela/ directory (gitignored)")
 	out.WriteMessage("")
 	out.WriteMessage("Next steps:")
-	out.WriteMessage("  rela create requirement    # Create a new requirement")
-	out.WriteMessage("  rela list requirements     # List all requirements")
+	out.WriteMessage("  rela doctor")
+	switch c.Template {
+	case "blank":
+		out.WriteMessage("  Customize the item type in schema.yaml")
+	case "architecture", "":
+		out.WriteMessage("  rela create requirement -P title=Example")
+	default:
+		kind := map[string]string{
+			"tasks": "task", "crm": "contact", "inventory": "asset",
+			"knowledge-base": "article", "isms": "risk",
+		}[c.Template]
+		out.WriteMessage("  rela create %s -P title=Example", kind)
+		out.WriteMessage("  rela list %s", kind)
+	}
 
 	return nil
 }

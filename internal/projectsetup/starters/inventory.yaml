@@ -1,0 +1,36 @@
+version: "1.0"
+types:
+  lifecycle:
+    values: [draft, active, archived]
+    default: draft
+    initial: draft
+    transitions:
+      - { from: draft, to: active, label: Activate }
+      - { from: active, to: archived, label: Archive }
+      - { from: archived, to: active, label: Reopen }
+entities:
+  asset:
+    label: Asset
+    plural: assets
+    id_prefix: "ASSET-"
+    id_type: sequential
+    display: title
+    properties:
+      title: { type: string, required: true }
+      status: { type: lifecycle }
+      serial: { type: string }
+  location:
+    label: Location
+    plural: locations
+    id_prefix: "LOCATION-"
+    id_type: sequential
+    display: name
+    properties:
+      name: { type: string, required: true }
+relations:
+  stored-at:
+    label: stored at
+    inverse: assets
+    from: [asset]
+    to: [location]
+    max_outgoing: 1
