@@ -1,0 +1,10 @@
+version: "1.0"
+entities:
+  item:
+    label: Item
+    plural: items
+    id_prefix: "ITEM-"
+    id_type: sequential
+    display: title
+    properties:
+      title: { type: string, required: true }

@@ -66,10 +66,11 @@ ID generation, two-way links, validation, access control, analysis and export.
 ## Quick Start
 
 ```bash
-# Create a project
-rela init
+# Start in an empty directory
+rela init --template tasks
+rela doctor
 
-# Describe your data in schema.yaml (see docs/getting-started.md), then:
+# Create and connect two records
 rela create project -P name="Website relaunch"
 rela create task -P title="Build the landing page"
 rela link TASK-001 belongs-to PROJ-001

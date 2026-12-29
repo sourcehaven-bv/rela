@@ -1,0 +1,36 @@
+version: "1.0"
+types:
+  lifecycle:
+    values: [draft, active, archived]
+    default: draft
+    initial: draft
+    transitions:
+      - { from: draft, to: active, label: Activate }
+      - { from: active, to: archived, label: Archive }
+      - { from: archived, to: active, label: Reopen }
+entities:
+  contact:
+    label: Contact
+    plural: contacts
+    id_prefix: "CONTACT-"
+    id_type: sequential
+    display: title
+    properties:
+      title: { type: string, required: true }
+      status: { type: lifecycle }
+      email: { type: string }
+  company:
+    label: Company
+    plural: companies
+    id_prefix: "COMPANY-"
+    id_type: sequential
+    display: name
+    properties:
+      name: { type: string, required: true }
+relations:
+  works-at:
+    label: works at
+    inverse: contacts
+    from: [contact]
+    to: [company]
+    max_outgoing: 1

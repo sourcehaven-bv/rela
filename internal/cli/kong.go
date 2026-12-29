@@ -115,6 +115,7 @@ type ProjectCommands struct {
 	Db             DBCmd             `cmd:"" name:"db" help:"Manage the project database (postgres and sqlite builds)."`
 	Dev            DevCmd            `cmd:"" help:"Developer tooling (seed generated data)."`
 	Flow           FlowCmd           `cmd:"" help:"Run an interactive Lua flow, or check the flows in flows.yaml."`
+	Doctor         DoctorCmd         `cmd:"" help:"Check project configuration without opening the data store."`
 	Validate       ValidateCmd       `cmd:"" help:"Validate project configuration files."`
 	Test           TestCmd           `cmd:"" help:"Run the project's Lua tests (tests/*.test.lua) on in-memory worlds."`
 	Classification ClassificationCmd `cmd:"" help:"Maintain classification.yaml, the data classification overlay."`
@@ -401,6 +402,7 @@ var tenantFreeCommands = map[string]bool{
 	"completion": true,
 	"apps":       true,
 	"validate":   true,
+	"doctor":     true,
 }
 
 // commandIsTenantFree reports whether cmd reads or writes no tenant's data.

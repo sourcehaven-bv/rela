@@ -167,6 +167,7 @@ Initialize a new rela project.
 ```bash
 rela init
 rela init -p /path/to/project
+rela init --template tasks
 ```
 
 Creates:
@@ -175,6 +176,32 @@ Creates:
 - `entities/` - Entity storage directory
 - `relations/` - Relation storage directory
 - `.rela/` - Cache directory (added to `.gitignore` if present)
+
+Choose a bundled schema with `--template`. The default is `architecture`. Use
+`tasks` for projects and tasks, `crm` for companies and contacts, `inventory`
+for locations and assets, `knowledge-base` for topics and articles, or `isms`
+for risks and controls. These starters define two linked types and a draft,
+active and archived lifecycle. They create no records. Choose `blank` for one
+editable item type. Existing projects are preserved.
+
+---
+
+### rela doctor
+
+Check the local configuration without opening the data store.
+
+```bash
+rela doctor
+rela doctor -o json
+```
+
+The report covers the schema, app, access policy, scheduled mail, connections,
+subscriptions, remotes, imports and transform read paths. Each JSON entry has a
+`name`, a `status` of `ok`, `error` or `skipped`, and an optional `detail` with
+the diagnostic. An optional configuration can be absent. Fix schema errors first
+and rerun to evaluate dependent checks. A failed check exits with code 1. Use
+`rela validate --check all` for additional checks including workflows and stored
+data.
 
 ---
 
