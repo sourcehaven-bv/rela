@@ -706,6 +706,20 @@ func RunWorldTests(t *testing.T, f Factory) {
 		// face from the candidates, so the default face is the prime and
 		// the filter tests it: PF-1 matches through its default face now,
 		// and PF-3 does not.
+		t.Run("TotalIgnoresBranchesButRespectsTopLevelFaces", func(t *testing.T) {
+			published := []entity.Face{"published"}
+			q := store.GraphQuery{EntityType: "page", Faces: store.InWorld(world), Any: []store.GraphBranch{{FaceIn: published}}}
+			matched, total, err := s.GraphCount(ctx(), q)
+			require.NoError(t, err)
+			assert.Equal(t, 2, matched)
+			assert.Equal(t, 3, total)
+			q.FaceIn = published
+			matched, total, err = s.GraphCount(ctx(), q)
+			require.NoError(t, err)
+			assert.Equal(t, 2, matched)
+			assert.Equal(t, 2, total)
+		})
+
 		t.Run("AnyTrimsCandidatesBeforeTheRank", func(t *testing.T) {
 			q := store.GraphQuery{
 				EntityType: "page", Faces: store.InWorld(world), Props: []store.PropPredicate{open},

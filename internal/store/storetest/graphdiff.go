@@ -38,10 +38,8 @@ const graphDiffQueries = 400
 // naive fallback, so the generator uses one rarely: most queries must take
 // the SQL path to test anything.
 //
-// Two answers are deliberately NOT compared, because they are documented
-// divergences rather than defects: the GraphCount total under a world with
-// Any (BUG-OQQE8D), and sort keys over list or real values, which Go and SQL
-// render differently (the generator never orders by those properties).
+// The generator omits ordering by list or real values because Go and SQL
+// render those sort keys differently.
 func RunGraphDifferential(t *testing.T, f Factory) {
 	s := f(t)
 	seedGraphDiff(t, s)
@@ -216,9 +214,7 @@ func diffGraphQuery(c context.Context, ref, s store.Store, q store.GraphQuery, i
 	if wantMatched != gotMatched {
 		return fmt.Sprintf("GraphCount matched: naive %d, store %d", wantMatched, gotMatched)
 	}
-	_, inWorld := q.Faces.World()
-	knownTotalDivergence := len(q.Any) > 0 && inWorld && !q.Faces.IsTrivial() // BUG-OQQE8D
-	if wantTotal != gotTotal && !knownTotalDivergence {
+	if wantTotal != gotTotal {
 		return fmt.Sprintf("GraphCount total: naive %d, store %d", wantTotal, gotTotal)
 	}
 	if n, cerr := store.CountMatched(c, s, unpaged); cerr != nil || n != wantMatched {
@@ -241,7 +237,7 @@ func diffGraphQuery(c context.Context, ref, s store.Store, q store.GraphQuery, i
 	if len(gotFaces) != len(wantFaces) {
 		return fmt.Sprintf("MatchingFaces: naive %d ids, store %d ids", len(wantFaces), len(gotFaces))
 	}
-	if inWorld {
+	if _, inWorld := q.Faces.World(); inWorld {
 		return diffGroupQuery(c, ref, s, q)
 	}
 	return ""
