@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/config"
 	relaerrors "github.com/Sourcehaven-BV/rela/internal/errors"
 	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 type DoctorCmd struct{}
@@ -21,7 +22,7 @@ type healthCheck struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-func configurationHealth(r *projectsetup.ValidateResult) []healthCheck {
+func configurationHealth(ctx context.Context, r *projectsetup.ValidateResult) []healthCheck {
 	checks := []healthCheck{}
 	add := func(name string, err error, skip bool) {
 		check := healthCheck{Name: name, Status: "ok"}
@@ -37,12 +38,17 @@ func configurationHealth(r *projectsetup.ValidateResult) []healthCheck {
 	add("schema", r.MetamodelError, false)
 	blocked := r.Metamodel == nil
 	add("app", r.DataEntryError, blocked || r.DataEntrySkipped)
-	policy, err := acl.LoadPolicy(filepath.Join(r.ProjectRoot, "acl.yaml"))
+	loader := config.NewFSLoader(storage.NewSafeFS(storage.NewOsFS()), r.ProjectRoot)
+	data, err := loader.Load(ctx, "acl.yaml")
 	missing := errors.Is(err, os.ErrNotExist)
 	if missing {
 		err = nil
-	} else if err == nil && !blocked {
-		err = appbuild.ValidateACLPolicy(policy, r.Metamodel)
+	} else if err == nil {
+		policy, parseErr := acl.ParsePolicy(data, "acl.yaml")
+		err = parseErr
+		if err == nil && !blocked {
+			err = appbuild.ValidateACLPolicy(policy, r.Metamodel)
+		}
 	}
 	add("acl", err, blocked || missing)
 	add("mail templates", r.MailTemplatesError, blocked || !r.MailTemplatesPresent)
@@ -65,7 +71,7 @@ func (c *DoctorCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	checks := configurationHealth(result)
+	checks := configurationHealth(ctx, result)
 	failed := false
 	for _, check := range checks {
 		failed = failed || check.Status == "error"

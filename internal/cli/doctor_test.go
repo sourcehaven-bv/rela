@@ -19,7 +19,7 @@ func TestDoctorStarters(t *testing.T) {
 			require.NoError(t, err)
 			report, err := projectsetup.Validate(t.Context(), result.Root)
 			require.NoError(t, err)
-			for _, check := range configurationHealth(report) {
+			for _, check := range configurationHealth(t.Context(), report) {
 				require.NotEqual(t, "error", check.Status, check)
 			}
 			_, err = projectsetup.InitializeStarter(dir, "tasks")
@@ -71,7 +71,7 @@ func TestDoctorBlockedSubscriptions(t *testing.T) {
 	report, err := projectsetup.Validate(t.Context(), dir)
 	require.NoError(t, err)
 	require.Error(t, report.SchedulesError)
-	require.Contains(t, configurationHealth(report), healthCheck{Name: "subscriptions", Status: "skipped"})
+	require.Contains(t, configurationHealth(t.Context(), report), healthCheck{Name: "subscriptions", Status: "skipped"})
 }
 
 func TestTasksQuickStart(t *testing.T) {
