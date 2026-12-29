@@ -3924,6 +3924,30 @@ A relation field is valid only in a `source: entry` section with
 it with `direction: incoming`. Set `property` or `relation`, not both.
 `widget` does not apply. Entities the reader may not read are left out.
 
+### Related properties in a view table
+
+In a table section with one row type, use an outgoing relation and a property
+name separated by a dot. For example, each task can display the name of its
+project without copying it into the task.
+
+```yaml
+sections:
+  - source: tasks
+    display: table
+    columns:
+      - property: title
+      - property: belongs-to.name
+        label: Project
+```
+
+The relation must declare `max_outgoing: 1` and exactly one target type. The
+target must declare the property. A local property with the full dotted name
+takes precedence. The cell is empty if the target is missing or the reader
+cannot see the target or its property.
+
+Use this syntax for read-only `columns` on a flat view table. It supports one
+hop. It does not enable sorting, filters, editing or nested tables.
+
 ### Per-type fields and columns
 
 A collection can hold several entity types: the sources of a `mentioned_by`

@@ -2091,6 +2091,9 @@ func validateViews(cfg *Config, meta *metamodel.Metamodel) []string {
 			// Editable columns and totals (TKT-4Q2EIVZ) need at most the
 			// entry type, which is known whatever the source resolves to.
 			errs = append(errs, validateSectionColumnRender(viewID, i, s)...)
+			if sourceType == "" {
+				errs = append(errs, checkMixedTablePaths(meta, viewID, view, i, s)...)
+			}
 			errs = append(errs, validateSectionInputColumnTypes(viewID, i, s, view, meta)...)
 			errs = append(errs, validateSectionTotals(viewID, i, s, view.Entry.Type, meta)...)
 
@@ -2127,7 +2130,11 @@ func validateViews(cfg *Config, meta *metamodel.Metamodel) []string {
 					// parent_columns/child_columns instead; see
 					// validateNestedSection.
 					for j, c := range s.Columns {
-						if c.Property != "" && c.Property != "title" && c.Property != "id" {
+						if strings.Contains(c.Property, ".") {
+							if err := checkTablePath(meta, sourceType, s, c); err != nil {
+								errs = append(errs, fmt.Sprintf("view %q: section[%d] column[%d]: %v", viewID, i, j, err))
+							}
+						} else if c.Property != "" && c.Property != "title" && c.Property != "id" {
 							if _, ok := sourceDef.Properties[c.Property]; !ok {
 								errs = append(errs, fmt.Sprintf(
 									"view %q: section[%d] column[%d] property %q not in entity %q",

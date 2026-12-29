@@ -392,7 +392,8 @@ func rowSelfHref(m *metamodel.Metamodel, e *entity.Entity) string {
 func (h *viewsHandler) buildTableSection(
 	ctx context.Context, s *Schema, sec ViewSection, entities []*entity.Entity, sd *SectionData,
 ) {
-	sd.Columns = withSchemaLabels(s.Meta, entityTypesOf(entities), sec.Columns)
+	types := entityTypesOf(entities)
+	sd.Columns = withSchemaLabels(s.Meta, types, sec.Columns)
 	if sec.ColumnsByType != nil {
 		sd.IsGrouped = true
 		for _, g := range groupByType(entities) {
@@ -411,10 +412,15 @@ func (h *viewsHandler) buildTableSection(
 		}
 		return
 	}
-	relValues := h.resolveRelationColumns(ctx, s, sec.Columns, entities)
+	columns, paths := tableColumns(s.Meta, sd.Columns, types)
+	relValues := h.columnValues(ctx, s, columns, entities, paths)
 	editable := hasEditableColumn(sec.Columns)
 	buildRow := func(e *entity.Entity) SectionRowData {
-		row := buildSectionRow(s, sec.Columns, e, relValues)
+		row := buildSectionRow(s, columns, e, relValues)
+		for i, path := range paths {
+			row.Cells[i].PropType = path.Definition.Type
+			row.Cells[i].Widget = resolveWidget(path.Definition, s.Meta)
+		}
 		return withRowEditData(ctx, &h.affordances, row, e, editable)
 	}
 	if sec.GroupBy == "" {
