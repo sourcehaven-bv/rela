@@ -247,5 +247,9 @@ func wireChangesets(app *httpapi.App, svc *appbuild.Services) error {
 	if err := httpapi.SetChangesets(app, p.Writer); err != nil {
 		return fmt.Errorf("wire changesets: %w", err)
 	}
-	return nil
+	closer, err := appbuild.ProposalCloser(svc)
+	if err != nil {
+		return err
+	}
+	return httpapi.SetChangesetCloser(app, closer)
 }

@@ -37,6 +37,9 @@ const defaultMembershipRelation = "member-of"
 // here when auth lands, so both write and affordance paths see them.)
 const EveryoneRole = "everyone"
 
+// PermProposalsReview grants decisions on submitted changesets.
+const PermProposalsReview = "proposals:review"
+
 // PermHistoryRead is the global named permission that gates reading the
 // version history of a DELETED entity (TKT-9INY0Y). A live entity's history
 // is gated by the ordinary per-entity read verdict; but once an entity is
@@ -148,7 +151,7 @@ var mutatingCommentPerms = []string{
 // what let history:read be reported as dead config while it was in use.
 func BuiltinPermissions() []string {
 	return []string{
-		PermHistoryRead, PermHistoryReadRedacted, PermAuditRead,
+		PermHistoryRead, PermHistoryReadRedacted, PermAuditRead, PermProposalsReview,
 		PermCommentRead, PermCommentAdd,
 		PermCommentUpdateOwn, PermCommentUpdateAny,
 		PermCommentDeleteOwn, PermCommentDeleteAny,

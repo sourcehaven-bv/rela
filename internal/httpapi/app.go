@@ -214,7 +214,8 @@ type App struct {
 	// changesets owns the proposer's changeset routes (TKT-45J3MAF). Nil
 	// until [SetChangesets], which is the "feature absent" signal; its
 	// methods accept a nil receiver.
-	changesets *changesetsHandler
+	changesets     *changesetsHandler
+	closeChangeset changesetCloser
 	// auditRead owns the audit routes (TKT-X1ZFO04). Nil until
 	// [SetAuditLog], which is the "feature absent" signal.
 	auditRead *auditHandler

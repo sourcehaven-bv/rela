@@ -226,3 +226,13 @@ func ProposalsThrough(s *Services, live proposer.Mutations) (*Proposing, error) 
 type proposalClock func() time.Time
 
 func (c proposalClock) Now() time.Time { return c() }
+
+// ProposalCloser binds the close decision to the same policy and store as the proposer.
+// Nil: rejected, including a deployment without proposal storage.
+func ProposalCloser(s *Services) (*proposer.Closer, error) {
+	if s == nil || s.base == nil {
+		return nil, errors.New("closing changesets requires assembled services")
+	}
+	return proposer.NewCloser(proposer.CloseDeps{Store: s.proposals.store, Policy: s.acl,
+		Clock: proposalClock(s.base.clock()), Audit: s.audit})
+}

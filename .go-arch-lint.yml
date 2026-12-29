@@ -2340,6 +2340,7 @@ deps:
   # sink it needs itself, and gets no entity store: only the id check.
   proposer:
     mayDependOn:
+      - access
       - acl
       # The refusal of a field, which is recorded as a live write records it.
       - affordances
