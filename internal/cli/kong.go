@@ -148,6 +148,7 @@ type SchemaCommands struct {
 	Template TemplateCmd `cmd:"" help:"Manage entity and relation templates."`
 	Analyze  AnalyzeCmd  `cmd:"" help:"Analyze the entity graph."`
 	ACL      ACLCmd      `cmd:"" name:"acl" help:"Audit the ACL policy (acl.yaml)."`
+	Package  PackageCmd  `cmd:"" help:"Create and inspect standalone schema packages."`
 	Config   ConfigCmd   `cmd:"" help:"Show how the configuration is built from its steps (read-only)."`
 }
 
@@ -397,6 +398,7 @@ func requiresProject(cmd string) bool {
 // through [openProject] and so are gated there.
 var tenantFreeCommands = map[string]bool{
 	"version":    true,
+	"package":    true,
 	"init":       true,
 	"completion": true,
 	"apps":       true,

@@ -190,6 +190,28 @@ To resolve conflicts, rename one of the definitions or move it to a shared file.
 | File not found       | `include file not found: missing.yaml (included from schema.yaml)`                   |
 | Root-only field      | `included file a.yaml must not contain "version" (only allowed in root schema.yaml)` |
 
+## Standalone schema packages
+
+Create a package in a new directory and inspect it without opening a project.
+
+```bash
+rela package new crm ./customer-model
+rela package inspect ./customer-model
+rela package inspect ./customer-model -o json
+```
+
+The starter declares a `crm.item` entity with a manual ID and required title.
+Edit the two files in the directory. In `rela-package.yaml`, set `package` to
+the schema namespace and `version` to a release such as `0.1.0`. In
+`schema.yaml`, use `namespace`, `entities`, `relations` and `types`.
+
+Inspection checks the schema in an isolated project and lists qualified names.
+Each file must be a regular file of at most 1 MiB with one YAML document. Extra
+files, dependencies and scripts are unsupported. To use the schema, copy the
+directory into your project, add `customer-model/schema.yaml` to the root
+schema's `includes` and run `rela validate` to check it alongside your own
+definitions.
+
 ## Namespaces and variants
 
 Two domains often need a type with the same name. An ISMS has tasks, and so

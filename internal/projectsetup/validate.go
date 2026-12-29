@@ -94,30 +94,13 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 	// would migrate in memory, so CI keeps flagging files that need
 	// `rela migrate` (TKT-3JF7FSN).
 	mm, _, err := metamodel.NewStrictFSLoader(fs, proj.SchemaPath).Load(ctx)
-	switch {
-	case err != nil:
-		result.MetamodelError = err
-	default:
-		// Two compilers, both mandatory. The loader checks world STRUCTURE; the
-		// face-name GRAMMAR is enforced by worlds.Compile, because metamodel may
-		// not import entity under arch-lint (TKT-WAV8XP). computed.Compile is
-		// the same shape for computed properties. Splitting validation across
-		// packages means every entry point must call every half — and this is
-		// the command whose entire job is answering "is my schema valid?".
-		// Without these it reports a green light on a schema that fails at
-		// startup.
-		if _, compileErr := worlds.Compile(mm); compileErr != nil {
-			result.MetamodelError = compileErr
-		} else if _, compileErr := computed.Compile(mm); compileErr != nil {
-			result.MetamodelError = compileErr
-		} else if _, compileErr := rollup.Compile(mm); compileErr != nil {
-			result.MetamodelError = compileErr
-		} else if problems := validation.CheckRules(mm); len(problems) > 0 {
-			result.MetamodelError = fmt.Errorf("validation rules: %s", strings.Join(problems, "; "))
-		} else {
-			result.MetamodelValid = true
-			result.Metamodel = mm
-		}
+	if err == nil {
+		err = checkLoadedSchema(mm)
+	}
+	result.MetamodelError = err
+	if err == nil {
+		result.MetamodelValid = true
+		result.Metamodel = mm
 	}
 
 	// Validate app.yaml if it exists
@@ -434,4 +417,21 @@ func realtimePresentation(data []byte) (*dataentryconfig.Config, bool) {
 		return nil, false
 	}
 	return &cfg, true
+}
+
+// checkLoadedSchema runs the compilers required at startup after structural validation.
+func checkLoadedSchema(mm *metamodel.Metamodel) error {
+	if _, err := worlds.Compile(mm); err != nil {
+		return err
+	}
+	if _, err := computed.Compile(mm); err != nil {
+		return err
+	}
+	if _, err := rollup.Compile(mm); err != nil {
+		return err
+	}
+	if problems := validation.CheckRules(mm); len(problems) > 0 {
+		return fmt.Errorf("validation rules: %s", strings.Join(problems, "; "))
+	}
+	return nil
 }
