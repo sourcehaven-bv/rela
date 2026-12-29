@@ -244,6 +244,9 @@ func wireChangesets(app *httpapi.App, svc *appbuild.Services) error {
 	if p == nil {
 		return nil
 	}
+	if err := httpapi.SetFieldProposer(app, p.Writer); err != nil {
+		return err
+	}
 	if err := httpapi.SetChangesets(app, p.Writer); err != nil {
 		return fmt.Errorf("wire changesets: %w", err)
 	}

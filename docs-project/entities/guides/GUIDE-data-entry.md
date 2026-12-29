@@ -9455,6 +9455,25 @@ to another entity is dropped.
 `{proposal: {entity, set, relate, create}}`. Apply the changes you accept with
 `update_entity`, `create_entity` and `create_relation`.
 
+#### Queueing field proposals (`apply: queue`)
+
+For an experimental, storage-only workflow, set `apply: queue` inside
+`llm:` on an action with only `outputs.set`. A run submits one changeset
+under the caller's identity and returns its ID in the success message.
+It leaves the graph untouched. The default `apply: propose` still opens
+the interactive review dialog.
+
+The server checks the proposal store and the caller's queue capacity
+before calling the provider. Batch runs skip ineligible rows and report
+the number skipped. If the model returns an invalid row, the server
+refuses the whole batch. No partial changeset is submitted.
+
+The caller can list their own submissions at
+`GET /api/v1/_changesets/llm` and inspect operation metadata at
+`GET /api/v1/_changesets/llm/{id}`. These routes omit property values.
+Reviewer decisions and application of queued changes are unavailable.
+Submitted changes count against proposal limits until they expire.
+
 #### Applying without review (`apply: auto`)
 
 With `apply: auto`, a run writes the proposal itself:
