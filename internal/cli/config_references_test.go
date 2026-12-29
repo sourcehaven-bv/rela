@@ -94,3 +94,100 @@ func TestConfigReferencesErrors(t *testing.T) {
 	require.Contains(t, buf.String(), "0 direct references")
 	require.Error(t, cmd.Run(t.Context(), referenceServices(t, "lists: [")))
 }
+
+func TestReferenceLocations(t *testing.T) {
+	svc := referenceServices(t, "")
+	files := storage.NewMemFS()
+	require.NoError(t, files.MkdirAll("/p", 0755))
+	svc.Config = config.NewFSLoader(files, "/p")
+	for name, data := range map[string]string{
+		"app.yaml": `lists:
+  tasks:
+    entity_type: task
+    columns: [{property: status}]
+`,
+		"acl.yaml": `roles:
+  editor:
+    read: [task]
+    update: [task]
+    fields:
+      task: [{field: status}]
+    visible:
+      task: [{field: status}]
+    options:
+      task: [{field: status, option: pending}]
+  other:
+    fields:
+      unrelated: [{field: status}]
+`,
+		"flows.yaml": `triggers:
+  changed:
+    on:
+      entity: task
+      property: status
+    outputs:
+      - set: {properties: {title: changed}}
+`,
+	} {
+		require.NoError(t, files.WriteFile("/p/"+name, []byte(data), 0644))
+	}
+	got, err := collectReferences(t.Context(), svc, "task", "status")
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"acl.yaml:roles.editor.fields.task.0.field",
+		"acl.yaml:roles.editor.options.task.0.field",
+		"acl.yaml:roles.editor.visible.task.0.field",
+		"app.yaml:lists.tasks.columns.0.property",
+		"flows.yaml:triggers.changed.on.property",
+	}, got.Paths)
+	require.Len(t, got.Locations, len(got.Paths))
+	require.Equal(t, referencePosition{Line: 5, Column: 17}, got.Locations[got.Paths[4]])
+	require.Equal(t, referencePosition{Line: 4, Column: 26}, got.Locations[got.Paths[3]])
+	require.NoError(t, files.WriteFile("/p/flows.yaml", []byte("triggers: [bad]"), 0644))
+	_, err = collectReferences(t.Context(), svc, "task", "status")
+	require.ErrorContains(t, err, "triggers")
+}
+
+func TestReferenceLocationsDoNotGuess(t *testing.T) {
+	svc := referenceServices(t, `lists:
+  first:
+    entity_type: task
+    columns: &defs [{property: status}]
+  second:
+    entity_type: task
+    columns: *defs
+`)
+	got, err := collectReferences(t.Context(), svc, "task", "status")
+	require.NoError(t, err)
+	require.Len(t, got.Paths, 2)
+	require.Contains(t, got.Locations, got.Paths[0])
+	require.NotContains(t, got.Locations, got.Paths[1])
+}
+
+func TestReferenceGrantOverrides(t *testing.T) {
+	abstracts := []metamodel.AbstractType{{Name: "task", Variants: []string{"isms.task"}}}
+	grants := map[string][]string{"task": {"status"}}
+	require.Equal(t, "task", grantKey(grants, abstracts, "isms.task"))
+	grants["isms.task"] = nil
+	require.Equal(t, "isms.task", grantKey(grants, abstracts, "isms.task"))
+}
+
+func TestReferenceViewFields(t *testing.T) {
+	svc := referenceServices(t, `lists:
+  tasks:
+    entity_type: task
+    group_by: {property: status}
+views:
+  task:
+    entry: {type: task}
+    traverse: [{from: entry, follow: assigned, collect_as: people}]
+    sections:
+      - {source: entry, fields: [{property: status}]}
+      - {source: people, columns: [{property: status}]}
+`)
+	svc.Meta.Relations = map[string]metamodel.RelationDef{"assigned": {From: []string{"task"}, To: []string{"person"}}}
+	got, err := collectReferences(t.Context(), svc, "task", "status")
+	require.NoError(t, err)
+	require.Equal(t, []string{"app.yaml:lists.tasks.group_by", "app.yaml:views.task.sections.0.fields.0.property"}, got.Paths)
+	require.Equal(t, 4, got.Locations[got.Paths[0]].Line)
+}

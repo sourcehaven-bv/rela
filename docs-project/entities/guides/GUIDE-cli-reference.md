@@ -2178,21 +2178,26 @@ YAML anchors, is reported as a problem; it still loads as before.
 
 ### rela config references
 
-Find direct uses of a declared property in the effective app configuration.
+Find direct uses of a declared property across the loaded configuration.
 
 ```bash
 rela config references task.status
 rela config references task.status -o json
 ```
 
-The report lists paths in sorted order with zero-based indexes. It covers list
-columns, sorts, grouping, filters and filter controls, form fields including
-wizard steps, and kanban columns, swimlanes, filters, controls, card fields and
-column summaries. Paths refer to configuration after in-memory migrations. JSON
-includes the target, scope and paths.
+The report lists paths in sorted order with zero-based indexes. It checks
+list columns, sorts, grouping, filters and controls, form and wizard fields,
+kanban columns, swimlanes, filters, controls, card fields and column summaries.
+It also checks direct view section fields, columns and grouping, role grants
+in `fields`, `visible` and `options`, and trigger `on.property` declarations.
 
-An empty list does not establish that a property can be removed. Check other
-surfaces, expressions, scripts, policies and workflows separately.
+JSON includes the target, scope, paths and a `locations` map keyed by path.
+Lines and columns start at one in the configuration read by the command.
+A path can lack a location, for example when a field came from a YAML alias
+or an in-memory migration.
+
+An empty list does not establish that a property can be removed. Expressions,
+scripts, trigger outputs, tests and other indirect references need separate review.
 
 ### rela gc
 
