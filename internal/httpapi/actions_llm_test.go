@@ -23,6 +23,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
@@ -129,6 +130,7 @@ func triageAction() dataentryconfig.Action {
 }
 
 type llmApp struct {
+	kept  proposals.Store
 	app   *App
 	decl  *acl.Declarative
 	store store.Store
@@ -213,7 +215,8 @@ func buildLLMApp(t *testing.T, fx llmFixture) llmApp {
 		fx.policy(pol)
 	}
 	decl := mustNewACL(t, pol, st)
-	svc := appbuildtest.New(meta, appbuildtest.WithFS(fs, paths), appbuildtest.WithStore(st),
+	kept := appbuildtest.ProposalStore(t)
+	svc := appbuildtest.New(meta, appbuildtest.WithProposals(kept), appbuildtest.WithFS(fs, paths), appbuildtest.WithStore(st),
 		appbuildtest.WithDeclarative(decl), appbuildtest.WithTriggers(fx.triggers))
 	app := newAppFromParts(&Config{}, nil, newFixture())
 	rebindApp(app, fs, paths, svc)
@@ -236,7 +239,7 @@ func buildLLMApp(t *testing.T, fx llmFixture) llmApp {
 		d.Seams.AI = chat
 		return d
 	}
-	return llmApp{app: app, decl: decl, store: st, chat: chat}
+	return llmApp{kept: kept, app: app, decl: decl, store: st, chat: chat}
 }
 
 func (a llmApp) run(t *testing.T, user string) (status int, resp v1.ActionResponse, body string) {

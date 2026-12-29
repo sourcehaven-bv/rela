@@ -80,7 +80,12 @@ func (h *changesetsHandler) handleV1Changesets(w http.ResponseWriter, r *http.Re
 		writeV1Error(w, r, http.StatusNotFound, "not_found", changesetsNotFound, "")
 		return
 	}
+	source := proposer.SourceRemoteMCP
 	rest, ok := strings.CutPrefix(r.URL.Path, ownChangesetsPath)
+	if strings.HasPrefix(r.URL.Path, ownLLMChangesetsPath) {
+		rest, ok = strings.CutPrefix(r.URL.Path, ownLLMChangesetsPath)
+		source = fieldProposalSource
+	}
 	if !ok || rest != "" && !strings.HasPrefix(rest, "/") {
 		writeV1Error(w, r, http.StatusNotFound, "not_found", changesetsNotFound, "")
 		return
@@ -91,14 +96,14 @@ func (h *changesetsHandler) handleV1Changesets(w http.ResponseWriter, r *http.Re
 		writeV1Error(w, r, http.StatusNotFound, "not_found", changesetsNotFound, "")
 	case !allowMethod(w, r, http.MethodGet):
 	case id == "":
-		h.list(w, r)
+		h.list(w, r, source)
 	default:
-		h.describe(w, r, id)
+		h.describe(w, r, source, id)
 	}
 }
 
-func (h *changesetsHandler) list(w http.ResponseWriter, r *http.Request) {
-	found, next, err := h.reader.List(r.Context(), proposer.SourceRemoteMCP, r.URL.Query().Get("after"))
+func (h *changesetsHandler) list(w http.ResponseWriter, r *http.Request, source string) {
+	found, next, err := h.reader.List(r.Context(), source, r.URL.Query().Get("after"))
 	if err != nil {
 		writeChangesetsError(w, r, err)
 		return
@@ -110,8 +115,8 @@ func (h *changesetsHandler) list(w http.ResponseWriter, r *http.Request) {
 	writeV1JSON(w, http.StatusOK, out)
 }
 
-func (h *changesetsHandler) describe(w http.ResponseWriter, r *http.Request, id string) {
-	sum, changes, err := h.reader.Describe(r.Context(), worldRows{h.resolver}, proposer.SourceRemoteMCP, id)
+func (h *changesetsHandler) describe(w http.ResponseWriter, r *http.Request, source, id string) {
+	sum, changes, err := h.reader.Describe(r.Context(), worldRows{h.resolver}, source, id)
 	if err != nil {
 		writeChangesetsError(w, r, err)
 		return

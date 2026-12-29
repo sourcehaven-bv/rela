@@ -80,8 +80,16 @@ func (o actionOps) run(
 		ctx = h.provision(ctx)
 	}
 
+	session, refused := o.startFieldAction(ctx, action)
+	if refused != nil {
+		return nil, refused
+	}
+	if session != nil {
+		defer session.Drop()
+	}
 	if payload.Batch {
-		return o.runLLMBatch(ctx, s, id, action, payload.EntityIDs, deps)
+		resp, fail := o.runLLMBatch(ctx, s, id, action, payload.EntityIDs, deps)
+		return o.finishFieldAction(ctx, session, resp, fail)
 	}
 
 	if action.AvailableOn != nil {
@@ -105,7 +113,8 @@ func (o actionOps) run(
 		}
 	}
 	if action.LLM != nil {
-		return o.llm(ctx, s, id, action, boundRaw, ent, deps)
+		resp, fail := o.llm(ctx, s, id, action, boundRaw, ent, deps)
+		return o.finishFieldAction(ctx, session, resp, fail)
 	}
 
 	resp, err := h.engine().ExecuteActionRequest(ctx, action.Script, deps,
