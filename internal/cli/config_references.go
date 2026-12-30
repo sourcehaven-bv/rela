@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
+	"maps"
 	"slices"
 	"strings"
 
@@ -13,6 +13,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
+	"github.com/Sourcehaven-BV/rela/internal/predicate"
+	"github.com/Sourcehaven-BV/rela/internal/predicatefns"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 )
 
@@ -20,12 +22,14 @@ type ConfigReferencesCmd struct {
 	Target string `arg:"" help:"Declared property, e.g. task.status."`
 }
 
-const referenceScope = "Selected app fields, ACL grants and trigger properties. Expressions and scripts excluded."
+const referenceScope = "Selected app fields and conditions, ACL grants, trigger inputs and set outputs. " +
+	"Scripts, tests, other outputs and indirect uses require separate review."
 
 type referenceReport struct {
+	Unknown   []string         `json:"unknown,omitempty"`
 	Locations referenceSources `json:"locations"`
 	Target    string           `json:"target"`
-	Scope     string           `json:"scope"`
+	Scope     string           `json:"scope,omitempty"`
 	Paths     []string         `json:"paths"`
 }
 
@@ -40,14 +44,22 @@ func (c *ConfigReferencesCmd) Run(ctx context.Context, svc *readServices) error 
 	}
 	report.Target = c.Target
 	if out.Format == output.FormatJSON {
-		data, marshalErr := json.MarshalIndent(report, "", "  ")
-		if marshalErr != nil {
-			return marshalErr
-		}
-		return writeJSONLine(data)
+		return writeReferenceJSON(report)
 	}
+	writeReferenceScope(report.Unknown)
+	writeFieldImpact(report)
+	return nil
+}
+
+func writeReferenceScope(unknown []string) {
 	out.WriteMessage("%s", referenceScope)
-	out.WriteMessage("%s has %d direct references.", printable(c.Target), len(report.Paths))
+	for _, path := range unknown {
+		out.WriteMessage("  unresolved: %s", printable(path))
+	}
+}
+
+func writeFieldImpact(report referenceReport) {
+	out.WriteMessage("%s has %d direct references.", printable(report.Target), len(report.Paths))
 	for _, path := range report.Paths {
 		if loc, ok := report.Locations[path]; ok {
 			out.WriteMessage("  %s (line %d, column %d)", printable(path), loc.Line, loc.Column)
@@ -55,7 +67,6 @@ func (c *ConfigReferencesCmd) Run(ctx context.Context, svc *readServices) error 
 			out.WriteMessage("  %s", printable(path))
 		}
 	}
-	return nil
 }
 
 func referenceTarget(mm *metamodel.Metamodel, target string) (entityType, property string, err error) {
@@ -87,13 +98,52 @@ func referenceConfig(data []byte) (*dataentryconfig.Config, error) {
 }
 
 type fieldUses struct {
-	property string
-	paths    []string
+	paths     map[string][]string
+	unknown   []string
+	values    map[string]string
+	positions referenceSources
+	typ       string
+	ev        *predicatefns.Evaluator
 }
 
 func (u *fieldUses) record(property, path string) {
-	if property == u.property {
-		u.paths = append(u.paths, "app.yaml:"+path)
+	if property != "" {
+		u.add(property, "app.yaml:"+path, property)
+		if strings.HasSuffix(path, ".group_by") {
+			u.values["app.yaml:"+path+".property"] = property
+		}
+	}
+}
+
+func (u *fieldUses) add(property, path, raw string) {
+	u.paths[property] = append(u.paths[property], path)
+	if prev, ok := u.values[path]; ok && prev != raw {
+		u.values[path] = ""
+	} else {
+		u.values[path] = raw
+	}
+}
+
+type compileCondition func(string, string) (*predicate.Program, error)
+
+func (u *fieldUses) condition(path, source string, compile compileCondition) {
+	if source == "" {
+		return
+	}
+	prog, err := compile(u.typ, source)
+	if err != nil {
+		u.unknown = append(u.unknown, path)
+		return
+	}
+	u.reads(path, source, prog.Attributes("entity"), prog.UsesWhole("entity"))
+}
+
+func (u *fieldUses) reads(path, source string, fields []string, whole bool) {
+	for _, field := range fields {
+		u.add(field, path, source)
+	}
+	if whole {
+		u.unknown = append(u.unknown, path)
 	}
 }
 
@@ -114,8 +164,8 @@ func (u *fieldUses) formFields(base string, fields []dataentryconfig.FormField) 
 	}
 }
 
-func directReferences(cfg *dataentryconfig.Config, mm *metamodel.Metamodel, typ, prop string) []string {
-	uses := fieldUses{property: prop, paths: []string{}}
+func (u *fieldUses) appReferences(cfg *dataentryconfig.Config, mm *metamodel.Metamodel) {
+	typ := u.typ
 	matches := func(row string) bool { return mm.ResolveAlias(row) == typ }
 	for name, list := range cfg.Lists {
 		rows := list.RowTypes()
@@ -126,15 +176,16 @@ func directReferences(cfg *dataentryconfig.Config, mm *metamodel.Metamodel, typ,
 			continue
 		}
 		base := "lists." + name
+		u.condition("app.yaml:"+base+".condition", list.Condition, u.ev.CompileWithRollups)
 		for i, col := range list.Columns {
-			uses.record(col.Property, fmt.Sprintf("%s.columns.%d.property", base, i))
+			u.record(col.Property, fmt.Sprintf("%s.columns.%d.property", base, i))
 		}
 		for i, sort := range list.Sort {
-			uses.record(sort.Property, fmt.Sprintf("%s.sort.%d.property", base, i))
+			u.record(sort.Property, fmt.Sprintf("%s.sort.%d.property", base, i))
 		}
-		uses.filters(base, list.Filters, list.FilterControls)
+		u.filters(base, list.Filters, list.FilterControls)
 		if list.GroupBy != nil {
-			uses.record(list.GroupBy.Property, base+".group_by")
+			u.record(list.GroupBy.Property, base+".group_by")
 		}
 	}
 	for name, form := range cfg.Forms {
@@ -142,9 +193,9 @@ func directReferences(cfg *dataentryconfig.Config, mm *metamodel.Metamodel, typ,
 			continue
 		}
 		base := "forms." + name
-		uses.formFields(base, form.Fields)
+		u.formFields(base, form.Fields)
 		for i, step := range form.Steps {
-			uses.formFields(fmt.Sprintf("%s.steps.%d", base, i), step.Fields)
+			u.formFields(fmt.Sprintf("%s.steps.%d", base, i), step.Fields)
 		}
 	}
 	for name, board := range cfg.Kanbans {
@@ -152,27 +203,57 @@ func directReferences(cfg *dataentryconfig.Config, mm *metamodel.Metamodel, typ,
 			continue
 		}
 		base := "kanbans." + name
-		uses.record(board.ColumnProperty, base+".column_property")
-		uses.record(board.SwimlaneProperty, base+".swimlane_property")
-		uses.filters(base, board.Filters, board.FilterControls)
+		u.condition("app.yaml:"+base+".condition", board.Condition, u.ev.CompileWithCurrentUser)
+		u.record(board.ColumnProperty, base+".column_property")
+		u.record(board.SwimlaneProperty, base+".swimlane_property")
+		u.filters(base, board.Filters, board.FilterControls)
 		for i, f := range board.ColumnSummary {
-			uses.record(f.Property, fmt.Sprintf("%s.column_summary.%d.property", base, i))
+			u.record(f.Property, fmt.Sprintf("%s.column_summary.%d.property", base, i))
 		}
 		for i, f := range board.Card.Fields {
-			uses.record(f.Property, fmt.Sprintf("%s.card.fields.%d.property", base, i))
+			u.record(f.Property, fmt.Sprintf("%s.card.fields.%d.property", base, i))
 		}
 	}
 	for name, view := range cfg.Views {
-		uses.viewFields(name, view, mm, typ)
+		u.viewFields(name, view, mm, typ)
 	}
-	slices.Sort(uses.paths)
-	return uses.paths
+	u.queryReferences(cfg, mm, matches)
+}
+
+func (u *fieldUses) queryReferences(cfg *dataentryconfig.Config, mm *metamodel.Metamodel, matches func(string) bool) {
+	for id, q := range cfg.Queries {
+		rows := q.RowTypes()
+		if q.EntityTypes != nil {
+			rows = metamodel.ExpandTypeNames(mm, q.EntityTypes)
+		}
+		if !slices.ContainsFunc(rows, matches) {
+			continue
+		}
+		u.filters("queries."+id, q.Filters, nil)
+		base := "app.yaml:queries." + id
+		u.condition(base+".where", q.Where, u.ev.CompileWithCurrentUser)
+		for mark, source := range q.Marks {
+			u.condition(base+".marks."+mark, source, u.ev.CompileWithCurrentUser)
+		}
+	}
+	for id, action := range cfg.Actions {
+		if action.AvailableOn == nil {
+			continue
+		}
+		rows := metamodel.ExpandTypeNames(mm, action.AvailableOn.EntityTypes)
+		if slices.ContainsFunc(rows, matches) {
+			u.condition("app.yaml:actions."+id+".when", action.When, u.ev.CompileWithCurrentUser)
+		}
+	}
 }
 
 func (u *fieldUses) viewFields(name string, view dataentryconfig.ViewConfig, mm *metamodel.Metamodel, typ string) {
 	sources := map[string]bool{"entry": mm.ResolveAlias(view.Entry.Type) == typ}
-	for _, tr := range view.Traverse {
-		if tr.CollectAs != "" && slices.Contains(dataentryconfig.TraverseConditionTypes(tr, mm), typ) {
+	for i, tr := range view.Traverse {
+		types := dataentryconfig.TraverseConditionTypes(tr, mm)
+		if tr.CollectAs != "" && slices.Contains(types, typ) {
+			u.condition(fmt.Sprintf("app.yaml:views.%s.traverse.%d.condition", name, i), tr.Condition,
+				func(t, src string) (*predicate.Program, error) { return u.ev.CompileForCollection(t, types, src) })
 			sources[tr.CollectAs] = true
 		}
 	}
@@ -189,4 +270,68 @@ func (u *fieldUses) viewFields(name string, view dataentryconfig.ViewConfig, mm 
 		}
 		u.record(sec.GroupBy, base+".group_by")
 	}
+}
+
+type ConfigImpactCmd struct {
+	Type string `arg:"" help:"Declared entity type."`
+}
+
+type ConfigUnusedCmd struct {
+	Type string `arg:"" help:"Declared entity type."`
+}
+
+type impactReport struct {
+	Type    string            `json:"type"`
+	Scope   string            `json:"scope,omitempty"`
+	Unknown []string          `json:"unknown,omitempty"`
+	Fields  []referenceReport `json:"fields"`
+}
+
+func (c *ConfigImpactCmd) Run(ctx context.Context, svc *readServices) error {
+	return showImpact(ctx, svc, c.Type, false)
+}
+
+func (c *ConfigUnusedCmd) Run(ctx context.Context, svc *readServices) error {
+	return showImpact(ctx, svc, c.Type, true)
+}
+
+func showImpact(ctx context.Context, svc *readServices, name string, unused bool) error {
+	def, ok := svc.Meta.GetEntityDef(name)
+	if !ok {
+		return fmt.Errorf("unknown entity type %q", name)
+	}
+	typ := svc.Meta.ResolveAlias(name)
+	uses, err := collectFieldUses(ctx, svc, typ)
+	if err != nil {
+		return err
+	}
+	report := impactReport{Type: typ, Scope: referenceScope, Unknown: uses.unknown, Fields: []referenceReport{}}
+	for _, prop := range slices.Sorted(maps.Keys(def.Properties)) {
+		if unused && len(uses.paths[prop]) != 0 {
+			continue
+		}
+		field := uses.report(prop)
+		field.Unknown = nil
+		field.Scope = ""
+		report.Fields = append(report.Fields, field)
+	}
+	if out.Format == output.FormatJSON {
+		return writeReferenceJSON(report)
+	}
+	writeReferenceScope(report.Unknown)
+	if unused {
+		out.WriteMessage("Review candidates only. Absence of known references does not establish safe removal.")
+	}
+	for _, field := range report.Fields {
+		writeFieldImpact(field)
+	}
+	return nil
+}
+
+func writeReferenceJSON[T referenceReport | impactReport](report T) error {
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeJSONLine(data)
 }
