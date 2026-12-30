@@ -12,6 +12,7 @@ import (
 )
 
 type changesetCloser interface {
+	ReviewSummary(context.Context, proposer.ReviewRows, string) (proposer.ReviewSummary, error)
 	Close(context.Context, string) (int, error)
 }
 

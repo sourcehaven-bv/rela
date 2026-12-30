@@ -299,6 +299,9 @@ func worldCapablePath(path string) bool {
 	if isWorldCapableHistoryPath(trimmed) {
 		return true
 	}
+	if reviewerSummaryPath(path) {
+		return true
+	}
 	if trimmed == "_next_action" {
 		return true
 	}
