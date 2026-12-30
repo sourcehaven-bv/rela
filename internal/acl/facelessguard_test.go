@@ -19,7 +19,7 @@ import (
 // this fails closed for a new CALL, which is the right grain here because one
 // file may hold both faced and faceless writes.
 var facelessAllowed = map[string]string{
-	"internal/entitymanager/manager.go": "rename re-keys the whole entity family " +
+	"internal/entitymanager/manager_rename.go": "rename re-keys the whole entity family " +
 		"(store.RenameEntity takes no Face), so naming one face would assert a " +
 		"narrower scope than the operation has",
 	"internal/docs/assert_acl.go": "the allows{}/refuses{} Lua surface has no " +
