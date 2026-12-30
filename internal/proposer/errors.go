@@ -128,7 +128,9 @@ func (w *Writer) recordRefusal(ctx context.Context, subject *audit.Subject, atte
 	recordDenied(ctx, w.deps.Audit, w.deps.Clock, subject, attempted, summary)
 }
 
-func recordDenied(ctx context.Context, sink audit.Audit, clock Clock, subject *audit.Subject, attempted, summary string) {
+func recordDenied(
+	ctx context.Context, sink audit.Audit, clock Clock, subject *audit.Subject, attempted, summary string,
+) {
 	if ctx.Err() != nil {
 		return
 	}
