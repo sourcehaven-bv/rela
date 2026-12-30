@@ -253,6 +253,9 @@ const (
 	// role names.
 	OpIDPRolesSet = "idp-roles-set"
 
+	// OpCloseProposal records a reviewer closing every pending op.
+	OpCloseProposal = "close-proposal"
+
 	// OpEraseProposals records that open or kept proposals lost what they held
 	// of an entity, one face of it or a relation, or that the proposals of one
 	// user were removed (TKT-K5NDTA8). The subject is that entity or relation,
