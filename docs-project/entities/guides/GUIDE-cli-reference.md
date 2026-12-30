@@ -213,9 +213,16 @@ paths. Doctor compiles schema transitions, flows, triggers and save hooks. It
 checks step actions and forms without executing them or reading stored entities.
 
 Each JSON entry has a `name`, a `status` of `ok`, `error` or `skipped`, and an
-optional `detail` with the diagnostic. Workflow warnings appear in `detail`
-without failing the check. An absent optional file is skipped.
-Fix schema and access policy errors first and rerun to evaluate dependent checks.
+optional `detail` with the diagnostic. Failed checks include a repair `hint`.
+The same hint appears under the error in text output, including with `--quiet`.
+Doctor leaves the files unchanged.
+
+When a prerequisite fails, a skipped check can include `blocked_by` with
+the name of the check to fix first. For example, if the access policy fails
+and flows are configured, fix `acl.yaml` and rerun `rela doctor` before
+diagnosing flows. An absent optional flows file has no blocker. Workflow
+warnings appear in `detail` without failing the check.
+
 A failed check exits with code 1. Use `rela validate --check all` for additional
 checks including stored data.
 
