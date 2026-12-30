@@ -26,6 +26,7 @@ func reviewFixture(t *testing.T) (changesetFixture, *http.ServeMux) {
 	f := newChangesetFixture(t, 2)
 	users := memstore.New()
 	review := acl.RoleDef{Read: []string{"ticket"}, Permissions: []string{acl.PermProposalsReview}}
+	review.Visible = map[string][]acl.FieldGrant{"ticket": {{Field: "title"}}}
 	author := review
 	author.Create = []string{"ticket"}
 	d, err := acl.NewDeclarative(&acl.Policy{
@@ -153,4 +154,26 @@ func TestChangesetReviewBudget(t *testing.T) {
 		return f.ctr() - before
 	}
 	require.Equal(t, measure(1), measure(50))
+}
+
+func TestChangesetReviewOmitsChangedFields(t *testing.T) {
+	f, mux := reviewFixture(t)
+	patch := proposalstest.PatchOp("TKT-0001")
+	patch.Type = "ticket"
+	secret := proposals.Value{Property: "private_note", Proposed: json.RawMessage(`"private"`)}
+	patch.Values = append(patch.Values, secret)
+	create := proposalstest.CreateOp("TKT-NEW")
+	create.Values = []proposals.Value{secret}
+	link := proposalstest.RelateOp("TKT-0001", "TKT-0002")
+	link.Relation.Values = []proposals.Value{secret}
+	id := submitReview(t, f, patch, create, link)
+	rec := reviewRequest(t, f, mux, "carol", id, defaultWorldHandle())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body v1.ChangesetReview
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Len(t, body.Ops, 3)
+	for _, op := range body.Ops {
+		require.Equal(t, []string{}, op.Properties)
+	}
+	require.NotContains(t, rec.Body.String(), "private_note")
 }

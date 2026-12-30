@@ -2446,9 +2446,11 @@ PostgreSQL build whose entity store is not a PostgreSQL store.
 
 `GET /api/v1/_changesets/{id}` returns the changeset ID, visible operations
 in `ops` and one `hidden_ops` count. Reviewers see operation numbers,
-kinds, targets, property names and states. They receive no property values,
-notes, version hashes or claim tokens. The proposer routes under `/mine`
-and `/llm` keep their existing ownership checks.
+kinds, targets, body-change flags and states. The `properties` array is
+always empty. Schema names are public, but which fields changed on a
+specific record is information about that record. Reviewers receive no
+values, notes, version hashes or claim tokens. The proposer routes under
+`/mine` and `/llm` retain their ownership checks and changed field names.
 
 With a policy, reviewers need the global `proposals:review` permission.
 Stored targets must be readable in the request world, including both ends

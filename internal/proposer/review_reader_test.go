@@ -58,6 +58,9 @@ func TestReviewSummaryVisibility(t *testing.T) {
 	require.Equal(t, id, got.ID)
 	require.Zero(t, got.Hidden)
 	require.Len(t, got.Changes, 2)
+	for _, change := range got.Changes {
+		require.Empty(t, change.PropertyNames)
+	}
 	require.Equal(t, "T-003", got.Changes[0].Target)
 	require.Equal(t, "T-1", got.Changes[1].Target)
 	rows.admit = false

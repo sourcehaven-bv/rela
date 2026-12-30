@@ -89,7 +89,7 @@ func reviewOps(
 			result.Hidden++
 			continue
 		}
-		change := changeOf(op, ends[i], seen)
+		change := operationSummary(op, ends[i], seen)
 		change.State = op.EffectiveState(now)
 		result.Changes = append(result.Changes, change)
 	}

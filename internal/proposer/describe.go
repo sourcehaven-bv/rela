@@ -57,7 +57,7 @@ func (w *Writer) Describe(ctx context.Context, rows RowReader, source, id string
 	}
 	out := make([]Change, len(cs.Ops))
 	for i, op := range cs.Ops {
-		out[i] = changeOf(op, ends[i], seen)
+		out[i] = proposerChange(op, ends[i], seen)
 	}
 	return summarize(cs), out, nil
 }
@@ -77,7 +77,19 @@ func readableRows(ctx context.Context, rows RowReader, refs []entity.Ref) (map[e
 	return out, nil
 }
 
-func changeOf(op proposals.Op, ends []proposals.End, seen map[entity.Ref]bool) Change {
+func proposerChange(op proposals.Op, ends []proposals.End, seen map[entity.Ref]bool) Change {
+	out := operationSummary(op, ends, seen)
+	values := op.Values
+	if op.Relation != nil {
+		values = op.Relation.Values
+	}
+	for _, v := range values {
+		out.PropertyNames = append(out.PropertyNames, v.Property)
+	}
+	return out
+}
+
+func operationSummary(op proposals.Op, ends []proposals.End, seen map[entity.Ref]bool) Change {
 	out := Change{Op: op.Seq, Kind: string(op.Kind), Type: op.Type, ChangesBody: op.Body != nil, State: op.State}
 	texts := make([]string, len(ends))
 	for i, end := range ends {
@@ -87,12 +99,8 @@ func changeOf(op proposals.Op, ends []proposals.End, seen map[entity.Ref]bool) C
 		}
 	}
 	out.Target = texts[0]
-	values := op.Values
 	if r := op.Relation; r != nil {
-		out.Type, out.Target, values = r.Type, texts[0]+" "+r.Type+" "+texts[1], r.Values
-	}
-	for _, v := range values {
-		out.PropertyNames = append(out.PropertyNames, v.Property)
+		out.Type, out.Target = r.Type, texts[0]+" "+r.Type+" "+texts[1]
 	}
 	return out
 }
