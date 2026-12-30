@@ -217,7 +217,7 @@ func actsAsIdentity(cmd string) bool {
 // purpose. The two db commands are listed because they take no project
 // from [requiresProject] yet credit their audited import to the principal.
 var identityWrites = map[string]bool{
-	"mcp": true, "dev seed": true, "create": true, "update": true, "delete": true,
+	"mcp": true, "dev seed": true, "playground": true, "create": true, "update": true, "delete": true,
 	"flow run": true, "flow validate": false, "flow show": false,
 	"flow start": true, "flow cancel": true, "flow runs": false,
 	"link": true, "unlink": true, "import": true, "fmt": true, "normalize": true,

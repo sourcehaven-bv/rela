@@ -1,0 +1,16 @@
+# Your {{.Kind}} playground
+
+This temporary project contains “{{.Title}}”{{if .Other}}, linked to
+“{{.Name}}” through `{{.Relation}}`{{end}}. Run these commands from this
+directory to inspect the sample and check the configuration.
+
+```sh
+rela --project=. list {{.Kind}}
+{{if .Other}}rela --project=. list {{.Other}}
+{{end}}rela --project=. doctor
+rela --project=. test --require-tests tests/starter.test.lua
+```
+
+The test runs in isolation. Edit `schema.yaml` to change the fields or
+`app.yaml` to change the lists and forms in Rela Deck. Copy the project
+somewhere permanent before relying on any changes.

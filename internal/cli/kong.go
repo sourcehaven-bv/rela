@@ -107,6 +107,7 @@ type CLI struct {
 // ProjectCommands set up, serve and check a project.
 type ProjectCommands struct {
 	Version        VersionCmd        `cmd:"" help:"Print version information."`
+	Playground     PlaygroundCmd     `cmd:"" help:"Create a temporary local project with sample records."`
 	Init           InitCmd           `cmd:"" help:"Initialize a new rela project."`
 	Apps           AppsCmd           `cmd:"" help:"Manage custom data-entry apps."`
 	Migrate        MigrateCmd        `cmd:"" help:"Migrate project files to current schema."`
@@ -401,6 +402,7 @@ var tenantFreeCommands = map[string]bool{
 	"version":    true,
 	"package":    true,
 	"init":       true,
+	"playground": true,
 	"completion": true,
 	"apps":       true,
 	"validate":   true,

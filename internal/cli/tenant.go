@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
+	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/script"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 )
 
@@ -215,11 +219,17 @@ type tenantChoice struct {
 // needs a connection, so [openProject] and resolveDSN check it when they
 // open the store.
 func selectTenant(startDir, org string, getenv func(string) string) (tenantChoice, error) {
+	return selectTenantContext(context.Background(), startDir, org, getenv)
+}
+
+func selectTenantContext(
+	ctx context.Context, startDir, org string, getenv func(string) string,
+) (tenantChoice, error) {
 	root, err := appbuild.DiscoverRoot(startDir)
 	if err != nil {
 		return tenantChoice{}, err
 	}
-	t, ok, err := tenant.Choose(context.Background(), root, org, getenv)
+	t, ok, err := tenant.Choose(ctx, root, org, getenv)
 	if err != nil {
 		return tenantChoice{}, err
 	}
@@ -235,4 +245,31 @@ func selectTenant(startDir, org string, getenv func(string) string) (tenantChoic
 // it; an unknown tenant is a different error and is not matched.
 func noTenantToOpen(err error) bool {
 	return errors.Is(err, tenant.ErrTenantRequired) || errors.Is(err, tenant.ErrUnsupportedBuild)
+}
+
+// openPlayground opens only a newly initialized directory. Tenant selection
+// must reject tenant mode and legacy maps before any service is built.
+// The local configuration deliberately inherits no database or object store.
+func openPlayground(ctx context.Context, root string) (*appbuild.Services, *audit.Filesystem, error) {
+	if tenant.ModeEnabled(os.Getenv) || tenantOrg != "" {
+		return nil, nil, errors.New("playground cannot open a tenant")
+	}
+	if _, err := selectTenantContext(ctx, root, tenantOrg, os.Getenv); err != nil {
+		return nil, nil, err
+	}
+	fs := storage.NewSafeFS(storage.NewOsFS())
+	paths, err := project.At(root, fs)
+	if err != nil {
+		return nil, nil, err
+	}
+	log, err := audit.NewFilesystem(filepath.Join(paths.CacheDir, "audit"))
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg := appbuild.Config{FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: log}
+	svc, err := appbuild.New(cfg) //nolint:contextcheck // The constructor loads local config and takes no context.
+	if err != nil {
+		return nil, nil, errors.Join(err, log.Close())
+	}
+	return svc, log, nil
 }

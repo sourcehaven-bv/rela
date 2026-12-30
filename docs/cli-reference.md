@@ -160,6 +160,35 @@ accepts `ID@face` for the tail of a content-scoped edge.
 
 ## Commands
 
+### rela playground
+
+Create a temporary local project and add the records from its starter guide.
+The default tasks playground links a landing page task to the website relaunch.
+
+```bash
+rela playground
+rela playground --template crm -o json
+```
+
+Choose `tasks`, `crm`, `inventory`, `knowledge-base`, `isms` or `blank`.
+The blank template contains a single item. The others have two linked records.
+JSON output contains the project directory in `root` and the generated IDs in
+`records`. Use the same binary to inspect the new project.
+
+```bash
+root=$(rela playground -o json | jq -r .root)
+rela --project="$root" show TASK-001
+rela --project="$root" trace path TASK-001 PROJ-001
+```
+
+The command always creates a new directory under the system temporary
+directory. It ignores the current project and any configured database URL.
+Use a filesystem or SQLite build. PostgreSQL and in-memory builds refuse
+this command. Keep the directory while experimenting, then remove it when
+finished. The operating system may clean up temporary files at any time.
+
+---
+
 ### rela init
 
 Initialize a new rela project.
