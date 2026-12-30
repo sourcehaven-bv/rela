@@ -206,11 +206,32 @@ the schema namespace and `version` to a release such as `0.1.0`. In
 `schema.yaml`, use `namespace`, `entities`, `relations` and `types`.
 
 Inspection checks the schema in an isolated project and lists qualified names.
-Each file must be a regular file of at most 1 MiB with one YAML document. Extra
-files, dependencies and scripts are unsupported. To use the schema, copy the
-directory into your project, add `customer-model/schema.yaml` to the root
-schema's `includes` and run `rela validate` to check it alongside your own
-definitions.
+Each file must be a regular file of at most 1 MiB with one YAML document.
+Extra files, dependencies and scripts are unsupported.
+
+From the destination project, preview the package against your current schema.
+Use a trusted package and review its definitions and the proposed include.
+The preview writes nothing. For JSON output add `-o json`.
+
+```bash
+rela package install ./customer-model
+# Replace DIGEST with the approval printed by the preview.
+rela package install ./customer-model --apply=DIGEST
+rela doctor
+```
+
+The approval covers this destination, the proposed schema, existing includes
+and the versioned package content. Repeat the preview if any of them change.
+The installer copies the inspected schema to a filename containing its name,
+version and SHA-256 digest and adds it to the root `includes` list. Commit
+both files together. The filename records the installed content. Loading a
+project does not recompute the digest.
+
+Installation refuses an existing destination file, invalid schema or duplicate
+definition. It requires a regular `schema.yaml` and a block mapping at the
+root. Pause external edits during installation. A lock serializes installers,
+and the installer checks the inputs again before replacing the root file.
+Other editors do not participate in this lock.
 
 ## Namespaces and variants
 

@@ -85,30 +85,40 @@ func createPackageFile(path string, data []byte) error {
 // InspectPackage loads only the two regular files of a standalone schema package.
 // The include resolver sees an in-memory filesystem containing no host files.
 func InspectPackage(ctx context.Context, dir string) (PackageInfo, error) {
+	p, err := loadPackage(ctx, dir)
+	return p.info, err
+}
+
+type schemaPackage struct {
+	info PackageInfo
+	data []byte
+}
+
+func loadPackage(ctx context.Context, dir string) (schemaPackage, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return PackageInfo{}, err
+		return schemaPackage{}, err
 	}
 	defer root.Close()
 	entries, err := root.Open(".")
 	if err != nil {
-		return PackageInfo{}, err
+		return schemaPackage{}, err
 	}
 	defer entries.Close()
 	names, err := entries.Readdirnames(3)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return PackageInfo{}, err
+		return schemaPackage{}, err
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, []string{manifestFile, packageSchema}) {
-		return PackageInfo{}, errors.New("expected only rela-package.yaml and schema.yaml")
+		return schemaPackage{}, errors.New("expected only rela-package.yaml and schema.yaml")
 	}
 	var m packageManifest
 	if _, readErr := readPackageFile(root, manifestFile, &m); readErr != nil {
-		return PackageInfo{}, readErr
+		return schemaPackage{}, readErr
 	}
 	if !packageName.MatchString(m.Package) || !packageVersion.MatchString(m.Version) {
-		return PackageInfo{}, errors.New("expected a lowercase package name and a major.minor.patch version")
+		return schemaPackage{}, errors.New("expected a lowercase package name and a major.minor.patch version")
 	}
 	var schema struct {
 		Namespace string    `yaml:"namespace"`
@@ -118,12 +128,13 @@ func InspectPackage(ctx context.Context, dir string) (PackageInfo, error) {
 	}
 	data, err := readPackageFile(root, packageSchema, &schema)
 	if err != nil {
-		return PackageInfo{}, err
+		return schemaPackage{}, err
 	}
 	if schema.Namespace != m.Package {
-		return PackageInfo{}, errors.New("schema namespace must match package")
+		return schemaPackage{}, errors.New("schema namespace must match package")
 	}
-	return inspectSchema(ctx, m, data)
+	info, err := inspectSchema(ctx, m, data)
+	return schemaPackage{info, data}, err
 }
 
 func readPackageFile(root *os.Root, name string, into any) ([]byte, error) {
