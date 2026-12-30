@@ -35,6 +35,7 @@ type Generator struct {
 	realtime func() *realtimecfg.Compiled
 
 	// Caching
+	build      sync.Mutex
 	mu         sync.RWMutex
 	cachedSpec *Spec
 	cachedJSON []byte
@@ -62,70 +63,91 @@ func New(meta *metamodel.Metamodel, cfg Config) *Generator {
 	}
 }
 
-// Generate returns the OpenAPI spec, using cached version if metamodel unchanged.
+// Generate returns the OpenAPI spec for the current model.
 func (g *Generator) Generate() *Spec {
-	hash := g.computeMetamodelHash()
-	rt := g.realtimeConfig()
-
-	g.mu.RLock()
-	if g.cachedSpec != nil && g.cachedHash == hash && g.cachedRT == rt {
-		spec := g.cachedSpec
-		g.mu.RUnlock()
-		return spec
-	}
-	startGen := g.gen
-	g.mu.RUnlock()
-
-	// Generate new spec
-	spec := g.generate(rt)
-
-	g.mu.Lock()
-	if g.gen == startGen {
-		g.cachedSpec = spec
-		g.cachedHash = hash
-		g.cachedRT = rt
-		g.cachedJSON = nil // Invalidate JSON cache
-	}
-	g.mu.Unlock()
-
+	spec, _, _ := g.buildSpec(false)
 	return spec
 }
 
-// GenerateJSON returns the OpenAPI spec as JSON bytes, cached.
+// GenerateJSON returns the cached encoding of the OpenAPI spec.
 func (g *Generator) GenerateJSON() ([]byte, error) {
-	hash := g.computeMetamodelHash()
-	rt := g.realtimeConfig()
+	_, data, err := g.buildSpec(true)
+	return data, err
+}
 
+type buildKey struct {
+	gen  uint64
+	hash string
+	rt   *realtimecfg.Compiled
+}
+
+// snapshot captures the model and settings together. The loader and model
+// hash run outside the lock so reloads never wait for either operation.
+func (g *Generator) snapshot() (*Generator, buildKey) {
 	g.mu.RLock()
-	if g.cachedJSON != nil && g.cachedHash == hash && g.cachedRT == rt {
-		data := g.cachedJSON
-		g.mu.RUnlock()
-		return data, nil
-	}
+	source := &Generator{meta: g.meta, cfg: g.cfg}
+	load, gen := g.realtime, g.gen
 	g.mu.RUnlock()
-
-	// Generate spec and marshal to JSON
-	spec := g.Generate()
-	data, err := json.MarshalIndent(spec, "", "  ")
-	// coverage-ignore-start: defensive: OpenAPISpec is composed only of strings/maps/slices/structs —
-	// json.MarshalIndent cannot fail on it
-	if err != nil {
-		return nil, err
+	key := buildKey{gen: gen, hash: source.computeMetamodelHash()}
+	if load != nil {
+		key.rt = load()
 	}
-	// coverage-ignore-end
+	return source, key
+}
 
+func (g *Generator) cached(key buildKey) (spec *Spec, data []byte) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	if key.gen != g.gen || key.hash != g.cachedHash || key.rt != g.cachedRT {
+		return nil, nil
+	}
+	return g.cachedSpec, g.cachedJSON
+}
+
+// buildSpec serializes only misses. Waiters reuse both the spec and its
+// encoding. A reload can invalidate a build in progress without blocking it.
+func (g *Generator) buildSpec(encode bool) (*Spec, []byte, error) {
+	source, key := g.snapshot()
+	if spec, data := g.cached(key); spec != nil && (!encode || data != nil) {
+		return spec, data, nil
+	}
+
+	g.build.Lock()
+	g.mu.RLock()
+	stale := g.gen != key.gen
+	g.mu.RUnlock()
+	if stale {
+		g.build.Unlock()
+		source, key = g.snapshot()
+		g.build.Lock()
+	}
+	defer g.build.Unlock()
+	spec, data := g.cached(key)
+	if spec == nil {
+		spec = source.generate(key.rt)
+	}
+	if encode && data == nil {
+		var err error
+		data, err = json.MarshalIndent(spec, "", "  ")
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	g.mu.Lock()
-	if g.cachedSpec == spec {
+	if g.gen == key.gen {
+		g.cachedSpec = spec
 		g.cachedJSON = data
+		g.cachedHash = key.hash
+		g.cachedRT = key.rt
 	}
 	g.mu.Unlock()
-
-	return data, nil
+	return spec, data, nil
 }
 
 // Invalidate clears the cached spec (call when metamodel changes).
 func (g *Generator) Invalidate() {
 	g.mu.Lock()
+	g.gen++
 	g.cachedSpec = nil
 	g.cachedJSON = nil
 	g.cachedHash = ""
@@ -174,23 +196,10 @@ func (g *Generator) SetRealtime(load func() *realtimecfg.Compiled) {
 	g.mu.Unlock()
 }
 
-// realtimeConfig returns the realtime configuration to describe, or nil.
-func (g *Generator) realtimeConfig() *realtimecfg.Compiled {
-	g.mu.RLock()
-	load := g.realtime
-	g.mu.RUnlock()
-	if load == nil {
-		return nil
-	}
-	return load()
-}
-
 // generate builds a fresh OpenAPI spec from the metamodel and rt, the
 // realtime configuration (nil when realtime is off).
 func (g *Generator) generate(rt *realtimecfg.Compiled) *Spec {
-	g.mu.RLock()
 	cfg := g.cfg
-	g.mu.RUnlock()
 
 	spec := &Spec{
 		OpenAPI: "3.1.0",
