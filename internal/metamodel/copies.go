@@ -481,7 +481,15 @@ func FaceLabel(m *Metamodel, entityType, stored string) string {
 
 // CopySnapshot requests immediate history capture in the target write transaction.
 type CopySnapshot struct {
-	Stage      string          `yaml:"stage,omitempty"`
+	Stage      SnapshotStage   `yaml:"stage,omitempty"`
 	Projection *CopyProjection `yaml:"projection,omitempty"`
 	Sequence   string          `yaml:"sequence,omitempty"`
 }
+
+type SnapshotStage string
+
+const (
+	SnapshotCapture SnapshotStage = "capture"
+	SnapshotVerify  SnapshotStage = "verify"
+	SnapshotRender  SnapshotStage = "render"
+)

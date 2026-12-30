@@ -118,7 +118,7 @@ func (ce *copyEngine) project(ctx context.Context, p *copyPlan) error {
 	s := &projectionSet{items: []projectionValue{}, fields: map[string]metamodel.ProjectionField{}, peers: map[string]copyEdgeKey{}, reads: map[entity.Ref]map[string]any{}, links: map[entity.Ref]map[string][]string{}, indexes: map[string]bool{}, selected: map[copyEdgeKey]bool{}}
 	p.projection = s
 	root := p.source
-	if snap.Stage == "render" {
+	if snap.Stage == metamodel.SnapshotRender {
 		source, err := metamodel.ParseCopyTarget(cfg.Source)
 		if err != nil {
 			return ErrProjection
@@ -139,7 +139,7 @@ func (ce *copyEngine) project(ctx context.Context, p *copyPlan) error {
 			return err
 		}
 		s.links[root.Ref()][link.Relation] = ids
-		if snap.Stage == "render" {
+		if snap.Stage == metamodel.SnapshotRender {
 			s.indexes[link.Index] = true
 			if cfg.Draft != "" {
 				draft := entity.Ref{ID: root.ID, Face: entity.Face(cfg.Draft)}
@@ -159,7 +159,7 @@ func (ce *copyEngine) project(ctx context.Context, p *copyPlan) error {
 			}
 		}
 	}
-	if snap.Stage == "capture" {
+	if snap.Stage == metamodel.SnapshotCapture {
 		data, err := json.Marshal(s.items)
 		if err != nil {
 			return err
@@ -176,7 +176,7 @@ func (ce *copyEngine) project(ctx context.Context, p *copyPlan) error {
 			return ErrProjection
 		}
 	}
-	if snap.Stage == "verify" {
+	if snap.Stage == metamodel.SnapshotVerify {
 		return nil
 	}
 	if err := s.add("", root, cfg.Fields, copyEdgeKey{}); err != nil {
@@ -262,12 +262,12 @@ func (s *projectionSet) candidates(p *copyPlan, edges []*entity.Relation) []*ent
 
 func (p *copyPlan) matches(expected string) bool {
 	snap := p.def.Snapshot
-	return snap != nil && snap.Stage == "render" && snap.Projection != nil && p.source.GetString(snap.Projection.Payload) == expected
+	return snap != nil && snap.Stage == metamodel.SnapshotRender && snap.Projection != nil && p.source.GetString(snap.Projection.Payload) == expected
 }
 
 func (ce *copyEngine) preview(ctx context.Context, req CopyRequest) (*CopyResult, error) {
 	def, ok := ce.m.deps.Meta.Copies[req.Definition]
-	if !ok || def.Snapshot == nil || def.Snapshot.Stage != "render" || def.Snapshot.Projection == nil {
+	if !ok || def.Snapshot == nil || def.Snapshot.Stage != metamodel.SnapshotRender || def.Snapshot.Projection == nil {
 		return nil, ErrProjection
 	}
 	plan, err := ce.planCopy(ctx, req, def)

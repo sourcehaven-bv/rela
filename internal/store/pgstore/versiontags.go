@@ -406,7 +406,8 @@ var (
 )
 
 // CaptureSnapshot records the exact target in the transaction that wrote it.
-func (s *Store) CaptureSnapshot(ctx context.Context, ref entity.Ref, p store.ProjectionProvider) (int, error) {
+func (s *Store) CaptureSnapshot(ctx context.Context, req store.SnapshotRequest) (int, error) {
+	ref, p := req.Target, req.Projection
 	q, ok := s.db.(pgx.Tx)
 	if !ok {
 		return 0, errors.New("snapshot requires transaction")
@@ -431,13 +432,5 @@ func (s *Store) CaptureSnapshot(ctx context.Context, ref entity.Ref, p store.Pro
 	if err != nil {
 		return 0, err
 	}
-	if added {
-		return len(rows) + 1, nil
-	}
-	for i, row := range rows {
-		if row.Vseq == seq {
-			return i + 1, nil
-		}
-	}
-	return 0, store.ErrNotFound
+	return storeutil.SnapshotOrdinal(rows, seq, added)
 }

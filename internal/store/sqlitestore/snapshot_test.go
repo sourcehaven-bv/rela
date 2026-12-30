@@ -28,7 +28,7 @@ func TestCaptureSnapshot(t *testing.T) {
 		if err := view.CreateEntity(ctx, e); err != nil {
 			return err
 		}
-		n, err := view.(*sqlitestore.Store).CaptureSnapshot(ctx, e.Ref(), p)
+		n, err := view.(*sqlitestore.Store).CaptureSnapshot(ctx, store.SnapshotRequest{Target: e.Ref(), Projection: p})
 		if err == nil {
 			require.Equal(t, 1, n)
 		}

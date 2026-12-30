@@ -14,7 +14,7 @@ import (
 var ErrSnapshotConflict = errors.New("snapshot precondition failed")
 
 type snapshotWriter interface {
-	CaptureSnapshot(context.Context, entity.Ref, store.ProjectionProvider) (int, error)
+	CaptureSnapshot(context.Context, store.SnapshotRequest) (int, error)
 }
 
 type snapshotSchema struct{ meta *metamodel.Metamodel }
@@ -30,7 +30,7 @@ func (s snapshotSchema) Projection() (string, []byte) {
 
 func (p *copyPlan) assignSnapshot(source, target *entity.Entity) error {
 	snap := p.def.Snapshot
-	if snap != nil && snap.Stage == "verify" && snap.Projection != nil && p.expected != nil {
+	if snap != nil && snap.Stage == metamodel.SnapshotVerify && snap.Projection != nil && p.expected != nil {
 		if *p.expected <= 0 || fmt.Sprint(source.Properties[snap.Projection.Sequence]) != strconv.Itoa(*p.expected) {
 			return ErrSnapshotConflict
 		}
@@ -102,7 +102,7 @@ func (p *copyPlan) capture(ctx context.Context, view store.Store, meta *metamode
 	if !ok {
 		return errors.New("snapshot requires transactional history")
 	}
-	version, err := w.CaptureSnapshot(ctx, p.entity.Ref(), snapshotSchema{meta})
+	version, err := w.CaptureSnapshot(ctx, store.SnapshotRequest{Target: p.entity.Ref(), Projection: snapshotSchema{meta}})
 	if errors.Is(err, store.ErrConflict) {
 		return ErrSnapshotConflict
 	}

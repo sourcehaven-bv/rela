@@ -267,12 +267,7 @@ const warnCopyFollowUpFailed = "follow_up_failed"
 // writeCopyError renders a kernel error. See [copiesHandler.invoke] for why
 // the mapping is asymmetric.
 func writeCopyError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, entitymanager.ErrProjection) {
-		writeV1Error(w, r, 422, "projection_invalid", "Projection refused", "Check selected fields, membership and approved version")
-		return
-	}
-	if errors.Is(err, entitymanager.ErrSnapshotConflict) {
-		writeV1Error(w, r, 409, "snapshot_conflict", "The source or target changed", "Refresh before creating a snapshot")
+	if writeSnapshotError(w, r, err) {
 		return
 	}
 	var forbidden *acl.ForbiddenError
@@ -364,4 +359,16 @@ func (a *App) registerCopyRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("/api/v1/_copies", a.copies.handleV1Copies)
 	mux.HandleFunc("/api/v1/_copies/", a.copies.handleV1Copies)
+}
+
+func writeSnapshotError(w http.ResponseWriter, r *http.Request, err error) bool {
+	if errors.Is(err, entitymanager.ErrProjection) {
+		writeV1Error(w, r, 422, "projection_invalid", "Projection refused", "Check selected fields, membership and approved version")
+		return true
+	}
+	if errors.Is(err, entitymanager.ErrSnapshotConflict) {
+		writeV1Error(w, r, 409, "snapshot_conflict", "The source or target changed", "Refresh before creating a snapshot")
+		return true
+	}
+	return false
 }

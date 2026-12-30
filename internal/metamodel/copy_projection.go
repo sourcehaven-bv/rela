@@ -56,11 +56,11 @@ func checkProjection(m *Metamodel, def CopyDef, to CopyTarget, bad func(string, 
 		bad("invalid baseline or sequence")
 	}
 	switch s.Stage {
-	case "capture", "verify":
+	case SnapshotCapture, SnapshotVerify:
 		if source.Type != to.Type {
 			bad("projection must use source type")
 		}
-	case "render":
+	case SnapshotRender:
 		target := m.Entities[to.Type]
 		if p.Prefix == "" || target.Properties[p.Payload].Type != "string" || target.Properties[p.Record].Type != "string" || target.Properties[p.Number].Type != "integer" {
 			bad("invalid projection target")
@@ -96,7 +96,7 @@ func checkProjection(m *Metamodel, def CopyDef, to CopyTarget, bad func(string, 
 		if r.Scope.IsIdentity() || !slices.Contains(r.From, source.Type) || !slices.Contains(r.To, l.Target) {
 			bad("invalid projection relation %s", l.Relation)
 		}
-		if s.Stage == "render" {
+		if s.Stage == SnapshotRender {
 			idx := m.Relations[l.Index]
 			if idx.Scope.IsIdentity() || !slices.Contains(idx.From, to.Type) || !slices.Contains(idx.To, l.Target) || def.Relations[l.Index] != "replace" {
 				bad("invalid dependency index %s", l.Index)

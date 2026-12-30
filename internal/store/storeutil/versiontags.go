@@ -153,3 +153,16 @@ func Taggable(r LineageRow, current map[int64]bool) bool {
 	}
 	return current[r.Vseq]
 }
+
+// SnapshotOrdinal locates a captured revision in the one-based history exposed by the API.
+func SnapshotOrdinal(rows []LineageRow, seq int64, added bool) (int, error) {
+	if added {
+		return len(rows) + 1, nil
+	}
+	for i, row := range rows {
+		if row.Vseq == seq {
+			return i + 1, nil
+		}
+	}
+	return 0, store.ErrNotFound
+}
