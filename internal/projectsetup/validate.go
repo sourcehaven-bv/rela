@@ -31,6 +31,13 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 )
 
+// SchedulerBlocks records which checks stopped before reaching their input.
+// Errors in independent checks leave both fields false.
+type SchedulerBlocks struct {
+	SchedulesBlockedByMail          bool
+	SubscriptionsBlockedBySchedules bool
+}
+
 // ValidateResult contains the outcome of validating project configuration.
 type ValidateResult struct {
 	ProjectRoot          string
@@ -43,10 +50,7 @@ type ValidateResult struct {
 	MailTemplatesError   error
 	MailTemplatesPresent bool
 	SchedulesError       error
-
-	// These flags distinguish a stopped loader from an independent diagnostic.
-	SchedulesBlockedByMail          bool
-	SubscriptionsBlockedBySchedules bool
+	SchedulerBlocks      SchedulerBlocks
 	// ConnectionsError is why connections.yaml does not parse or validate.
 	// Nil when the file is valid or absent.
 	ConnectionsError error
@@ -120,11 +124,11 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 			result.DataEntryValid = true
 		}
 	}
-	result.SchedulesBlockedByMail, result.MailTemplatesError, result.SchedulesError =
+	result.SchedulerBlocks.SchedulesBlockedByMail, result.MailTemplatesError, result.SchedulesError =
 		validateScheduledMail(proj.Root, mm, fs)
 	result.MailTemplatesPresent, _ = fileExists(filepath.Join(proj.Root, mailtemplate.ConfigFile), fs)
 	result.ConnectionsError = validateConnections(proj.Root, fs)
-	result.SubscriptionsBlockedBySchedules, result.SubscriptionsError =
+	result.SchedulerBlocks.SubscriptionsBlockedBySchedules, result.SubscriptionsError =
 		validateSubscriptions(ctx, proj.Root, mm, fs)
 	result.RemotesError = validateRemotes(ctx, proj.Root, mm, fs)
 	result.ImportsError = validateImports(ctx, proj.Root, mm, fs)

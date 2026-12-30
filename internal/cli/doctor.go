@@ -106,7 +106,7 @@ func configurationHealth(ctx context.Context, r *projectsetup.ValidateResult) []
 	add("mail templates", r.MailTemplatesError, !r.MailTemplatesPresent, schemaBlock,
 		"Check mail-templates.yaml and the referenced template files.")
 	scheduleBlock := schemaBlock
-	if r.SchedulesBlockedByMail {
+	if r.SchedulerBlocks.SchedulesBlockedByMail {
 		scheduleBlock = "mail templates"
 	}
 	add("schedules", r.SchedulesError, false, scheduleBlock,
@@ -114,7 +114,7 @@ func configurationHealth(ctx context.Context, r *projectsetup.ValidateResult) []
 	add("connections", r.ConnectionsError, false, "",
 		"Check connection names and required settings in connections.yaml.")
 	subscriptionBlock := schemaBlock
-	if r.SubscriptionsBlockedBySchedules {
+	if r.SchedulerBlocks.SubscriptionsBlockedBySchedules {
 		subscriptionBlock = "schedules"
 	}
 	add("subscriptions", r.SubscriptionsError, false, subscriptionBlock,
