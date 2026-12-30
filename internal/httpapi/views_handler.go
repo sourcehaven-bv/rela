@@ -1306,12 +1306,13 @@ func (h *viewsHandler) columnValues(
 	}
 
 	headers := visibleHeaders(ctx, h.viewReader, svc, targetIDs)
+	related := pathValues(ctx, h, s, svc, paths, targets, headers)
 	out := make(map[string]map[int][]string, len(targets))
 	for rowID, cols := range targets {
 		out[rowID] = make(map[int][]string, len(cols))
 		for ci, ids := range cols {
-			if path := paths[ci]; path != nil {
-				out[rowID][ci] = targetValues(path, headers, ids)
+			if paths[ci] != nil {
+				out[rowID][ci] = related[ci][rowID]
 				continue
 			}
 			vals := make([]string, 0, len(ids))
