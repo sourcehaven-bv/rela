@@ -43,3 +43,8 @@ func jobQueueFor(base *SharedBase) (jobs.Queue, error) {
 	}
 	return jobs.NewPostgresQueue(context.Background(), slog.Default(), base.cfg.DatabaseURL)
 }
+
+// PostgresJobCounts inspects a resolved database without assembling a project.
+func PostgresJobCounts(ctx context.Context, dsn string) ([]jobs.StateCount, error) {
+	return jobs.PostgresCounts(ctx, dsn)
+}

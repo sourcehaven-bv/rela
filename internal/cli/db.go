@@ -15,6 +15,7 @@ import (
 // In the default (filesystem) and `memorybackend` builds they return a clear "not available"
 // error (see runDBMigrate / runDBStatus in the build-tagged db_*.go files).
 type DBCmd struct {
+	Jobs      DBJobsCmd      `cmd:"" help:"Count retained background jobs and due work by state (PostgreSQL)."`
 	Backup    DBCopyCmd      `cmd:"" help:"Back up a SQLite database to a new verified file."`
 	Restore   DBCopyCmd      `cmd:"" help:"Restore a SQLite backup to a new verified database file."`
 	Migrate   DBMigrateCmd   `cmd:"" help:"Apply pending PostgreSQL schema migrations."`
@@ -195,3 +196,9 @@ func (c *DBCopyCmd) Run(ctx context.Context) error {
 	out.WriteSuccess("Verified SQLite copy written to %s", c.Destination)
 	return nil
 }
+
+// DBJobsCmd reports the durable job queue without starting workers.
+type DBJobsCmd struct{}
+
+// Run executes rela db jobs.
+func (c *DBJobsCmd) Run(ctx context.Context) error { return runDBJobs(ctx) }

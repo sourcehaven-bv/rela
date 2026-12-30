@@ -43,7 +43,11 @@ type dbTarget struct {
 // Without the check a schema that does not exist yet would be skipped by
 // `search_path`, and a migration would create its tables in `public`.
 func resolveDSN(startDir, org string) (dbTarget, error) {
-	choice, err := selectTenant(startDir, org, os.Getenv)
+	return resolveDSNContext(context.Background(), startDir, org)
+}
+
+func resolveDSNContext(ctx context.Context, startDir, org string) (dbTarget, error) {
+	choice, err := selectTenantContext(ctx, startDir, org, os.Getenv)
 	if err != nil {
 		return dbTarget{}, err
 	}
@@ -52,17 +56,17 @@ func resolveDSN(startDir, org string) (dbTarget, error) {
 		if dsn == "" {
 			return dbTarget{}, errors.New("no database URL: set RELA_DATABASE_URL")
 		}
-		if guardErr := tenant.CheckBareTarget(context.Background(), dsn); guardErr != nil {
+		if guardErr := tenant.CheckBareTarget(ctx, dsn); guardErr != nil {
 			return dbTarget{}, guardErr
 		}
 		return dbTarget{dsn: dsn, root: choice.root, release: func() {}}, nil
 	}
 	t := choice.tenant
-	pin, err := tenant.Pin(context.Background(), t)
+	pin, err := tenant.Pin(ctx, t)
 	if err != nil {
 		return dbTarget{}, fmt.Errorf("tenant %q: %w", t.OrgID, err)
 	}
-	stop, err := watchTenant(t.OrgID)
+	stop, err := watchTenant(ctx, t.OrgID)
 	if err != nil {
 		_ = pin.Close()
 		return dbTarget{}, fmt.Errorf("tenant %q: %w", t.OrgID, err)

@@ -789,6 +789,27 @@ River deletes finished, cancelled and discarded jobs after 24 hours.
 Waiting jobs, including failed ones that will be retried, stay. The queue
 uses its own pool of up to six database connections.
 
+### Inspect the job queue
+
+Use the PostgreSQL build from an operator shell with `RELA_DATABASE_URL` set.
+In tenant mode supply the organization with `--tenant`, as for `db status`.
+
+```bash
+rela db jobs
+rela db jobs -o json
+```
+
+Each row counts retained Rela jobs in one River state. `jobs` includes future
+work. `due` counts available, scheduled or retryable jobs whose scheduled time
+has arrived. A retryable job still in backoff contributes to `jobs` only.
+If due counts keep growing across samples, check worker availability and logs.
+Discarded jobs have stopped retrying. Finished counts cover retained rows
+only, so they cannot measure lifetime throughput.
+
+An empty queue returns `[]` in JSON. A missing queue table is an error.
+The command reads only the selected schema. It does not initialize River,
+start workers, retry jobs or print arguments and error details from jobs.
+
 ### Upgrading from a neoq build
 
 Earlier builds used neoq, with tables named `neoq_*`. The first start of a
