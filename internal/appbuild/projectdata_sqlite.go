@@ -299,7 +299,7 @@ func withDeclaredFlows(
 	if err != nil || data == nil {
 		return meta, false, err
 	}
-	m, err := withFlowRuns(data, meta)
+	m, err := WithFlowRuns(data, meta)
 	if err != nil {
 		return nil, false, err
 	}

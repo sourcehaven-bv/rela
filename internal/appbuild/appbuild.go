@@ -2434,7 +2434,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 	if err != nil {
 		return nil, err
 	}
-	if meta, err = withFlowRuns(flowsData, meta); err != nil {
+	if meta, err = WithFlowRuns(flowsData, meta); err != nil {
 		return nil, err
 	}
 
