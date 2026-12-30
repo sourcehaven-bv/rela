@@ -30,7 +30,7 @@ type LLMAction struct {
 	// MaxTokens caps the reply. Zero leaves it to the provider.
 	MaxTokens int `yaml:"max_tokens,omitempty" json:"-"`
 	// Apply is LLMApplyPropose (the default, also spelled empty) or
-	// LLMApplyQueue for stored field proposals or LLMApplyAuto. With auto, a run is a background job that applies the
+	// LLMApplyQueue for stored proposals or LLMApplyAuto. With auto, a run is a background job that applies the
 	// proposal as the person who started it, with no dialog; it is also what
 	// lets a list run the action over selected rows and a flow run it as a
 	// job step.
@@ -311,7 +311,7 @@ func validateLLMAction(id string, action Action, meta *metamodel.Metamodel) []st
 	} else if len(llm.Prompt) > MaxLLMPromptChars {
 		add("prompt is longer than %d characters", MaxLLMPromptChars)
 	}
-	if reason := llmApplyError(llm); reason != "" {
+	if reason := llmApplyError(llm, meta); reason != "" {
 		add("%s", reason)
 	}
 	if llm.MaxTokens < 0 || llm.MaxTokens > MaxLLMMaxTokens {
@@ -705,12 +705,14 @@ func validateLLMSet(set []string, subject string, def *metamodel.EntityDef) []st
 	return out
 }
 
-func llmApplyError(llm *LLMAction) string {
+func llmApplyError(llm *LLMAction, meta *metamodel.Metamodel) string {
 	switch llm.Apply {
 	case "", LLMApplyPropose, LLMApplyAuto:
 	case LLMApplyQueue:
-		if len(llm.Outputs.Relate) > 0 || len(llm.Outputs.Create) > 0 {
-			return "apply: queue supports only set outputs"
+		for i, c := range llm.Outputs.Create {
+			if def, ok := meta.GetEntityDef(c.Type); ok && def.IsManualID() {
+				return fmt.Sprintf("outputs.create[%d]: apply: queue requires generated IDs for %q", i, c.Type)
+			}
 		}
 	default:
 		return fmt.Sprintf("apply must be %q (the default), %q or %q", LLMApplyPropose, LLMApplyAuto, LLMApplyQueue)

@@ -3,11 +3,15 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/actionproposal"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -15,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
@@ -112,4 +117,100 @@ func TestQueuedFieldsCapacity(t *testing.T) {
 	code, _, _ := a.run(t, "alice")
 	require.Equal(t, http.StatusTooManyRequests, code)
 	require.Empty(t, a.chat.got)
+}
+
+func TestQueuedLinkedProposals(t *testing.T) {
+	for _, create := range []bool{false, true} {
+		t.Run(fmt.Sprintf("create=%t", create), func(t *testing.T) {
+			action := triageAction()
+			action.LLM.Apply = dataentryconfig.LLMApplyQueue
+			reply := `{"set":{"priority":"high"},"relate":{"affects":["CON-1"]}}`
+			if create {
+				action.LLM.Outputs = dataentryconfig.LLMOutputs{Create: []dataentryconfig.LLMCreateOutput{{
+					Type: "concept", Relation: "affects", Properties: []string{"title", "area"}, Max: 2,
+				}}}
+				reply = `{"set":{},"relate":{},"create":{"affects":[{"title":"Tokens","area":null}]}}`
+			}
+			a := newAutoLLMApp(t, reply, []string{"concept"}, action)
+			f := wireFieldProposals(t, a)
+			rec := postAction(principalCtx("alice"), t, a.app, a.decl, "triage", `{"entity_id":"TKT-1"}`)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.NotContains(t, rec.Body.String(), "Tokens")
+			var list v1.ChangesetList
+			require.NoError(t, json.Unmarshal(f.get(t, "alice", ownLLMChangesetsPath, writemode.Live).Body.Bytes(), &list))
+			require.Len(t, list.Changesets, 1)
+			id := list.Changesets[0].ID
+			cs, err := a.kept.Get(t.Context(), id, time.Now())
+			require.NoError(t, err)
+			require.Len(t, cs.Ops, 2)
+			edge := cs.Ops[1].Relation
+			require.NotNil(t, edge)
+			require.Equal(t, "TKT-1", edge.From.ID)
+			require.Equal(t, "affects", edge.Type)
+			if create {
+				require.NotEmpty(t, cs.Ops[0].Target.ID)
+				require.Equal(t, cs.Ops[0].Target.ID, edge.To)
+				require.Equal(t, cs.Ops[0].Seq, edge.ToOrigin)
+				_, err = a.store.GetEntity(t.Context(), cs.Ops[0].Target)
+				require.ErrorIs(t, err, store.ErrNotFound)
+			} else {
+				require.Equal(t, "CON-1", edge.To)
+				row, readErr := a.store.GetEntity(t.Context(), edge.From)
+				require.NoError(t, readErr)
+				require.Equal(t, "low", row.Properties["priority"])
+			}
+			_, err = a.store.GetRelation(t.Context(), entity.RelationKey{From: "TKT-1", Type: "affects", To: edge.To})
+			require.ErrorIs(t, err, store.ErrNotFound)
+		})
+	}
+}
+
+func TestQueuedDeniedLinkDiscardsCreate(t *testing.T) {
+	action := triageAction()
+	action.LLM.Apply = dataentryconfig.LLMApplyQueue
+	action.LLM.Outputs = dataentryconfig.LLMOutputs{Create: []dataentryconfig.LLMCreateOutput{{
+		Type: "concept", Relation: "affects", Properties: []string{"title", "area"}, Max: 2,
+	}}}
+	reply := `{"set":{},"relate":{},"create":{"affects":[{"title":"Tokens","area":null}]}}`
+	a := newAutoLLMAppWith(t, reply, []string{"concept"}, action, func(p *acl.Policy) {
+		role := p.Roles["triager"]
+		role.Create = []string{"concept"}
+		p.Roles["triager"] = role
+	})
+	f := wireFieldProposals(t, a)
+	rec := postAction(principalCtx("alice"), t, a.app, a.decl, "triage", `{"entity_id":"TKT-1"}`)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	require.NotContains(t, rec.Body.String(), "Tokens")
+	var list v1.ChangesetList
+	require.NoError(t, json.Unmarshal(f.get(t, "alice", ownLLMChangesetsPath, writemode.Live).Body.Bytes(), &list))
+	require.Empty(t, list.Changesets)
+}
+
+type queuedLinkRecorder struct {
+	queuedChanges
+	keys []entity.RelationKey
+}
+
+func (r *queuedLinkRecorder) CreateEntity(context.Context, *entity.Entity, entity.CreateOptions) (*entity.CreateResult, error) {
+	return &entity.CreateResult{Entity: &entity.Entity{ID: "B", Face: "review"}}, nil
+}
+
+func (r *queuedLinkRecorder) CreateRelation(_ context.Context, key entity.RelationKey, _ entity.RelationOptions) (*entity.Relation, error) {
+	r.keys = append(r.keys, key)
+	return &entity.Relation{}, nil
+}
+
+func TestQueuedRelationTails(t *testing.T) {
+	r := new(queuedLinkRecorder)
+	err := queueProposal(t.Context(), r, &actionproposal.Proposal{
+		Entity: "A@draft",
+		Relate: []actionproposal.Relation{{Relation: "related", To: "C"}},
+		Create: []actionproposal.NewEntity{{Relation: "out", Outgoing: true}, {Relation: "in"}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []entity.RelationKey{
+		{From: "A", FromFace: "draft", Type: "related", To: "C"},
+		{From: "A", FromFace: "draft", Type: "out", To: "B"},
+		{From: "B", FromFace: "review", Type: "in", To: "A"},
+	}, r.keys)
 }

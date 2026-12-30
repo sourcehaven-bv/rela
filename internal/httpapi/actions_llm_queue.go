@@ -21,9 +21,15 @@ const (
 	fieldProposalSource  = "llm"
 )
 
-type fieldProposer interface {
-	OpenRun(context.Context, string, string) (*proposer.Session, error)
+type queuedChanges interface {
 	PatchEntity(context.Context, string, entity.Patch) (*entity.UpdateResult, error)
+	CreateEntity(context.Context, *entity.Entity, entity.CreateOptions) (*entity.CreateResult, error)
+	CreateRelation(context.Context, entity.RelationKey, entity.RelationOptions) (*entity.Relation, error)
+}
+
+type fieldProposer interface {
+	queuedChanges
+	OpenRun(context.Context, string, string) (*proposer.Session, error)
 	Finish(context.Context, *proposer.Session) (proposer.Summary, error)
 }
 
@@ -79,7 +85,7 @@ func (o actionOps) finishFieldAction(ctx context.Context, session *proposer.Sess
 			suffix = fmt.Sprintf(" Skipped %d.", batch.Skipped)
 		}
 	}
-	sum, err := queueFields(ctx, o.h.llmProposals, session, rows)
+	sum, err := queueSuggestions(ctx, o.h.llmProposals, session, rows)
 	if err != nil {
 		f := failV1(http.StatusUnprocessableEntity, "proposal_failed", "The changeset could not be submitted")
 		f.cause = err
@@ -92,27 +98,77 @@ func (o actionOps) finishFieldAction(ctx context.Context, session *proposer.Sess
 		MessageType: "success"}, nil
 }
 
-func queueFields(ctx context.Context, w fieldProposer, session *proposer.Session,
+func queueSuggestions(ctx context.Context, w fieldProposer, session *proposer.Session,
 	rows []*actionproposal.Proposal) (proposer.Summary, error) {
 	call, _ := proposer.WithSession(ctx, session)
 	for _, p := range rows {
 		if p.IsEmpty() {
 			continue
 		}
-		if len(p.Relate) > 0 || len(p.Create) > 0 {
-			return proposer.Summary{}, errors.New("only field changes can be queued")
-		}
-		props := make(map[string]any, len(p.Set))
-		for _, v := range p.Set {
-			var value any
-			if decodeErr := json.Unmarshal(v.Proposed, &value); decodeErr != nil {
-				return proposer.Summary{}, decodeErr
-			}
-			props[v.Property] = value
-		}
-		if _, patchErr := w.PatchEntity(call, p.Entity, entity.Patch{Properties: props}); patchErr != nil {
-			return proposer.Summary{}, patchErr
+		if err := queueProposal(call, w, p); err != nil {
+			return proposer.Summary{}, err
 		}
 	}
 	return w.Finish(ctx, session)
+}
+
+func proposalProperties(values []actionproposal.Value) (map[string]any, error) {
+	props := make(map[string]any, len(values))
+	for _, v := range values {
+		var value any
+		if err := json.Unmarshal(v.Proposed, &value); err != nil {
+			return nil, err
+		}
+		props[v.Property] = value
+	}
+	return props, nil
+}
+
+func queueProposal(ctx context.Context, w queuedChanges, p *actionproposal.Proposal) error {
+	source, err := entity.ParseRef(p.Entity)
+	if err != nil {
+		return err
+	}
+	if len(p.Set) > 0 {
+		props, decodeErr := proposalProperties(p.Set)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		if _, patchErr := w.PatchEntity(ctx, p.Entity, entity.Patch{Properties: props}); patchErr != nil {
+			return patchErr
+		}
+	}
+	for _, r := range p.Relate {
+		if err := queueLink(ctx, w, source, r.Relation, r.To); err != nil {
+			return err
+		}
+	}
+	for _, c := range p.Create {
+		if err := queueNewRecord(ctx, w, source, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func queueNewRecord(ctx context.Context, w queuedChanges, source entity.Ref, c actionproposal.NewEntity) error {
+	props, err := proposalProperties(c.Properties)
+	if err != nil {
+		return err
+	}
+	candidate := &entity.Entity{Type: c.Type, Properties: props}
+	created, err := w.CreateEntity(ctx, candidate, entity.CreateOptions{})
+	if err != nil {
+		return err
+	}
+	if c.Outgoing {
+		return queueLink(ctx, w, source, c.Relation, created.Entity.ID)
+	}
+	return queueLink(ctx, w, created.Entity.Ref(), c.Relation, source.ID)
+}
+
+func queueLink(ctx context.Context, w queuedChanges, from entity.Ref, relation, to string) error {
+	key := entity.RelationKey{From: from.ID, FromFace: from.Face, Type: relation, To: to}
+	_, err := w.CreateRelation(ctx, key, entity.RelationOptions{})
+	return err
 }
