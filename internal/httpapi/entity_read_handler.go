@@ -261,12 +261,7 @@ func (h *entityReadHandler) serveTypeRows(
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
 		return
 	}
-	reach, rerr := h.namedQueryReach(r.Context(), state, asked)
-	if rerr != nil {
-		writeListPipelineError(w, r, rerr)
-		return
-	}
-	reach, valid := restrictIDs(w, r, asked, reach)
+	reach, valid := h.listReach(w, r, state, asked)
 	if !valid {
 		return
 	}
@@ -1092,8 +1087,14 @@ func (h *entityReadHandler) listRows(
 		perPage: req.spec.PerGroup}, nil
 }
 
-func restrictIDs(w http.ResponseWriter, r *http.Request, asked url.Values,
-	reach map[string]bool) (map[string]bool, bool) {
+func (h *entityReadHandler) listReach(
+	w http.ResponseWriter, r *http.Request, state *Schema, asked url.Values,
+) (map[string]bool, bool) {
+	reach, rerr := h.namedQueryReach(r.Context(), state, asked)
+	if rerr != nil {
+		writeListPipelineError(w, r, rerr)
+		return nil, false
+	}
 	if asked.Has("only_ids") {
 		ids := strings.Split(asked.Get("only_ids"), ",")
 		if len(ids) > 100 {
