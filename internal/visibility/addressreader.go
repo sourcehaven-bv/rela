@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // Binder attaches a per-operation ACL scope to a ctx. [DeclarativeGate]
@@ -96,4 +97,10 @@ func (a *addressReader) MentionedBy(
 	ctx context.Context, target, after string, limit int,
 ) (MentionPage, error) {
 	return a.res.MentionedBy(a.bind(ctx), worldIn(ctx, a.world), target, after, limit)
+}
+
+// ResolveIDsStrict resolves bare ids with the same principal and world as
+// GetAddress. Any gate failure invalidates the entire batch.
+func (a *addressReader) ResolveIDsStrict(ctx context.Context, ids []string) (map[string]store.EntityHeader, error) {
+	return a.res.ResolveIDsStrict(a.bind(ctx), worldIn(ctx, a.world), ids)
 }
