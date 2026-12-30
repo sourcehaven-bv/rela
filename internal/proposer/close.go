@@ -50,7 +50,7 @@ func (c *Closer) permitted(ctx context.Context) bool {
 			return false
 		}
 		req, err := policy.RequestFrom(ctx)
-		if err != nil {
+		if err != nil || req.UnmatchedVerified() {
 			return false
 		}
 		holder = req
@@ -63,11 +63,12 @@ func (c *Closer) permitted(ctx context.Context) bool {
 // A lapsed claim on a non-erased op needs takeover before it can be rejected.
 func (c *Closer) Close(ctx context.Context, id string) (int, error) {
 	if err := writemode.Refuse(ctx, audit.OpCloseProposal); err != nil {
+		c.deps.Audit.Record(audit.WriteModeRefusal(ctx, audit.OpCloseProposal))
 		return 0, err
 	}
 	who, ok := principal.Stamped(ctx)
 	if !ok || checkPrincipal(who) != nil || !c.permitted(ctx) {
-		return 0, ErrReviewDenied
+		return 0, c.deny(ctx, id)
 	}
 	if proposals.CheckID(id) != nil {
 		return 0, proposals.ErrNotFound
@@ -111,7 +112,7 @@ func (c *Closer) rejectPending(
 	}
 	by := cleanText(who.User, proposals.MaxLabelRunes)
 	if strings.TrimSpace(by) == "" {
-		return 0, ErrReviewDenied
+		return 0, c.deny(ctx, cs.ID)
 	}
 	if _, err := c.deps.Store.RejectOps(ctx, cs.ID, seqs, by, cs.Expires, now); err != nil {
 		return 0, err
@@ -123,4 +124,13 @@ func (c *Closer) rejectPending(
 		Subject: &audit.Subject{Kind: "proposal", ID: cs.ID}, Principal: who, Summary: strings.Join(kinds, ", "),
 		TriggeredBy: audit.TriggeredByFrom(ctx), AssertedBy: audit.AssertedByFrom(ctx)}))
 	return len(seqs), nil
+}
+
+func (c *Closer) deny(ctx context.Context, id string) error {
+	subject := &audit.Subject{Kind: "proposal"}
+	if proposals.CheckID(id) == nil {
+		subject.ID = id
+	}
+	recordDenied(ctx, c.deps.Audit, c.deps.Clock, subject, audit.OpCloseProposal, refusalSummary(acl.ErrForbidden))
+	return ErrReviewDenied
 }

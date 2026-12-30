@@ -125,11 +125,15 @@ func (w *Writer) recordRefusal(ctx context.Context, subject *audit.Subject, atte
 		}
 		return
 	}
+	recordDenied(ctx, w.deps.Audit, w.deps.Clock, subject, attempted, summary)
+}
+
+func recordDenied(ctx context.Context, sink audit.Audit, clock Clock, subject *audit.Subject, attempted, summary string) {
 	if ctx.Err() != nil {
 		return
 	}
-	w.deps.Audit.Record(audit.Stamp(ctx, audit.Record{
-		Time: w.deps.Clock.Now().UTC().Truncate(time.Microsecond), Op: audit.OpDeniedWrite, Subject: subject,
+	sink.Record(audit.Stamp(ctx, audit.Record{
+		Time: clock.Now().UTC().Truncate(time.Microsecond), Op: audit.OpDeniedWrite, Subject: subject,
 		Principal: principal.From(ctx), TriggeredBy: audit.TriggeredByFrom(ctx), AssertedBy: audit.AssertedByFrom(ctx),
 		Summary: summary + " attempted propose:" + attempted,
 	}))
