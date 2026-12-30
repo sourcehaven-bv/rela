@@ -68,7 +68,8 @@ func (s *projectionSet) check(ctx context.Context, v store.Store) error {
 	return nil
 }
 
-func (ce *copyEngine) projectionRow(ctx context.Context, s *projectionSet, typ string, ref entity.Ref) (*entity.Entity, error) {
+func (ce *copyEngine) projectionRow(ctx context.Context,
+	s *projectionSet, typ string, ref entity.Ref) (*entity.Entity, error) {
 	var row *entity.Entity
 	var err error
 	if vis := ce.m.deps.Copies.Visibility; vis != nil {
@@ -87,7 +88,8 @@ func (ce *copyEngine) projectionRow(ctx context.Context, s *projectionSet, typ s
 	return row, nil
 }
 
-func (s *projectionSet) add(prefix string, row *entity.Entity, fields []metamodel.ProjectionField, peer copyEdgeKey) error {
+func (s *projectionSet) add(prefix string,
+	row *entity.Entity, fields []metamodel.ProjectionField, peer copyEdgeKey) error {
 	for _, field := range fields {
 		key := prefix + field.Property
 		if _, dup := s.fields[key]; dup {
@@ -115,7 +117,15 @@ func (ce *copyEngine) project(ctx context.Context, p *copyPlan) error {
 		return nil
 	}
 	cfg := snap.Projection
-	s := &projectionSet{items: []projectionValue{}, fields: map[string]metamodel.ProjectionField{}, peers: map[string]copyEdgeKey{}, reads: map[entity.Ref]map[string]any{}, links: map[entity.Ref]map[string][]string{}, indexes: map[string]bool{}, selected: map[copyEdgeKey]bool{}}
+	s := &projectionSet{
+		items:    []projectionValue{},
+		fields:   map[string]metamodel.ProjectionField{},
+		peers:    map[string]copyEdgeKey{},
+		reads:    map[entity.Ref]map[string]any{},
+		links:    map[entity.Ref]map[string][]string{},
+		indexes:  map[string]bool{},
+		selected: map[copyEdgeKey]bool{},
+	}
 	p.projection = s
 	root := p.source
 	if snap.Stage == metamodel.SnapshotRender {
@@ -132,32 +142,8 @@ func (ce *copyEngine) project(ctx context.Context, p *copyPlan) error {
 			return ErrProjection
 		}
 	}
-	s.links[root.Ref()] = map[string][]string{}
-	for _, link := range cfg.Links {
-		ids, err := members(ctx, ce.m.deps.Store, root.Ref(), link.Relation)
-		if err != nil {
-			return err
-		}
-		s.links[root.Ref()][link.Relation] = ids
-		if snap.Stage == metamodel.SnapshotRender {
-			s.indexes[link.Index] = true
-			if cfg.Draft != "" {
-				draft := entity.Ref{ID: root.ID, Face: entity.Face(cfg.Draft)}
-				if s.links[draft] == nil {
-					s.links[draft] = map[string][]string{}
-				}
-				s.links[draft][link.Relation] = ids
-			}
-		}
-		for _, id := range ids {
-			row, err := ce.projectionRow(ctx, s, link.Target, entity.Ref{ID: id, Face: entity.Face(link.Face)})
-			if err != nil || link.Available != "" && row.Properties[link.Available] != true {
-				return ErrProjection
-			}
-			if err = s.add(link.Relation+"/"+id+"/", row, link.Fields, copyEdgeKey{link.Index, id}); err != nil {
-				return err
-			}
-		}
+	if err := ce.projectLinks(ctx, s, root, snap); err != nil {
+		return err
 	}
 	if snap.Stage == metamodel.SnapshotCapture {
 		data, err := json.Marshal(s.items)
@@ -234,10 +220,8 @@ func (s *projectionSet) render(p *copyPlan, cfg *metamodel.CopyProjection) error
 		output = append(output, v)
 		delete(values, v.Key)
 	}
-	for key := range values {
-		if s.fields[key].Required {
-			return ErrProjection
-		}
+	if !s.canOmit(values) {
+		return ErrProjection
 	}
 	data, err := json.Marshal(output)
 	if err != nil {
@@ -262,7 +246,8 @@ func (s *projectionSet) candidates(p *copyPlan, edges []*entity.Relation) []*ent
 
 func (p *copyPlan) matches(expected string) bool {
 	snap := p.def.Snapshot
-	return snap != nil && snap.Stage == metamodel.SnapshotRender && snap.Projection != nil && p.source.GetString(snap.Projection.Payload) == expected
+	return snap != nil && snap.Stage == metamodel.SnapshotRender && snap.Projection != nil &&
+		p.source.GetString(snap.Projection.Payload) == expected
 }
 
 func (ce *copyEngine) preview(ctx context.Context, req CopyRequest) (*CopyResult, error) {
@@ -277,14 +262,58 @@ func (ce *copyEngine) preview(ctx context.Context, req CopyRequest) (*CopyResult
 	if req.ExpectedPayload != nil && !plan.matches(*req.ExpectedPayload) {
 		return nil, ErrSnapshotConflict
 	}
-	if err = ce.runCopyChecks(ctx, plan); err != nil {
-		return nil, err
+	if checkErr := ce.runCopyChecks(ctx, plan); checkErr != nil {
+		return nil, checkErr
 	}
-	if err = ce.project(ctx, plan); err != nil {
-		return nil, err
+	if projectErr := ce.project(ctx, plan); projectErr != nil {
+		return nil, projectErr
 	}
-	if err = plan.projection.check(ctx, ce.m.deps.Store); err != nil {
-		return nil, err
+	if readErr := plan.projection.check(ctx, ce.m.deps.Store); readErr != nil {
+		return nil, readErr
 	}
-	return &CopyResult{Definition: req.Definition, Entity: plan.entity, Preview: plan.entity.GetString(def.Snapshot.Projection.Payload)}, nil
+	return &CopyResult{Definition: req.Definition, Entity: plan.entity,
+		Preview: plan.entity.GetString(def.Snapshot.Projection.Payload)}, nil
+}
+
+func (ce *copyEngine) projectLinks(
+	ctx context.Context, s *projectionSet, root *entity.Entity, snap *metamodel.CopySnapshot,
+) error {
+	cfg := snap.Projection
+	s.links[root.Ref()] = map[string][]string{}
+	for _, link := range cfg.Links {
+		ids, err := members(ctx, ce.m.deps.Store, root.Ref(), link.Relation)
+		if err != nil {
+			return err
+		}
+		s.links[root.Ref()][link.Relation] = ids
+		if snap.Stage == metamodel.SnapshotRender {
+			s.indexes[link.Index] = true
+			if cfg.Draft != "" {
+				draft := entity.Ref{ID: root.ID, Face: entity.Face(cfg.Draft)}
+				if s.links[draft] == nil {
+					s.links[draft] = map[string][]string{}
+				}
+				s.links[draft][link.Relation] = ids
+			}
+		}
+		for _, id := range ids {
+			row, err := ce.projectionRow(ctx, s, link.Target, entity.Ref{ID: id, Face: entity.Face(link.Face)})
+			if err != nil || link.Available != "" && row.Properties[link.Available] != true {
+				return ErrProjection
+			}
+			if addErr := s.add(link.Relation+"/"+id+"/", row, link.Fields, copyEdgeKey{link.Index, id}); addErr != nil {
+				return addErr
+			}
+		}
+	}
+	return nil
+}
+
+func (s *projectionSet) canOmit(values map[string]projectionValue) bool {
+	for key := range values {
+		if s.fields[key].Required {
+			return false
+		}
+	}
+	return true
 }

@@ -94,11 +94,11 @@ func writeCopyGuardFailed(w http.ResponseWriter, r *http.Request, checked *entit
 
 func writeSnapshotError(w http.ResponseWriter, r *http.Request, err error) bool {
 	if errors.Is(err, entitymanager.ErrProjection) {
-		writeV1Error(w, r, 422, "projection_invalid", "Projection refused", "Check selected fields, membership and approved version")
+		writeV1Error(w, r, http.StatusUnprocessableEntity, "projection_invalid", "Projection refused", "Check selected fields, membership and approved version")
 		return true
 	}
 	if errors.Is(err, entitymanager.ErrSnapshotConflict) {
-		writeV1Error(w, r, 409, "snapshot_conflict", "The source or target changed", "Refresh before creating a snapshot")
+		writeV1Error(w, r, http.StatusConflict, "snapshot_conflict", "The source or target changed", "Refresh before creating a snapshot")
 		return true
 	}
 	return false

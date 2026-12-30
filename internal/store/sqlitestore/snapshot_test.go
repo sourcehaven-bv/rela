@@ -14,7 +14,7 @@ import (
 
 type snapshotProjection struct{}
 
-func (snapshotProjection) Projection() (string, []byte) {
+func (snapshotProjection) Projection() (hash string, data []byte) {
 	return "schema-abc", []byte(`{"entities":{},"types":{}}`)
 }
 

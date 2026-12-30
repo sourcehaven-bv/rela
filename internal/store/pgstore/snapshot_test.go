@@ -13,8 +13,8 @@ import (
 
 func TestCaptureSnapshot(t *testing.T) {
 	pool := newScopedPool(t)
-	s, err := pgstore.New(pool)
-	require.NoError(t, err)
+	s, openErr := pgstore.New(pool)
+	require.NoError(t, openErr)
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
 	e := mkEntity("PAGE-1", "first")
@@ -38,8 +38,8 @@ func TestCaptureSnapshot(t *testing.T) {
 	require.NoError(t, tx.Rollback(ctx))
 	abort := errors.New("abort")
 	require.ErrorIs(t, s.Tx(ctx, func(view store.Store) error {
-		if err := capture(view); err != nil {
-			return err
+		if captureErr := capture(view); captureErr != nil {
+			return captureErr
 		}
 		return abort
 	}), abort)

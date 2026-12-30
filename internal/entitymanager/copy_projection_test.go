@@ -3,9 +3,10 @@ package entitymanager
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/stretchr/testify/require"
 )
 
 func TestProjectionSelection(t *testing.T) {

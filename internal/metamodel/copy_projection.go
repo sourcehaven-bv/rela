@@ -68,6 +68,12 @@ func checkProjection(m *Metamodel, def CopyDef, to CopyTarget, bad func(string, 
 	default:
 		bad("expected capture, verify or render")
 	}
+	checkProjectionFields(m, def, source, to, bad)
+}
+func checkProjectionFields(m *Metamodel, def CopyDef, source, to CopyTarget, bad func(string, ...any)) {
+	s := def.Snapshot
+	p := s.Projection
+	root := m.Entities[source.Type]
 	checkFields := func(entity EntityDef, fields []ProjectionField) {
 		seen := map[string]bool{}
 		for _, f := range fields {

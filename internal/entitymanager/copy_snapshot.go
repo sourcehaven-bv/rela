@@ -19,7 +19,7 @@ type snapshotWriter interface {
 
 type snapshotSchema struct{ meta *metamodel.Metamodel }
 
-func (s snapshotSchema) Projection() (string, []byte) {
+func (s snapshotSchema) Projection() (hash string, data []byte) {
 	p := metamodel.NewRenderProjection(s.meta)
 	b, err := p.JSON()
 	if err != nil {
@@ -102,7 +102,9 @@ func (p *copyPlan) capture(ctx context.Context, view store.Store, meta *metamode
 	if !ok {
 		return errors.New("snapshot requires transactional history")
 	}
-	version, err := w.CaptureSnapshot(ctx, store.SnapshotRequest{Target: p.entity.Ref(), Projection: snapshotSchema{meta}})
+	version, err := w.CaptureSnapshot(ctx, store.SnapshotRequest{
+		Target: p.entity.Ref(), Projection: snapshotSchema{meta},
+	})
 	if errors.Is(err, store.ErrConflict) {
 		return ErrSnapshotConflict
 	}

@@ -305,8 +305,8 @@ func (ce *copyEngine) writeCopy(
 	if req.ExpectedPayload != nil && !plan.matches(*req.ExpectedPayload) {
 		return nil, nil, nil, ErrSnapshotConflict
 	}
-	if err := ce.project(ctx, plan); err != nil {
-		return nil, nil, nil, err
+	if projectErr := ce.project(ctx, plan); projectErr != nil {
+		return nil, nil, nil, projectErr
 	}
 	if checkErr := ce.runCopyChecks(ctx, plan); checkErr != nil {
 		return nil, nil, nil, checkErr
@@ -336,8 +336,8 @@ func (ce *copyEngine) writeCopy(
 	var result CopyResult
 	var refused error
 	err = auditTx(writeCtx, ce.m.deps, true, func(txCtx context.Context, view store.Store) error {
-		if err := plan.checkSnapshot(txCtx, view); err != nil {
-			return err
+		if checkErr := plan.checkSnapshot(txCtx, view); checkErr != nil {
+			return checkErr
 		}
 		if plan.fieldRecheck != nil {
 			refused = plan.fieldRecheck(txCtx)
@@ -353,8 +353,8 @@ func (ce *copyEngine) writeCopy(
 			return cerr
 		}
 		result = *res
-		if err := plan.capture(txCtx, view, ce.m.deps.Meta, &result); err != nil {
-			return err
+		if captureErr := plan.capture(txCtx, view, ce.m.deps.Meta, &result); captureErr != nil {
+			return captureErr
 		}
 		return ce.recordCopyAudit(txCtx, view, plan, result)
 	})
@@ -1039,28 +1039,8 @@ func (ce *copyEngine) planCopyEdges(ctx context.Context, plan *copyPlan) error {
 	}
 
 	creatable := map[string]bool{}
-	for _, rel := range candidates {
-		if !readable[rel.To] {
-			if plan.projection != nil {
-				return ErrProjection
-			}
-			continue
-		}
-		ok, seen := creatable[rel.Type]
-		if !seen {
-			if ok, err = ce.edgeTypeAllowed(ctx, plan, rel.Type, acl.OpCreate); err != nil {
-				return err
-			}
-			creatable[rel.Type] = ok
-		}
-		if !ok && plan.projection != nil {
-			return ErrProjection
-		}
-		if ok {
-			plan.edges = append(plan.edges, copyEdge{
-				relType: rel.Type, to: rel.To, replace: plan.def.Relations[rel.Type] == "replace",
-			})
-		}
+	if createErr := ce.planEdgeCreates(ctx, plan, candidates, readable, creatable); createErr != nil {
+		return createErr
 	}
 
 	// A `replace` type makes the target's edges equal the source's, so a
@@ -1190,4 +1170,35 @@ func copyFaceLabel(id string, t metamodel.CopyTarget) string {
 //archplan:guard=authz reason="gates the source read, the copy guard and the target create"
 func (m *Manager) CopyState(ctx context.Context, req CopyRequest) (*CopyResult, error) {
 	return (&copyEngine{m: m, edges: ungatedCopyEdges{}}).copyState(ctx, req)
+}
+
+func (ce *copyEngine) planEdgeCreates(
+	ctx context.Context, plan *copyPlan, candidates []*entity.Relation, readable, creatable map[string]bool,
+) error {
+	var err error
+	for _, rel := range candidates {
+		if !readable[rel.To] {
+			if plan.projection != nil {
+				return ErrProjection
+			}
+			continue
+		}
+		ok, seen := creatable[rel.Type]
+		if !seen {
+			if ok, err = ce.edgeTypeAllowed(ctx, plan, rel.Type, acl.OpCreate); err != nil {
+				return err
+			}
+			creatable[rel.Type] = ok
+		}
+		if !ok && plan.projection != nil {
+			return ErrProjection
+		}
+		if ok {
+			plan.edges = append(plan.edges, copyEdge{
+				relType: rel.Type, to: rel.To, replace: plan.def.Relations[rel.Type] == "replace",
+			})
+		}
+	}
+
+	return nil
 }
