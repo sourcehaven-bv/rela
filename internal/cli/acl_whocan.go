@@ -6,7 +6,6 @@ import (
 	stderrors "errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -50,7 +49,7 @@ type ACLWhoCanCmd struct {
 
 // Run executes `rela acl who-can`.
 func (c *ACLWhoCanCmd) Run(ctx context.Context, svc *writeServices) error {
-	engine, err := buildACLEngine(&svc.readServices)
+	engine, err := buildACLEngine(ctx, &svc.readServices)
 	if err != nil {
 		if stderrors.Is(err, errNoACLPolicy) {
 			out.WriteSuccess("No acl.yaml found; every principal has full access (no policy).")
@@ -149,24 +148,27 @@ var errNoACLPolicy = stderrors.New("aclmap: no acl.yaml")
 // `rela acl` reporting command (who-can, map). Returns errNoACLPolicy
 // (via errors.Is) when the project has no policy so the caller can print
 // its own friendly message.
-func buildACLEngine(svc *readServices) (*aclmap.Engine, error) {
-	engine, _, err := buildACLEngineWithPolicy(svc)
+func buildACLEngine(ctx context.Context, svc *readServices) (*aclmap.Engine, error) {
+	engine, _, err := buildACLEngineWithPolicy(ctx, svc)
 	return engine, err
 }
 
 // buildACLEngineWithPolicy is [buildACLEngine] that also returns the loaded
 // policy, for a report that needs the policy's own vocabulary (the
 // permission names its roles grant).
-func buildACLEngineWithPolicy(svc *readServices) (*aclmap.Engine, *acl.Policy, error) {
-	policyPath := filepath.Join(svc.Paths.Root, "acl.yaml")
-	policy, err := acl.LoadPolicy(policyPath)
+func buildACLEngineWithPolicy(ctx context.Context, svc *readServices) (*aclmap.Engine, *acl.Policy, error) {
+	data, err := svc.Config.Load(ctx, "acl.yaml")
 	if err != nil {
 		if stderrors.Is(err, os.ErrNotExist) {
 			return nil, nil, errNoACLPolicy
 		}
 		return nil, nil, fmt.Errorf("load acl.yaml: %w", err)
 	}
-	if vErr := appbuild.ValidateACLPolicy(policy, svc.Meta); vErr != nil {
+	policy, err := acl.ParsePolicy(data, "acl.yaml")
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse acl.yaml: %w", err)
+	}
+	if vErr := appbuild.CheckACLPolicy(policy, svc.Meta, svc.Store); vErr != nil {
 		return nil, nil, fmt.Errorf("acl.yaml invalid for this project: %w", vErr)
 	}
 	engine, err := newACLEngine(svc, policy)

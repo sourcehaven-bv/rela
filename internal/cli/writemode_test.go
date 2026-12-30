@@ -27,7 +27,7 @@ client_baselines: {agents: {applies_to: [agent], writes: propose}}
 	if err := fs.WriteFile("/project/schedules.yaml", []byte(schedules), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	svc.Config = config.NewFSLoader(fs, "/project")
+	overlayACLConfig(t, svc, config.NewFSLoader(fs, "/project"))
 	return svc
 }
 
