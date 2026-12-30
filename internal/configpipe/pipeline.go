@@ -142,11 +142,15 @@ func diffFiles(before, after *Files) (changes []configtree.Change, problems []st
 	names := slices.Sorted(maps.Keys(union(before, after)))
 	for _, name := range names {
 		old, _ := before.Get(name)
-		now, _ := after.Get(name)
+		now, present := after.Get(name)
 		if bytes.Equal(old, now) {
 			continue
 		}
-		cs, err := diffFile(after.allowlistFile(name), name, old, now)
+		file := after.allowlistFile(name)
+		if !present {
+			file = before.allowlistFile(name)
+		}
+		cs, err := diffFile(file, name, old, now)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
 			continue

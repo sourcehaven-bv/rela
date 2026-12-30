@@ -89,3 +89,9 @@ func tree(data []byte) (any, error) {
 	}
 	return configtree.FromYAML(&doc)
 }
+
+// ChangesSince compares two complete file sets, including removed files.
+// Parsing problems are reported separately from classified changes.
+func (f *Files) ChangesSince(before *Files) (changes []configtree.Change, problems []string) {
+	return diffFiles(before, f)
+}

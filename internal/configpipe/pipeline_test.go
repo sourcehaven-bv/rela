@@ -176,3 +176,18 @@ func hasChange(cs []configtree.Change, file, path string, kind configtree.Kind) 
 	}
 	return false
 }
+
+func TestRemovedSchemaIncludeRetainsProtection(t *testing.T) {
+	before := NewFiles()
+	before.SetSchemaInclude("rules.yaml", []byte("validations:\n  - {name: v, entity_type: ticket, enforce: write}\n"))
+	changes, problems := NewFiles().ChangesSince(before)
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	for _, change := range changes {
+		if change.File == "rules.yaml" && change.Kind == configtree.Removed && change.Class == configtree.Protective {
+			return
+		}
+	}
+	t.Fatalf("no protective change for deleted validation: %+v", changes)
+}

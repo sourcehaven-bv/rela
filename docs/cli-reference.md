@@ -2178,7 +2178,27 @@ rela config blame entities.ticket
 ```
 
 All three accept `-o json`. A file that cannot be diffed, such as one that uses
-YAML anchors, is reported as a problem; it still loads as before.
+YAML anchors, is reported as a problem. It still loads as before.
+
+### Compare with a Git revision
+
+```bash
+rela config diff host --ref HEAD
+rela config diff host --ref develop --file app.yaml -o json
+```
+
+Compare the committed host configuration with the working project, including
+schema includes. Both sides need `schema.yaml`. The command does not check out
+the revision or write a migration. If a changed file cannot be compared,
+the command fails instead of printing a partial report.
+
+The JSON report lists the revision in `ref`, classified paths in `changes`
+and schema changes in `deltas`. The overall `tier` describes how the change
+affects stored data. Unchanged and additive shapes give `additive`, a removed
+property can give `drift`, and changing a string property to an integer gives
+`needs-migration`. Use `rela migrate diff --ref HEAD` to investigate a data
+migration. The `--file` and `--class` filters narrow only the path list.
+The schema assessment always covers the whole project.
 
 ### rela config references
 
