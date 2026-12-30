@@ -191,3 +191,114 @@ views:
 	require.Equal(t, []string{"app.yaml:lists.tasks.group_by", "app.yaml:views.task.sections.0.fields.0.property"}, got.Paths)
 	require.Equal(t, 4, got.Locations[got.Paths[0]].Line)
 }
+
+func TestReferencePredicates(t *testing.T) {
+	svc := referenceServices(t, "")
+	fs := storage.NewMemFS()
+	require.NoError(t, fs.MkdirAll("/p", 0755))
+	svc.Config = config.NewFSLoader(fs, "/p")
+	for name, data := range map[string]string{
+		"app.yaml": `lists:
+  tasks:
+    entity_type: task
+    condition: "entity.status == 'entity.title'"
+  invalid:
+    entity_type: task
+    condition: "entity.missing == 'open'"
+  other:
+    entity_type: other
+    condition: "entity.status == 'open'"
+kanbans:
+  work:
+    entity_type: task
+    condition: "entity.status == 'open'"
+`,
+		"acl.yaml": `roles:
+  editor:
+    fields:
+      task: [{field: title, when: "entity.status == 'open'"}]
+`,
+		"flows.yaml": `triggers:
+  changed:
+    on: {entity: task, created: true, when: "entity.status == 'open'"}
+    outputs:
+      - set: {properties: {title: changed}}
+`,
+	} {
+		require.NoError(t, fs.WriteFile("/p/"+name, []byte(data), 0644))
+	}
+	use, err := collectFieldUses(t.Context(), svc, "task")
+	require.NoError(t, err)
+	report := use.report("status")
+	require.Equal(t, []string{"acl.yaml:roles.editor.fields.task.0.when", "app.yaml:kanbans.work.condition",
+		"app.yaml:lists.tasks.condition", "flows.yaml:triggers.changed.on.when"}, report.Paths)
+	require.Len(t, report.Locations, 4)
+	require.Equal(t, 4, report.Locations["app.yaml:lists.tasks.condition"].Line)
+	require.Equal(t, []string{"app.yaml:lists.invalid.condition"}, report.Unknown)
+	require.Equal(t, []string{"acl.yaml:roles.editor.fields.task.0.field",
+		"flows.yaml:triggers.changed.outputs.0.set.properties.title"}, use.report("title").Paths)
+}
+
+func TestConfigImpactAndUnused(t *testing.T) {
+	svc := referenceServices(t, `lists:
+  tasks:
+    entity_type: task
+    condition: "entity.status == 'open'"
+`)
+	buf := withOutput(t, output.FormatJSON)
+	require.NoError(t, (&ConfigImpactCmd{Type: "job"}).Run(t.Context(), svc))
+	var impact impactReport
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &impact))
+	require.Len(t, impact.Fields, 2)
+	require.Equal(t, "task.status", impact.Fields[0].Target)
+	require.Equal(t, []string{"app.yaml:lists.tasks.condition"}, impact.Fields[0].Paths)
+	buf.Reset()
+	require.NoError(t, (&ConfigUnusedCmd{Type: "task"}).Run(t.Context(), svc))
+	var unused impactReport
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &unused))
+	require.Equal(t, impact.Fields[1:], unused.Fields)
+	require.Error(t, (&ConfigUnusedCmd{Type: "missing"}).Run(t.Context(), svc))
+}
+
+func TestReferenceQueryActionAndRow(t *testing.T) {
+	svc := referenceServices(t, "")
+	fs := storage.NewMemFS()
+	require.NoError(t, fs.MkdirAll("/p", 0755))
+	svc.Config = config.NewFSLoader(fs, "/p")
+	for name, data := range map[string]string{
+		"app.yaml": `queries:
+  all:
+    entity_types: [task]
+    where: "entity.status == 'open'"
+actions:
+  close:
+    available_on: {entity_types: [task]}
+    when: "entity.status == 'open'"
+`,
+		"acl.yaml": `roles:
+  editor:
+    read: [other, {type: task, when: "entity.status == 'open'"}]
+`,
+		"flows.yaml": `triggers:
+  changed:
+    on: {entity: task, created: true, where: ["status=open"]}
+    outputs:
+      - set: {properties: {status: closed}}
+`,
+	} {
+		require.NoError(t, fs.WriteFile("/p/"+name, []byte(data), 0644))
+	}
+	got, err := collectReferences(t.Context(), svc, "task", "status")
+	require.NoError(t, err)
+	require.Equal(t, []string{"acl.yaml:roles.editor.read.1.when", "app.yaml:actions.close.when", "app.yaml:queries.all.where",
+		"flows.yaml:triggers.changed.on.where.0", "flows.yaml:triggers.changed.outputs.0.set.properties.status"}, got.Paths)
+	require.Len(t, got.Locations, 5)
+}
+
+func TestImpactEscapesTerminalControls(t *testing.T) {
+	svc := referenceServices(t, "lists:\n  \"x\\u202ey\": {entity_type: task, columns: [{property: status}]}\n")
+	buf := withOutput(t, output.FormatJSON)
+	require.NoError(t, (&ConfigImpactCmd{Type: "task"}).Run(t.Context(), svc))
+	require.NotContains(t, buf.String(), "\u202e")
+	require.Contains(t, buf.String(), `\u202e`)
+}

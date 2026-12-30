@@ -2185,19 +2185,44 @@ rela config references task.status
 rela config references task.status -o json
 ```
 
-The report lists paths in sorted order with zero-based indexes. It checks
-list columns, sorts, grouping, filters and controls, form and wizard fields,
-kanban columns, swimlanes, filters, controls, card fields and column summaries.
-It also checks direct view section fields, columns and grouping, role grants
-in `fields`, `visible` and `options`, and trigger `on.property` declarations.
+Paths are sorted and use zero-based sequence indexes. The report checks list
+columns, sorts, groups, filters and controls, form and wizard fields, kanban
+columns, swimlanes, filters, controls, card fields and column summaries.
+It includes view section fields, columns and grouping, field grants, trigger
+inputs and the properties assigned or removed by a trigger's `set` output.
+
+The index also reads typed conditions on lists, boards, view traversal steps,
+queries and marks, detail actions, role grants and triggers. An expression
+that cannot be compiled or that uses a whole record appears in `unknown`.
+Only direct field reads count as confirmed dependencies.
 
 JSON includes the target, scope, paths and a `locations` map keyed by path.
 Lines and columns start at one in the configuration read by the command.
-A path can lack a location, for example when a field came from a YAML alias
-or an in-memory migration.
+Locations point to the scalar containing a condition or to a property key for
+a trigger assignment. A path can lack a location, for example when it came
+from a YAML alias or an in-memory migration.
 
-An empty list does not establish that a property can be removed. Expressions,
-scripts, trigger outputs, tests and other indirect references need separate review.
+### rela config impact
+
+Inspect all declared properties of one type in a single pass through the
+configuration. The JSON `fields` array is sorted by property name. The scope
+and any unresolved conditions apply to the entire report.
+
+```bash
+rela config impact task -o json
+```
+
+### rela config unused
+
+List only properties without a confirmed reference in that same index.
+
+```bash
+rela config unused task
+```
+
+Treat this as a review list. Before removing a property, inspect any unresolved
+expressions, other trigger outputs, scripts, tests, schema rules, indirect
+references, stored data and external consumers.
 
 ### rela gc
 
