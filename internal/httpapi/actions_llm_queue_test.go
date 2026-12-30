@@ -202,12 +202,15 @@ func (r *queuedLinkRecorder) CreateRelation(_ context.Context, key entity.Relati
 
 func TestQueuedRelationTails(t *testing.T) {
 	r := new(queuedLinkRecorder)
-	err := queueProposal(t.Context(), r, &actionproposal.Proposal{
+	proposal := &actionproposal.Proposal{
 		Entity: "A@draft",
 		Relate: []actionproposal.Relation{{Relation: "related", To: "C"}},
 		Create: []actionproposal.NewEntity{{Relation: "out", Outgoing: true}, {Relation: "in"}},
-	})
-	require.NoError(t, err)
+	}
+	require.Error(t, queueProposal(t.Context(), r, proposal, entity.Ref{}))
+	require.Error(t, queueProposal(t.Context(), r, proposal, entity.Ref{ID: "A", Face: "other"}))
+	require.Empty(t, r.keys)
+	require.NoError(t, queueProposal(t.Context(), r, proposal, entity.Ref{ID: "A", Face: "draft"}))
 	require.Equal(t, []entity.RelationKey{
 		{From: "A", FromFace: "draft", Type: "related", To: "C"},
 		{From: "A", FromFace: "draft", Type: "out", To: "B"},

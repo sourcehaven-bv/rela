@@ -69,7 +69,7 @@ func (o actionOps) startFieldAction(
 }
 
 func (o actionOps) finishFieldAction(ctx context.Context, session *proposer.Session,
-	resp *script.ActionResponse, fail *opFailure) (*script.ActionResponse, *opFailure) {
+	subject *entity.Entity, resp *script.ActionResponse, fail *opFailure) (*script.ActionResponse, *opFailure) {
 	if fail != nil || session == nil {
 		return resp, fail
 	}
@@ -85,7 +85,11 @@ func (o actionOps) finishFieldAction(ctx context.Context, session *proposer.Sess
 			suffix = fmt.Sprintf(" Skipped %d.", batch.Skipped)
 		}
 	}
-	sum, err := queueSuggestions(ctx, o.h.llmProposals, session, rows)
+	var source entity.Ref
+	if subject != nil {
+		source = subject.Ref()
+	}
+	sum, err := queueSuggestions(ctx, o.h.llmProposals, session, rows, source)
 	if err != nil {
 		f := failV1(http.StatusUnprocessableEntity, "proposal_failed", "The changeset could not be submitted")
 		f.cause = err
@@ -99,13 +103,13 @@ func (o actionOps) finishFieldAction(ctx context.Context, session *proposer.Sess
 }
 
 func queueSuggestions(ctx context.Context, w fieldProposer, session *proposer.Session,
-	rows []*actionproposal.Proposal) (proposer.Summary, error) {
+	rows []*actionproposal.Proposal, source entity.Ref) (proposer.Summary, error) {
 	call, _ := proposer.WithSession(ctx, session)
 	for _, p := range rows {
 		if p.IsEmpty() {
 			continue
 		}
-		if err := queueProposal(call, w, p); err != nil {
+		if err := queueProposal(call, w, p, source); err != nil {
 			return proposer.Summary{}, err
 		}
 	}
@@ -124,10 +128,9 @@ func proposalProperties(values []actionproposal.Value) (map[string]any, error) {
 	return props, nil
 }
 
-func queueProposal(ctx context.Context, w queuedChanges, p *actionproposal.Proposal) error {
-	source, err := entity.ParseRef(p.Entity)
-	if err != nil {
-		return err
+func queueProposal(ctx context.Context, w queuedChanges, p *actionproposal.Proposal, source entity.Ref) error {
+	if (len(p.Relate) > 0 || len(p.Create) > 0) && (source.ID == "" || source.String() != p.Entity) {
+		return errors.New("linked proposal requires the bound action subject")
 	}
 	if len(p.Set) > 0 {
 		props, decodeErr := proposalProperties(p.Set)
