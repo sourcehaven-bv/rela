@@ -89,7 +89,7 @@ func (o actionOps) run(
 	}
 	if payload.Batch {
 		resp, fail := o.runLLMBatch(ctx, s, id, action, payload.EntityIDs, deps)
-		return o.finishFieldAction(ctx, session, resp, fail)
+		return o.finishFieldAction(ctx, session, nil, resp, fail)
 	}
 
 	if action.AvailableOn != nil {
@@ -114,7 +114,7 @@ func (o actionOps) run(
 	}
 	if action.LLM != nil {
 		resp, fail := o.llm(ctx, s, id, action, boundRaw, ent, deps)
-		return o.finishFieldAction(ctx, session, resp, fail)
+		return o.finishFieldAction(ctx, session, ent, resp, fail)
 	}
 
 	resp, err := h.engine().ExecuteActionRequest(ctx, action.Script, deps,
