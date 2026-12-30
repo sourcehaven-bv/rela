@@ -707,6 +707,17 @@ func (r lateGatedReader) ResolveHeadersErr(
 	return hr.ResolveHeadersErr(ctx, refs)
 }
 
+// ResolveIDsStrict resolves a validation batch through the live script reader.
+func (r lateGatedReader) ResolveIDsStrict(ctx context.Context, ids []string) (map[string]store.EntityHeader, error) {
+	hr, ok := r.reader().(interface {
+		ResolveIDsStrict(context.Context, []string) (map[string]store.EntityHeader, error)
+	})
+	if !ok {
+		return nil, visibility.ErrReaderUnavailable
+	}
+	return hr.ResolveIDsStrict(ctx, ids)
+}
+
 // EntityVersions forwards to the live gated reader, so a validation rule
 // reads history as an action does. A reader without history answers
 // store.ErrHistoryUnsupported, which the binding raises.

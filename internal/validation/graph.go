@@ -122,3 +122,8 @@ func (NullGraph) RelatedEntities(
 ) ([]Related, error) {
 	return nil, nil
 }
+
+// candidateGraph scopes batched reads to one serial CheckRule invocation.
+type candidateGraph interface {
+	ForCandidates([]*entity.Entity) Graph
+}

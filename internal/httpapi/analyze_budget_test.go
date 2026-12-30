@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -119,7 +120,14 @@ func TestQueryBudget_PushdownOnPrimedCtxAddsNoPrimeReads(t *testing.T) {
 // field resolver installed, so every redacted row asks for local roles.
 func newFieldRulesBudgetApp(t *testing.T, n int) (*App, *storetest.Counting, *acl.Declarative, context.Context) {
 	t.Helper()
-	app, counting, _, ctx := newBudgetAppWith(t, n, memstore.New(), analyzeBudgetMeta())
+	return fieldBudgetOn(t, n, memstore.New(), analyzeBudgetMeta())
+}
+
+func fieldBudgetOn(
+	t *testing.T, n int, base store.Store, meta *metamodel.Metamodel,
+) (*App, *storetest.Counting, *acl.Declarative, context.Context) {
+	t.Helper()
+	app, counting, _, ctx := newBudgetAppWith(t, n, base, meta)
 	useRealisticBudgetPolicy(t, app, counting)
 	policy := realisticBudgetPolicy()
 	editor := policy.Roles["editor"]
@@ -161,5 +169,64 @@ var analyzeOp budgetOp = func(t *testing.T, app *App, d *acl.Declarative, ctx co
 	}
 	if violations < 5 {
 		t.Fatalf("expected the ticket-done rule to report violators, got %d (%s)", violations, rec.Body)
+	}
+}
+
+func relationBudgetMeta() *metamodel.Metamodel {
+	m := analyzeBudgetMeta()
+	minCount := 1
+	m.Validations = append(m.Validations, metamodel.ValidationRule{
+		Name: "ticket-feature", Description: "Expected first feature", EntityType: "ticket",
+		Relations: map[string]metamodel.RelationConstraint{
+			"implements": {Min: &minCount, Where: []string{"title=Feature 1"}},
+		},
+	})
+	return m
+}
+
+func assertFeatureIssues(t *testing.T, section AnalysisSection, n int) {
+	t.Helper()
+	if len(section.Issues) != min(n-n/5, maxSectionIssues) {
+		t.Fatalf("unexpected issue count: %d", len(section.Issues))
+	}
+	seen := make(map[string]bool)
+	for _, issue := range section.Issues {
+		var i int
+		if _, err := fmt.Sscanf(issue.EntityID, "TKT-%d", &i); err != nil || i < 1 || i > n ||
+			i%5 == 0 || seen[issue.EntityID] || issue.Message != "Expected first feature" {
+
+			t.Fatalf("unexpected issue: %+v", issue)
+		}
+		seen[issue.EntityID] = true
+	}
+}
+
+func TestQueryBudget_AnalyzeRelationRules(t *testing.T) {
+	for _, n := range []int{10, 50} {
+		m := relationBudgetMeta()
+		m.Validations = m.Validations[1:]
+		app, c, d, ctx := fieldBudgetOn(t, n, memstore.New(), m)
+		bound := gateCtxFor(ctx, t, d)
+		c.Reset()
+		result := app.analyzeAPI.svc.analyzeValidations(bound, m)
+		assertFeatureIssues(t, result, n)
+		if c.Reads() != 16 {
+			t.Errorf("n=%d reads=%d want 16: %s", n, c.Reads(), c.String())
+		}
+		policy := realisticBudgetPolicy()
+		editor := policy.Roles["editor"]
+		editor.Read = []string{"ticket", "person", "team"}
+		policy.Roles["editor"] = editor
+		denied := mustNewACL(t, policy, app.store)
+		setTestACL(t, app, denied)
+		resolver, err := ResolverFromProfile("", m, app.store, denied, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setTestResolver(t, app, resolver)
+		result = app.analyzeAPI.svc.analyzeValidations(gateCtxFor(ctx, t, denied), m)
+		if len(result.Issues) != n {
+			t.Errorf("hidden features must count as missing: %d violations for %d tickets", len(result.Issues), n)
+		}
 	}
 }

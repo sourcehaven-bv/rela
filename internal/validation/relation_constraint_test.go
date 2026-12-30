@@ -492,3 +492,27 @@ func assertWhereViolations(t *testing.T, c metamodel.RelationConstraint, props m
 		t.Fatalf("violations = %+v, errors = %+v; want %d violations", res.Violations, res.LoadErrors, want)
 	}
 }
+
+type recordingGraph struct {
+	NullGraph
+	selected []*entity.Entity
+}
+
+func (g *recordingGraph) ForCandidates(rows []*entity.Entity) Graph {
+	g.selected = rows
+	return g.NullGraph
+}
+
+func TestRelationBatchSelectsBeforeReading(t *testing.T) {
+	one := 1
+	rule := metamodel.ValidationRule{Name: "review", EntityType: "ticket", When: []string{"status=done"},
+		Relations: map[string]metamodel.RelationConstraint{"has-review": {Min: &one}}}
+	rows := []*entity.Entity{tkt("ready"), tkt("done")}
+	rows[1].ID = "TKT-2"
+	deps := relationWorkspace(t, rule, rows, nil)
+	graph := &recordingGraph{}
+	result := New(deps.Meta, deps).WithGraph(graph).CheckRule(t.Context(), rule, rows, nil)
+	if len(graph.selected) != 1 || graph.selected[0] != rows[1] || len(result.Violations) != 1 || result.Violations[0].EntityID != "TKT-2" {
+		t.Fatalf("selected %v, result %+v", graph.selected, result)
+	}
+}
