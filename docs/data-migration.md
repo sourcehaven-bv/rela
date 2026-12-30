@@ -108,6 +108,23 @@ While a needs-migration change is pending, writes keep today's behavior
 (soft validation warnings); nothing blocks. Run `rela migrate status` to see
 where a store stands.
 
+### Deployment preflight
+
+Run `rela migrate status --check-pending -o json` before deployment.
+The report gives the shape gate's `status`, the total number of migration
+files, the pending filenames in migration order, counts of migration and
+drift changes, and a `ready` flag. It omits row samples and step values.
+
+A data-only migration can leave the shape `in-sync` while `ready` is false.
+The default exit status still checks only the shape gate. With
+`--check-pending`, any unapplied file also causes exit 1. On an
+unbaselined store the report lists all files because there is no applied
+record. Resolve the baseline before assuming those files need to run.
+
+Use `rela migrate data` to preview execution. The status check compares
+names and shape compatibility without running steps or predicting their
+success.
+
 ### The rename blind spot
 
 A diff cannot distinguish *rename `status` → `state`* from *delete `status`,

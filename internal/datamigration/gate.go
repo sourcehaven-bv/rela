@@ -67,6 +67,23 @@ type Verdict struct {
 	pendingApplied []AppliedEntry
 }
 
+// PendingNames reports files absent from the applied list captured at gate
+// evaluation, in the supplied migration order. A matching shape can still
+// have data-only work pending. This does not resolve or execute the chain.
+func (v *Verdict) PendingNames(files []*File) []string {
+	applied := make(map[string]bool, len(v.pendingApplied))
+	for _, entry := range v.pendingApplied {
+		applied[entry.Name] = true
+	}
+	names := make([]string, 0)
+	for _, file := range files {
+		if !applied[file.Name] {
+			names = append(names, file.Name)
+		}
+	}
+	return names
+}
+
 // Gate compares the shape the store's content conforms to against the live
 // metamodel and adopts compatible changes. It runs at startup AND on every
 // metamodel hot-reload (amendment A4): wire Evaluate into the reload path,
@@ -186,6 +203,7 @@ func classifyAgainst(v *Verdict, st *State, live metamodel.ShapeProjection) erro
 		// baseline over it would mark every pending migration applied.
 		return fmt.Errorf("datamigration: recorded migration state is unreadable: %w", err)
 	}
+	v.pendingApplied = slices.Clone(st.Applied)
 	v.StoreHash = stored.Hash()
 	if v.StoreHash == v.LiveHash {
 		v.Status = StatusInSync
@@ -193,12 +211,6 @@ func classifyAgainst(v *Verdict, st *State, live metamodel.ShapeProjection) erro
 	}
 
 	v.Report = metamodel.CompareShapes(stored, live)
-	// Cloned, not aliased: a published Verdict is shared across goroutines and
-	// documented as immutable, and this slice header points into a *State the
-	// gate neither owns nor controls the lifetime of. The backends happen to
-	// hand out copies today, but nothing in the StateStore contract requires
-	// it, so relying on that would be an aliasing bug waiting on a new backend.
-	v.pendingApplied = slices.Clone(st.Applied)
 	if !v.Report.Compatible() {
 		v.Status = StatusNeedsMigration
 		for _, d := range v.Report.ByTier(metamodel.TierMigration) {
