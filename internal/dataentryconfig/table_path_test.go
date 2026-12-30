@@ -47,3 +47,40 @@ func TestTablePathRequiresSingleSource(t *testing.T) {
 	view.Sections[0] = ViewSection{Source: "items", Display: "table", Columns: []ListColumn{{Property: "belongs-to.description"}}}
 	require.Contains(t, validateOneView(t, cfg), "requires one row type")
 }
+
+func TestTablePathMultipleSteps(t *testing.T) {
+	meta := testMetamodel()
+	rel := meta.Relations["belongs-to"]
+	rel.MaxOutgoing = new(1)
+	meta.Relations["belongs-to"] = rel
+	meta.Relations["parent"] = metamodel.RelationDef{From: []string{"category"}, To: []string{"category"}, MaxOutgoing: new(1)}
+	col := ListColumn{Property: "belongs-to.parent.parent.description"}
+	path, err := ResolveTablePath(meta, "ticket", col)
+	require.NoError(t, err)
+	require.Len(t, path.More, 2)
+	require.Equal(t, "description", path.Property)
+	parent := meta.Relations["parent"]
+	parent.MaxOutgoing = nil
+	meta.Relations["parent"] = parent
+	_, err = ResolveTablePath(meta, "ticket", col)
+	require.ErrorContains(t, err, "max_outgoing")
+	meta.Entities["category"].Properties["parent.parent.description"] = metamodel.PropertyDef{Type: "string"}
+	path, err = ResolveTablePath(meta, "ticket", col)
+	require.NoError(t, err)
+	require.Empty(t, path.More)
+	require.Equal(t, "parent.parent.description", path.Property)
+}
+
+func TestTablePathNamespace(t *testing.T) {
+	meta := testMetamodel()
+	rel := meta.Relations["belongs-to"]
+	rel.MaxOutgoing = new(1)
+	meta.Relations["catalog.belongs-to"] = rel
+	col := ListColumn{Property: "catalog.belongs-to.description"}
+	path, err := ResolveTablePath(meta, "ticket", col)
+	require.NoError(t, err)
+	require.Equal(t, "catalog.belongs-to", path.Relation)
+	meta.Relations["catalog"] = rel
+	_, err = ResolveTablePath(meta, "ticket", col)
+	require.ErrorContains(t, err, "ambiguous")
+}

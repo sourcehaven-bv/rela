@@ -3946,13 +3946,17 @@ sections:
         label: Project
 ```
 
-The relation must declare `max_outgoing: 1` and exactly one target type. The
-target must declare the property. A local property with the full dotted name
-takes precedence. The cell is empty if the target is missing or the reader
-cannot see the target or its property.
+Follow several steps with `belongs-to.customer.name` to show the name of
+the project's customer. Every relation in the path must be outgoing, declare
+`max_outgoing: 1` and have exactly one target type. The final type must
+declare the property. At each step a local property matching the remaining
+dotted name takes precedence. If both a bare and a namespaced outgoing
+relation match the same prefix, the configuration is ambiguous and rejected.
 
-Use this syntax for read-only `columns` on a flat view table. It supports one
-hop. It does not enable sorting, filters, editing or nested tables.
+The cell is empty when a step is missing, any intermediate or final row is
+unreadable, or the property is hidden. Each step reads a batch of visible
+targets. Use this syntax for read-only `columns` on a flat view table.
+Sorting, filtering, editing and nested tables are unsupported.
 
 ### Per-type fields and columns
 
