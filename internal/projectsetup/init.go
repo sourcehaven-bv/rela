@@ -30,7 +30,7 @@ func Initialize(targetDir string) (*InitResult, error) {
 	// coverage-ignore-end
 }
 
-//go:embed starters/*.yaml
+//go:embed starters
 var starters embed.FS
 
 // InitializeStarter selects a bundled schema before creating any files.
@@ -38,14 +38,20 @@ func InitializeStarter(targetDir, name string) (*InitResult, error) {
 	switch name {
 	case "", "architecture":
 		return Initialize(targetDir)
-	case "tasks", "crm", "inventory", "knowledge-base", "isms", "blank":
+	default:
+		spec, ok := examples[name]
+		if !ok {
+			return nil, fmt.Errorf("unknown starter %q", name)
+		}
 		schema, err := starters.ReadFile("starters/" + name + ".yaml")
 		if err != nil {
 			return nil, err
 		}
-		return initializeSchema(targetDir, storage.NewSafeFS(storage.NewOsFS()), schema)
-	default:
-		return nil, fmt.Errorf("unknown starter %q", name)
+		files, err := spec.render()
+		if err != nil {
+			return nil, err
+		}
+		return initializeSchema(targetDir, storage.NewSafeFS(storage.NewOsFS()), schema, files...)
 	}
 }
 
@@ -55,7 +61,7 @@ func InitializeWithFS(targetDir string, fs storage.FS) (*InitResult, error) {
 	return initializeSchema(targetDir, fs, []byte(metamodel.DefaultMetamodelYAML()))
 }
 
-func initializeSchema(targetDir string, fs storage.FS, schema []byte) (*InitResult, error) {
+func initializeSchema(targetDir string, fs storage.FS, schema []byte, files ...starterFile) (*InitResult, error) {
 	// Resolve target directory
 	if targetDir == "" {
 		cwd, err := fs.Getwd()
@@ -99,7 +105,11 @@ func initializeSchema(targetDir string, fs storage.FS, schema []byte) (*InitResu
 	}
 
 	// Write default metamodel
-	if err := fs.WriteFile(schemaPath, schema, 0644); err != nil {
+	if len(files) > 0 {
+		if err := writeStarter(targetDir, append(files, starterFile{project.SchemaFile, schema})); err != nil {
+			return nil, fmt.Errorf("write starter: %w", err)
+		}
+	} else if err := fs.WriteFile(schemaPath, schema, 0644); err != nil {
 		return nil, fmt.Errorf("write metamodel: %w", err)
 	}
 

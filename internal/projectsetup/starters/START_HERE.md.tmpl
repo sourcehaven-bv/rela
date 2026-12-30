@@ -1,0 +1,27 @@
+# Your first {{.Kind}}
+
+Run these checks from this directory. The test creates examples in isolation
+and leaves your project empty.
+
+```sh
+rela doctor
+rela test --require-tests tests/starter.test.lua
+```
+
+Open `tests/starter.test.lua` to see the example. To keep a real record, run
+
+```sh
+rela create {{.Kind}} -P title="{{.Title}}"{{if .Other}} -P {{.Property}}="{{.Value}}"{{end}}
+rela list {{.Kind}}
+```
+
+{{if .Other}}Create a {{.Other}} with `rela create {{.Other}} -P name="{{.Name}}"`.
+Use the IDs printed by the two create commands in place of the placeholders.
+
+```sh
+rela link <{{.Kind}}-id> {{.Relation}} <{{.Other}}-id>
+rela update <{{.Kind}}-id> -P status=active
+```
+
+{{end}}Edit `schema.yaml` to change the fields and `app.yaml` to change the lists
+and forms in Rela Deck. Run the checks again after editing.
