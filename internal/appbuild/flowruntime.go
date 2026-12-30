@@ -43,9 +43,9 @@ func readFlowsFile(ctx context.Context, r configReader) ([]byte, error) {
 	return data, nil
 }
 
-// withFlowRuns adds the `_flow-run` type to meta when data declares flows,
+// WithFlowRuns adds the `_flow-run` type to meta when data declares flows,
 // so the ACL injects the engine role when the policy is validated next.
-func withFlowRuns(data []byte, meta *metamodel.Metamodel) (*metamodel.Metamodel, error) {
+func WithFlowRuns(data []byte, meta *metamodel.Metamodel) (*metamodel.Metamodel, error) {
 	if !flowcfg.DeclaresFlows(data) {
 		return meta, nil
 	}

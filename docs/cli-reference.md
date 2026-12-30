@@ -195,13 +195,17 @@ rela doctor
 rela doctor -o json
 ```
 
-The report covers the schema, app, access policy, scheduled mail, connections,
-subscriptions, remotes, imports and transform read paths. Each JSON entry has a
-`name`, a `status` of `ok`, `error` or `skipped`, and an optional `detail` with
-the diagnostic. An optional configuration can be absent. Fix schema errors first
-and rerun to evaluate dependent checks. A failed check exits with code 1. Use
-`rela validate --check all` for additional checks including workflows and stored
-data.
+The report covers the schema and its expressions, app, access policy, workflows,
+scheduled mail, connections, subscriptions, remotes, imports and transform read
+paths. Doctor compiles schema transitions, flows, triggers and save hooks. It
+checks step actions and forms without executing them or reading stored entities.
+
+Each JSON entry has a `name`, a `status` of `ok`, `error` or `skipped`, and an
+optional `detail` with the diagnostic. Workflow warnings appear in `detail`
+without failing the check. An absent optional file is skipped.
+Fix schema and access policy errors first and rerun to evaluate dependent checks.
+A failed check exits with code 1. Use `rela validate --check all` for additional
+checks including stored data.
 
 ---
 

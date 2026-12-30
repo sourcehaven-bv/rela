@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -41,7 +42,7 @@ func TestDoctorCLI(t *testing.T) {
 	stdout, stderr, code = runCLIProcess(t, env, "doctor")
 	require.Equal(t, 0, code, stderr)
 	require.Contains(t, stdout, "schema")
-	for _, file := range []string{"acl", "schema"} {
+	for _, file := range []string{"flows", "acl", "schema"} {
 		path := filepath.Join(dir, file+".yaml")
 		require.NoError(t, os.WriteFile(path, []byte("broken: ["), 0600))
 		stdout, stderr, code = runCLIProcess(t, env, "doctor", "--output", "json")
@@ -88,4 +89,68 @@ func TestTasksQuickStart(t *testing.T) {
 		stdout, stderr, code := runCLIProcess(t, env, args...)
 		require.Equal(t, 0, code, "%v: %s %s", args, stdout, stderr)
 	}
+}
+
+func TestDoctorWorkflows(t *testing.T) {
+	root := seedProject(t)
+	check := func() healthCheck {
+		t.Helper()
+		report, err := projectsetup.Validate(t.Context(), root)
+		require.NoError(t, err)
+		for _, c := range configurationHealth(t.Context(), report) {
+			if c.Name == "flows" {
+				return c
+			}
+		}
+		t.Fatal("missing flows check")
+		return healthCheck{}
+	}
+	require.Equal(t, "skipped", check().Status)
+	writeProjectFile(t, root, "flows.yaml", cliFlowsYAML)
+	valid := check()
+	require.Equal(t, "ok", valid.Status)
+	require.Contains(t, valid.Detail, "flows.review.start")
+	bad := "triggers:\n  bad:\n    on: {entity: item, created: true, when: \"entity.nope == 1\"}\n" +
+		"    outputs:\n      - set: {properties: {title: stamped}}\n"
+	writeProjectFile(t, root, "flows.yaml", bad)
+	result := check()
+	require.Equal(t, "error", result.Status)
+	require.Contains(t, result.Detail, "bad")
+	schema, err := os.ReadFile(filepath.Join(root, "metamodel.yaml"))
+	require.NoError(t, err)
+	writeProjectFile(t, root, "metamodel.yaml", strings.Replace(string(schema), "ITEM-", "RUN-", 1))
+	writeProjectFile(t, root, "flows.yaml", strings.Replace(bad, "entity.nope == 1", "entity.title == 'done'", 1))
+	require.Equal(t, "ok", check().Status)
+	writeProjectFile(t, root, "flows.yaml", cliFlowsYAML)
+	require.Contains(t, check().Detail, "id prefix")
+	writeProjectFile(t, root, "flows.yaml", bad)
+	writeProjectFile(t, root, "acl.yaml", "broken: [")
+	require.Equal(t, "skipped", check().Status)
+}
+
+func TestDoctorHookWarning(t *testing.T) {
+	root := seedProject(t)
+	writeProjectFile(t, root, "metamodel.yaml", `entities:
+  item:
+    label: Item
+    id_type: sequential
+    id_prefix: ITEM-
+    properties:
+      title: {type: string}
+      status: {type: string}
+`)
+	require.NoError(t, os.Mkdir(filepath.Join(root, "scripts"), 0700))
+	writeProjectFile(t, root, "scripts/item.lua", `entity.status = "open"`)
+	writeProjectFile(t, root, "acl.yaml", "roles:\n  clerk:\n    fields:\n      item: [{field: title}]\n")
+	writeProjectFile(t, root, "flows.yaml", "hooks:\n  item: {script: scripts/item.lua}\n")
+	report, err := projectsetup.Validate(t.Context(), root)
+	require.NoError(t, err)
+	for _, c := range configurationHealth(t.Context(), report) {
+		if c.Name == "flows" {
+			require.Equal(t, "ok", c.Status, c)
+			require.Contains(t, c.Detail, "clerk")
+			return
+		}
+	}
+	t.Fatal("missing flows check")
 }
