@@ -31,6 +31,10 @@ func (c *InitCmd) Run() error {
 	out.WriteMessage("")
 	out.WriteMessage("Next steps:")
 	out.WriteMessage("  rela doctor")
+	if c.Template != "" && c.Template != "architecture" {
+		out.WriteMessage("  rela test --require-tests tests/starter.test.lua")
+		out.WriteMessage("  See START_HERE.md for examples and app.yaml for forms and lists")
+	}
 	switch c.Template {
 	case "blank":
 		out.WriteMessage("  Customize the item type in schema.yaml")

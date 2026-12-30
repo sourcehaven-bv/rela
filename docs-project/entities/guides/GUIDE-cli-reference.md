@@ -190,6 +190,12 @@ for risks and controls. These starters define two linked types and a draft,
 active and archived lifecycle. They create no records. Choose `blank` for one
 editable item type. Existing projects are preserved.
 
+Each of these six alternatives to `architecture` includes `app.yaml` with
+forms and lists, a `START_HERE.md` guide and an isolated example. From the
+project directory run `rela doctor` and
+`rela test --require-tests tests/starter.test.lua`. The test leaves no
+records behind. Initialization stops if a starter file already exists.
+
 ---
 
 ### rela doctor

@@ -1,11 +1,18 @@
 package projectsetup
 
 import (
+	"bytes"
 	"embed"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
 	"strings"
+	"text/template"
 
+	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
@@ -30,7 +37,7 @@ func Initialize(targetDir string) (*InitResult, error) {
 	// coverage-ignore-end
 }
 
-//go:embed starters/*.yaml
+//go:embed starters
 var starters embed.FS
 
 // InitializeStarter selects a bundled schema before creating any files.
@@ -38,14 +45,20 @@ func InitializeStarter(targetDir, name string) (*InitResult, error) {
 	switch name {
 	case "", "architecture":
 		return Initialize(targetDir)
-	case "tasks", "crm", "inventory", "knowledge-base", "isms", "blank":
+	default:
+		spec, ok := examples[name]
+		if !ok {
+			return nil, fmt.Errorf("unknown starter %q", name)
+		}
 		schema, err := starters.ReadFile("starters/" + name + ".yaml")
 		if err != nil {
 			return nil, err
 		}
-		return initializeSchema(targetDir, storage.NewSafeFS(storage.NewOsFS()), schema)
-	default:
-		return nil, fmt.Errorf("unknown starter %q", name)
+		files, err := spec.render()
+		if err != nil {
+			return nil, err
+		}
+		return initializeSchema(targetDir, storage.NewSafeFS(storage.NewOsFS()), schema, files...)
 	}
 }
 
@@ -55,7 +68,7 @@ func InitializeWithFS(targetDir string, fs storage.FS) (*InitResult, error) {
 	return initializeSchema(targetDir, fs, []byte(metamodel.DefaultMetamodelYAML()))
 }
 
-func initializeSchema(targetDir string, fs storage.FS, schema []byte) (*InitResult, error) {
+func initializeSchema(targetDir string, fs storage.FS, schema []byte, files ...starterFile) (*InitResult, error) {
 	// Resolve target directory
 	if targetDir == "" {
 		cwd, err := fs.Getwd()
@@ -99,7 +112,11 @@ func initializeSchema(targetDir string, fs storage.FS, schema []byte) (*InitResu
 	}
 
 	// Write default metamodel
-	if err := fs.WriteFile(schemaPath, schema, 0644); err != nil {
+	if len(files) > 0 {
+		if err := writeStarter(targetDir, append(files, starterFile{project.SchemaFile, schema})); err != nil {
+			return nil, fmt.Errorf("write starter: %w", err)
+		}
+	} else if err := fs.WriteFile(schemaPath, schema, 0644); err != nil {
 		return nil, fmt.Errorf("write metamodel: %w", err)
 	}
 
@@ -121,4 +138,85 @@ func initializeSchema(targetDir string, fs storage.FS, schema []byte) (*InitResu
 	}
 
 	return result, nil
+}
+
+type example struct {
+	Kind, Title, Property, Value string
+	Relation, Other, Name        string
+	Multiple                     bool
+}
+
+var examples = map[string]example{
+	"blank":          {Kind: "item", Title: "First item"},
+	"tasks":          {"task", "Build the landing page", "due_date", "2027-01-10", "belongs-to", "project", "Website relaunch", false},
+	"crm":            {"contact", "Sam Lee", "email", "sam@example.com", "works-at", "company", "Example Studio", false},
+	"inventory":      {"asset", "Camera", "serial", "CAM-101", "stored-at", "location", "Studio", false},
+	"knowledge-base": {"article", "Restore a backup", "summary", "Verify the restored records", "filed-under", "topic", "Operations", true},
+	"isms":           {"risk", "Loss of equipment", "impact", "Service interruption", "mitigated-by", "control", "Equipment tracking", true},
+}
+
+type starterFile struct {
+	name string
+	data []byte
+}
+
+func (e example) render() ([]starterFile, error) {
+	var files []starterFile
+	for _, name := range []string{"app.yaml", "START_HERE.md", "tests/starter.test.lua"} {
+		src, err := starters.ReadFile("starters/" + path.Base(name) + ".tmpl")
+		if err != nil {
+			return nil, err
+		}
+		tmpl, err := template.New(name).Parse(string(src))
+		if err != nil {
+			return nil, err
+		}
+		var b bytes.Buffer
+		if err := tmpl.Execute(&b, e); err != nil {
+			return nil, err
+		}
+		files = append(files, starterFile{name, b.Bytes()})
+	}
+	return files, nil
+}
+
+// writeStarter publishes the schema last. Exclusive creation protects existing
+// projects even when a file appears between discovery and initialization.
+func writeStarter(dir string, files []starterFile) error {
+	if err := config.CheckRenamed(dir, "app.yaml"); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err = root.Mkdir("tests", 0755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	info, err := root.Lstat("tests")
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("tests must be a directory")
+	}
+	for i, file := range files {
+		f, openErr := root.OpenFile(file.name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0644)
+		if openErr != nil {
+			return removeStarter(root, files[:i], openErr)
+		}
+		_, writeErr := f.Write(file.data)
+		if err = errors.Join(writeErr, f.Close()); err != nil {
+			return removeStarter(root, files[:i+1], err)
+		}
+	}
+	return nil
+}
+
+func removeStarter(root *os.Root, files []starterFile, cause error) error {
+	for _, file := range files {
+		cause = errors.Join(cause, root.Remove(file.name))
+	}
+	return cause
 }

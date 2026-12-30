@@ -1,0 +1,80 @@
+version: "1.0"
+app:
+  name: "My {{.Kind}} workspace"
+forms:
+  add_{{.Kind}}:
+    entity_type: {{.Kind}}
+    title: Add {{.Kind}}
+    body: true
+    fields:
+      - property: title
+{{- if .Other}}
+      - property: status
+      - property: {{.Property}}
+    relations:
+      - relation: {{.Relation}}
+        direction: outgoing
+        label: {{.Other}}
+{{- if .Multiple}}
+        widget: multi-select
+{{- end}}
+  add_{{.Other}}:
+    entity_type: {{.Other}}
+    title: Add {{.Other}}
+    fields:
+      - property: name
+  edit_{{.Other}}:
+    entity_type: {{.Other}}
+    title: Edit {{.Other}}
+    mode: edit
+    fields:
+      - property: name
+{{- end}}
+  edit_{{.Kind}}:
+    entity_type: {{.Kind}}
+    title: Edit {{.Kind}}
+    mode: edit
+    body: true
+    fields:
+      - property: title
+{{- if .Other}}
+      - property: status
+      - property: {{.Property}}
+    relations:
+      - relation: {{.Relation}}
+        direction: outgoing
+        label: {{.Other}}
+{{- if .Multiple}}
+        widget: multi-select
+{{- end}}
+{{- end}}
+lists:
+  {{.Kind}}:
+    entity_type: {{.Kind}}
+    title: My {{.Kind}} list
+    create_form: add_{{.Kind}}
+    edit_form: edit_{{.Kind}}
+    columns:
+      - property: title
+        sortable: true
+        link: detail
+{{- if .Other}}
+      - property: status
+      - property: {{.Property}}
+  {{.Other}}:
+    entity_type: {{.Other}}
+    title: My {{.Other}} list
+    create_form: add_{{.Other}}
+    edit_form: edit_{{.Other}}
+    columns:
+      - property: name
+        sortable: true
+        link: detail
+{{- end}}
+navigation:
+  - label: My {{.Kind}} list
+    list: {{.Kind}}
+{{- if .Other}}
+  - label: My {{.Other}} list
+    list: {{.Other}}
+{{- end}}
