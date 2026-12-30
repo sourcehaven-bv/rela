@@ -12,6 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	relaerrors "github.com/Sourcehaven-BV/rela/internal/errors"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 )
 
@@ -124,7 +125,9 @@ func storedShape(
 
 // MigrateStatusCmd shows where the store's data stands relative to the live
 // schema shape.
-type MigrateStatusCmd struct{}
+type MigrateStatusCmd struct {
+	CheckPending bool `help:"Also exit 1 for pending migration files, including data-only changes."`
+}
 
 // Run executes `rela migrate status`.
 func (c *MigrateStatusCmd) Run(ctx context.Context, svc *writeServices) error {
@@ -132,15 +135,25 @@ func (c *MigrateStatusCmd) Run(ctx context.Context, svc *writeServices) error {
 	if err != nil {
 		return err
 	}
+	files, err := loadDataMigrations(ctx, svc)
+	if err != nil {
+		return err
+	}
+	report := migrationReadiness(v, files)
+	if out.Format == output.FormatJSON {
+		return report.writeJSON(c.CheckPending)
+	}
+	if c.CheckPending && len(report.Pending) > 0 {
+		fmt.Printf("Pending migrations: %d\n", len(report.Pending))
+		for _, name := range report.Pending {
+			fmt.Printf("  %s\n", name)
+		}
+	}
 	fmt.Println(v.Describe())
 	for _, tier := range []metamodel.ShapeTier{metamodel.TierMigration, metamodel.TierDrift} {
 		for _, d := range v.Report.ByTier(tier) {
 			fmt.Printf("  [%s] %s\n", tier, d.Detail)
 		}
-	}
-	files, err := loadDataMigrations(ctx, svc)
-	if err != nil {
-		return err
 	}
 	if len(files) > 0 {
 		fmt.Printf("%d migration file(s) in %s/\n", len(files), datamigration.MigrationsDir)
@@ -160,7 +173,7 @@ func (c *MigrateStatusCmd) Run(ctx context.Context, svc *writeServices) error {
 		}
 		return relaerrors.NewExitError(1)
 	}
-	if v.Status == datamigration.StatusUnbaselined {
+	if report.blocked(c.CheckPending) {
 		return relaerrors.NewExitError(1)
 	}
 	return nil
