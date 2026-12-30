@@ -186,7 +186,12 @@ func (h *copiesHandler) handleV1Copies(w http.ResponseWriter, r *http.Request) {
 // decorative. [entitymanager.CopyRequest] is three strings for the same
 // reason, so this shape is enforced by the type it maps onto.
 type copyInvokeRequest struct {
-	SourceID string `json:"source_id"`
+	ExpectedProjection string  `json:"expected_projection,omitempty"`
+	RefreshSnapshots   bool    `json:"refresh_snapshots,omitempty"`
+	Preview            bool    `json:"preview,omitempty"`
+	ExpectedPayload    *string `json:"expected_payload,omitempty"`
+	ExpectedSequence   *int    `json:"expected_sequence,omitempty"`
+	SourceID           string  `json:"source_id"`
 	// TargetID is required for a CROSS-ENTITY copy and must be empty for a
 	// same-entity one, whose target is the source by construction. The kernel
 	// validates this; the field is here so a caller can express it.
@@ -219,6 +224,7 @@ func (h *copiesHandler) invoke(w http.ResponseWriter, r *http.Request, name stri
 	}
 
 	res, err := h.copies.CopyState(r.Context(), entitymanager.CopyRequest{
+		ExpectedProjection: body.ExpectedProjection, RefreshSnapshots: body.RefreshSnapshots, ExpectedSequence: body.ExpectedSequence, Preview: body.Preview, ExpectedPayload: body.ExpectedPayload,
 		Definition: name,
 		SourceID:   body.SourceID,
 		TargetID:   body.TargetID,
@@ -234,10 +240,15 @@ func (h *copiesHandler) invoke(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 	out := v1.CopyResult{
+		Preview: res.Preview,
+		Version: res.Version, Sequence: res.Sequence,
 		Definition: res.Definition,
 		EntityID:   res.Entity.ID,
 		Face:       res.Entity.Face.String(),
 		Created:    res.Created,
+	}
+	if res.Version > 0 {
+		out.Reference = entityPkg.VersionRef{Ref: res.Entity.Ref(), Version: res.Version}.String()
 	}
 	if res.FollowUpErr != nil {
 		logInternalError(r, "copy_follow_up_failed", res.FollowUpErr)
@@ -256,6 +267,14 @@ const warnCopyFollowUpFailed = "follow_up_failed"
 // writeCopyError renders a kernel error. See [copiesHandler.invoke] for why
 // the mapping is asymmetric.
 func writeCopyError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, entitymanager.ErrProjection) {
+		writeV1Error(w, r, 422, "projection_invalid", "Projection refused", "Check selected fields, membership and approved version")
+		return
+	}
+	if errors.Is(err, entitymanager.ErrSnapshotConflict) {
+		writeV1Error(w, r, 409, "snapshot_conflict", "The source or target changed", "Refresh before creating a snapshot")
+		return
+	}
 	var forbidden *acl.ForbiddenError
 	if errors.As(err, &forbidden) {
 		if writeIdentityFaultDeny(w, r, forbidden) {

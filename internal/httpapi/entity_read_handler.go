@@ -266,6 +266,24 @@ func (h *entityReadHandler) serveTypeRows(
 		writeListPipelineError(w, r, rerr)
 		return
 	}
+	if asked.Has("only_ids") {
+		ids := strings.Split(asked.Get("only_ids"), ",")
+		if len(ids) > 100 {
+			writeV1Error(w, r, 400, "invalid_ids", "Select at most 100 records", "")
+			return
+		}
+		selected := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			if entityPkg.ValidateID(id) != nil {
+				writeV1Error(w, r, 400, "invalid_ids", "Invalid entity ID", "")
+				return
+			}
+			if reach == nil || reach[id] {
+				selected[id] = true
+			}
+		}
+		reach = selected
+	}
 	grouped, err := h.listRows(r.Context(), state, typeName, query, reach, page, perPage)
 	if err != nil {
 		writeListPipelineError(w, r, err)

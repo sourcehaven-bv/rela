@@ -323,3 +323,12 @@ rela.output(by.changeset .. " " .. by.user .. " " .. by.tool)
 		}
 	}
 }
+
+func TestHistory_GetVersionRefRedacts(t *testing.T) {
+	deps, decl := newHistoryWorld(t)
+	out := runAsAlice(t, decl, deps, `local e=rela.get_version("P-1#1")
+rela.output(e.properties.name..":"..tostring(e.properties.salary))`)
+	if !strings.Contains(out, "Ann:nil") {
+		t.Fatal(out)
+	}
+}

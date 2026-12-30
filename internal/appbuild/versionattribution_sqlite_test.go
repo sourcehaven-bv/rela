@@ -228,3 +228,48 @@ relations:
 	kept.To = "T-30"
 	require.Equal(t, want, last(kept, store.VersionOpRename).Proposal)
 }
+
+func TestSQLiteAtomicSnapshot(t *testing.T) {
+	t.Setenv("RELA_VERSION_SWEEP_INTERVAL", "1h")
+	root := writeMinimalProject(t)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "metamodel.yaml"), []byte(`version: "1"
+entities:
+  page:
+    label: Page
+    id_prefix: PAGE
+    faces: {draft: {}, review: {}}
+    properties:
+      title: {type: string}
+      edition: {type: integer}
+copies:
+  capture:
+    from: page@draft
+    to: page@review
+    fields: all
+    guard: {permission: publish}
+    snapshot: {sequence: edition}
+`), 0o644))
+	svc, err := discover(t, root)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	ctx := principal.With(context.Background(), principal.Principal{User: "alice", Tool: principal.ToolMCP})
+	page := entity.New("", "page")
+	page.SetString("title", "review me")
+	created, err := svc.EntityManager().CreateEntity(ctx, page, entity.CreateOptions{Face: "draft"})
+	require.NoError(t, err)
+	id := created.Entity.ID
+	before := 0
+	req := entitymanager.CopyRequest{Definition: "capture", SourceID: id, ExpectedSequence: &before}
+	for n := 1; n <= 2; n++ {
+		res, err := svc.EntityManager().CopyState(ctx, req)
+		require.NoError(t, err)
+		require.Equal(t, n, res.Version)
+		require.Equal(t, n, res.Sequence)
+		_, err = svc.EntityManager().CopyState(ctx, req)
+		require.ErrorIs(t, err, entitymanager.ErrSnapshotConflict)
+		rows, err := svc.Versions().ListVersions(ctx, entity.Ref{ID: id, Face: "review"})
+		require.NoError(t, err)
+		require.Len(t, rows, n)
+		before++
+	}
+}
