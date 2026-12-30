@@ -79,6 +79,7 @@ func RunGraphDifferential(t *testing.T, f Factory) {
 	}
 	require.Greater(t, gatedOut, graphDiffQueries/10, "too few gates change an answer")
 	diffMatchingFacesBatches(t, c, ref, s, valid, ids)
+	diffGraphWrites(t, ref, s, ids)
 }
 
 // diffMatchingFacesBatches asks [store.GraphQueryer.MatchingFacesBatch] the
@@ -675,4 +676,59 @@ func genCond(rng *rand.Rand, depth int) store.Cond {
 	default:
 		return store.NotCond(genCond(rng, depth+1))
 	}
+}
+
+// diffGraphWrites reuses the differential fixture after the read-only probes.
+// A small pool of subjects forces repeat edits, edge removals and reinsertions.
+func diffGraphWrites(t *testing.T, ref, s store.Store, ids []string) {
+	t.Helper()
+	ctx := context.Background()
+	rng := rand.New(rand.NewPCG(0x71a, 0x55))
+	linked := map[string]bool{}
+	all := store.GraphQuery{EntityType: "item", Faces: store.AllFaces()}
+	edges := all
+	edges.HasOutbound = &store.RelationPredicate{OfTypes: []string{"tracks"}, Endpoints: []string{"GRP-4"}}
+	active := all
+	active.Props = []store.PropPredicate{{Property: "status", Op: store.PropEqual, Value: "active"}}
+	for step := range 24 {
+		id := pick(rng, []string{"ITM-00", "ITM-03", "ITM-09", "ITM-12"})
+		if rng.IntN(2) == 0 {
+			toggleGraphEdge(t, ctx, ref, s, id, linked[id])
+			linked[id] = !linked[id]
+		} else {
+			editGraphDraft(t, ctx, ref, s, id, step)
+		}
+		for _, q := range []store.GraphQuery{all, edges, active, genGraphQuery(rng)} {
+			require.Empty(t, diffGraphQuery(ctx, ref, s, q, ids), "step %d subject %s query %+v", step, id, q)
+		}
+	}
+}
+
+func toggleGraphEdge(t *testing.T, ctx context.Context, ref, s store.Store, id string, remove bool) {
+	t.Helper()
+	key := entity.RelationKey{From: id, Type: "tracks", To: "GRP-4"}
+	for _, target := range []store.Store{ref, s} {
+		if remove {
+			require.NoError(t, target.DeleteRelation(ctx, key))
+		} else {
+			_, err := target.CreateRelation(ctx, key, &store.RelationData{})
+			require.NoError(t, err)
+		}
+	}
+}
+
+func editGraphDraft(t *testing.T, ctx context.Context, ref, s store.Store, id string, step int) {
+	t.Helper()
+	draft, err := entity.ParseRef(id + "@draft")
+	require.NoError(t, err)
+	row, err := ref.GetEntity(ctx, draft)
+	require.NoError(t, err)
+	if row.Properties["status"] == "active" {
+		delete(row.Properties, "status")
+	} else {
+		row.Properties["status"] = "active"
+	}
+	row.Properties["prio"] = step
+	require.NoError(t, ref.UpdateEntity(ctx, row.Clone()))
+	require.NoError(t, s.UpdateEntity(ctx, row.Clone()))
 }
