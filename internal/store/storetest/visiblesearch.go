@@ -595,6 +595,7 @@ func RunFacedVisibleSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 // The fixture's `code` value ("zeta777") appears in no title, so a search for
 // it can only match through that property.
 func RunFieldScopeSearchTests(t *testing.T, vsf VisibleSearchFactory) {
+	t.Run("MutationSequence", func(t *testing.T) { runVisibleSequence(t, vsf) })
 	t.Helper()
 
 	q := func(text string) search.Query { return search.Query{Text: text, World: store.TrivialScope()} }

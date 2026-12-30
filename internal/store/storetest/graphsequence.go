@@ -27,6 +27,7 @@ type sequenceRow struct {
 
 func (r sequenceRow) ticket(id string) *entity.Entity {
 	return &entity.Entity{ID: id, Type: "ticket", Properties: map[string]any{
+		"code":  "seqtoken" + r.status,
 		"title": fmt.Sprintf("rank-%d", r.rank), "status": r.status, "priority": r.rank, "active": r.status == "open",
 	}}
 }
@@ -40,7 +41,11 @@ func sequenceEdge(id string) entity.RelationKey {
 // the reference backend's own deletion, unlink or update behavior.
 func runGraphSequence(t *testing.T, f Factory) {
 	t.Helper()
-	s := f(t)
+	runMutations(t, f(t), compareSequence)
+}
+
+func runMutations(t *testing.T, s store.Store, check func(*testing.T, store.Store, []sequenceRow, []string, int)) {
+	t.Helper()
 	seedGraphQueryEntities(t, s, "person", "alice")
 	rng := rand.New(rand.NewPCG(sequenceSeed, 1))
 	rows := make([]sequenceRow, sequenceSize)
@@ -55,7 +60,7 @@ func runGraphSequence(t *testing.T, f Factory) {
 			id := ids[i]
 			t.Logf("seed=%d step=%d op=%s id=%s", sequenceSeed, step, op, id)
 			rows[i].apply(t, s, op, id, rng.IntN(sequenceRanks))
-			compareSequence(t, s, rows, ids, step)
+			check(t, s, rows, ids, step)
 		}
 	}
 }

@@ -37,6 +37,7 @@ import (
 // The suite therefore drives capture through the SYNCHRONOUS writer, which every
 // versioning backend must implement, and asserts on what history READS back.
 func RunVersionTests(t *testing.T, f Factory) {
+	t.Run("MutationSequence", func(t *testing.T) { runVersionSequence(t, versionsOf(t, f(t))) })
 	t.Run("EntityHistory", func(t *testing.T) { runEntityHistoryTests(t, f) })
 	t.Run("Faces", func(t *testing.T) { runFaceHistoryTests(t, f) })
 	t.Run("Lineage", func(t *testing.T) { runLineageTests(t, f) })
