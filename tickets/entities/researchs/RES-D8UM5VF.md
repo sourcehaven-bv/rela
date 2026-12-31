@@ -27,3 +27,14 @@ Use native CloudKit with private records and a local database on each device.
 Keep three-way field merge in Go using syncmerge. Persist the acknowledged
 record alongside provider metadata. Hold divergent edits for explicit
 resolution. Start with a fixed schema and archive instead of hard deletion.
+
+## Extending the prototype to document apps
+
+Copying SQLite files would include local state and bypass row validation.
+Creating records through an ordinary form assigns new IDs and breaks links. Use
+an owner-only document snapshot for typed properties, bodies and directed
+relations. Restore new rows at their existing IDs through the entity manager.
+For updates and deletions require the local version observed before merging.
+Reject previews, hidden data and incompatible graph shapes. Apply endpoints
+before edges and remove links before endpoints. Attachments and other side
+stores need their own transport. Test races against edits and stale deletes.

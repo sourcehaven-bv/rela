@@ -3,6 +3,7 @@
 package localbackend
 
 import (
+	"encoding/json"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 	"github.com/stretchr/testify/require"
 	"path/filepath"
@@ -19,7 +20,7 @@ func TestReplicaRows(t *testing.T) {
 	snapshot, err := p.ReplicaRows(ctx)
 	require.NoError(t, err)
 	require.Empty(t, snapshot.Rows)
-	row := relaapp.ReplicaRow{ID: "DOC-42", Type: "doc", Content: "**First**", Properties: map[string]any{"title": "Local"}}
+	row := relaapp.ReplicaRow{ID: "DOC-42", Type: "doc", Content: "**First**", Properties: map[string]json.RawMessage{"title": json.RawMessage(`"Local"`)}}
 	require.Error(t, p.ApplyReplicaRow(ctx, "other", row, false))
 	require.Error(t, p.ApplyReplicaRow(ctx, snapshot.Shape, row, true))
 	require.NoError(t, p.ApplyReplicaRow(ctx, snapshot.Shape, row, false))
@@ -52,7 +53,7 @@ func TestReplicaEdge(t *testing.T) {
 	snap, err := p.ReplicaRows(ctx)
 	require.NoError(t, err)
 	for _, id := range []string{"DOC-1", "DOC-2"} {
-		require.NoError(t, p.ApplyReplicaRow(ctx, snap.Shape, relaapp.ReplicaRow{ID: id, Type: "doc", Properties: map[string]any{"title": id}}, false))
+		require.NoError(t, p.ApplyReplicaRow(ctx, snap.Shape, relaapp.ReplicaRow{ID: id, Type: "doc", Properties: map[string]json.RawMessage{"title": json.RawMessage(`"Doc"`)}}, false))
 	}
 	edge := relaapp.ReplicaRow{ID: "DOC-1", To: "DOC-2", Type: "links"}
 	require.NoError(t, p.ApplyReplicaRow(ctx, snap.Shape, edge, false))

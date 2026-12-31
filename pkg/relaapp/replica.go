@@ -2,6 +2,7 @@ package relaapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -9,12 +10,12 @@ import (
 // To is empty for an entity. For a relation ID is the source, Type the
 // relation name and To the target. Version is local to the reading store.
 type ReplicaRow struct {
-	ID         string         `json:"id"`
-	Type       string         `json:"type"`
-	To         string         `json:"to,omitempty"`
-	Version    string         `json:"version,omitempty"`
-	Properties map[string]any `json:"properties,omitempty"`
-	Content    string         `json:"content,omitempty"`
+	ID         string                     `json:"id"`
+	Type       string                     `json:"type"`
+	To         string                     `json:"to,omitempty"`
+	Version    string                     `json:"version,omitempty"`
+	Properties map[string]json.RawMessage `json:"properties,omitempty"`
+	Content    string                     `json:"content,omitempty"`
 }
 
 // ReplicaSnapshot covers the implicit-face graph, excluding side stores.

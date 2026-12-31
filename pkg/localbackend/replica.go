@@ -2,6 +2,7 @@ package localbackend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -26,30 +27,75 @@ func (p *backend) ReplicaRows(ctx context.Context) (relaapp.ReplicaSnapshot, err
 	ctx = ownerContext(ctx)
 	result.Shape = metamodel.NewShapeProjection(p.svc.Meta()).Hash()
 	err := p.svc.Store().Tx(ctx, func(tx store.Store) error {
-		for e, err := range tx.ListEntities(ctx, store.EntityQuery{Faces: store.AllFaces()}) {
+		txCtx := store.ContextInTx(ctx)
+		q := store.EntityQuery{Faces: store.AllFaces(), Limit: 256}
+		for {
+			page, err := tx.ListEntitiesPage(txCtx, q)
 			if err != nil {
 				return err
 			}
-			if !e.Face.IsImplicit() || e.IsLocked() || len(e.Redacted) > 0 {
-				return errReplicaScope
+			for _, e := range page.Items {
+				if !e.Face.IsImplicit() || e.IsLocked() || len(e.Redacted) > 0 {
+					return errReplicaScope
+				}
+				props, err := encodedFields(e.Properties)
+				if err != nil {
+					return err
+				}
+				result.Rows = append(result.Rows, relaapp.ReplicaRow{
+					ID: e.ID, Type: e.Type, Version: string(store.VersionOf(e)), Properties: props, Content: e.Content,
+				})
 			}
-			result.Rows = append(result.Rows, relaapp.ReplicaRow{ID: e.ID, Type: e.Type, Version: string(store.VersionOf(e)), Properties: e.Properties, Content: e.Content})
+			if page.NextCursor == "" {
+				break
+			}
+			q.Cursor = page.NextCursor
 		}
-		for r, err := range tx.ListRelations(ctx, store.RelationQuery{}) {
-			if err != nil {
-				return err
-			}
-			if !r.FromFace.IsImplicit() || r.IsLocked() {
-				return errReplicaScope
-			}
-			result.Rows = append(result.Rows, relaapp.ReplicaRow{ID: r.From, To: r.To, Type: r.Type, Version: string(store.RelationVersionOf(r)), Properties: r.Properties, Content: r.Content})
-		}
-		return nil
+		return readEdges(txCtx, tx, &result)
 	})
 	if err != nil {
 		return relaapp.ReplicaSnapshot{}, err
 	}
 	return result, nil
+}
+
+func encodedFields(props map[string]any) (map[string]json.RawMessage, error) {
+	out := make(map[string]json.RawMessage, len(props))
+	for k, v := range props {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = b
+	}
+	return out, nil
+}
+
+func readEdges(ctx context.Context, tx store.Store, result *relaapp.ReplicaSnapshot) error {
+	q := store.RelationQuery{Limit: 256}
+	for {
+		page, err := tx.ListRelationsPage(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, r := range page.Items {
+			if !r.FromFace.IsImplicit() || r.IsLocked() {
+				return errReplicaScope
+			}
+			props, err := encodedFields(r.Properties)
+			if err != nil {
+				return err
+			}
+			result.Rows = append(result.Rows, relaapp.ReplicaRow{
+				ID: r.From, To: r.To, Type: r.Type, Version: string(store.RelationVersionOf(r)),
+				Properties: props, Content: r.Content,
+			})
+		}
+		if page.NextCursor == "" {
+			return nil
+		}
+		q.Cursor = page.NextCursor
+	}
 }
 
 func omittedKeys(old, next map[string]any) []string {
@@ -63,22 +109,34 @@ func omittedKeys(old, next map[string]any) []string {
 }
 
 func (p *backend) ApplyReplicaRow(ctx context.Context, shape string, row relaapp.ReplicaRow, remove bool) error {
-	if p.preview || shape != metamodel.NewShapeProjection(p.svc.Meta()).Hash() || row.Type == "" || entity.ValidateID(row.ID) != nil {
+	if p.preview || shape != metamodel.NewShapeProjection(p.svc.Meta()).Hash() ||
+		row.Type == "" || entity.ValidateID(row.ID) != nil {
+
 		return errReplicaScope
 	}
 	if remove && row.Version == "" {
 		return store.ErrConflict
 	}
+	props := map[string]any{}
+	for k, v := range row.Properties {
+		var value any
+		if err := json.Unmarshal(v, &value); err != nil {
+			return err
+		}
+		props[k] = value
+	}
 	ctx = ownerContext(ctx)
 	if row.To != "" {
-		return p.applyReplicaEdge(ctx, row, remove)
+		return p.applyReplicaEdge(ctx, row, props, remove)
 	}
 	m := p.svc.EntityManager()
 	if row.Version == "" {
-		_, err := entitymanager.RecreateEntity(ctx, m, &entity.Entity{ID: row.ID, Type: row.Type, Content: row.Content, Properties: row.Properties})
+		_, err := entitymanager.RecreateEntity(ctx, m, &entity.Entity{
+			ID: row.ID, Type: row.Type, Content: row.Content, Properties: props,
+		})
 		return err
 	}
-	ref := entity.Ref{ID: row.ID}
+	ref := entity.Ref{ID: row.ID, Face: entity.ImplicitFace}
 	current, err := p.svc.Store().GetEntity(ctx, ref)
 	if err != nil {
 		return err
@@ -90,17 +148,22 @@ func (p *backend) ApplyReplicaRow(ctx context.Context, shape string, row relaapp
 		_, err = (entitymanager.IfMatchDeletes{M: m}).DeleteEntity(ctx, ref, false, store.EntityVersion(row.Version))
 		return err
 	}
-	_, err = m.PatchEntity(ctx, row.ID, entity.Patch{Properties: row.Properties, Content: &row.Content, MetaUnset: omittedKeys(current.Properties, row.Properties), ExpectedVersion: row.Version})
+	_, err = m.PatchEntity(ctx, row.ID, entity.Patch{
+		Properties: props, Content: &row.Content,
+		MetaUnset: omittedKeys(current.Properties, props), ExpectedVersion: row.Version,
+	})
 	return err
 }
 
-func (p *backend) applyReplicaEdge(ctx context.Context, row relaapp.ReplicaRow, remove bool) error {
+func (p *backend) applyReplicaEdge(
+	ctx context.Context, row relaapp.ReplicaRow, props map[string]any, remove bool,
+) error {
 	if err := entity.ValidateID(row.To); err != nil {
 		return err
 	}
 	m := p.svc.EntityManager()
-	key := entity.RelationKey{From: row.ID, Type: row.Type, To: row.To}
-	opts := entity.RelationOptions{Content: &row.Content, Properties: row.Properties, ExpectedVersion: row.Version}
+	key := entity.RelationKey{From: row.ID, FromFace: entity.ImplicitFace, Type: row.Type, To: row.To}
+	opts := entity.RelationOptions{Content: &row.Content, Properties: props, ExpectedVersion: row.Version}
 	if row.Version == "" {
 		_, err := m.CreateRelation(ctx, key, opts)
 		return err
@@ -115,7 +178,7 @@ func (p *backend) applyReplicaEdge(ctx context.Context, row relaapp.ReplicaRow, 
 	if remove {
 		return (entitymanager.IfMatchDeletes{M: m}).DeleteRelation(ctx, key, store.EntityVersion(row.Version))
 	}
-	opts.MetaUnset = omittedKeys(current.Properties, row.Properties)
+	opts.MetaUnset = omittedKeys(current.Properties, props)
 	_, err = m.UpdateRelation(ctx, key, opts)
 	return err
 }
