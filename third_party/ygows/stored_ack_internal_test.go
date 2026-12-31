@@ -267,7 +267,7 @@ func TestUnit_StoredAck_DeadlineSendsADueHead(t *testing.T) {
 	now := clock.now()
 	p.acks = append(p.acks, ackEntry{flag: true, at: now})
 	s.pendingAcks.Add(1)
-	p.armAckTimerLocked(now)
+	p.ackQueue.armAckTimerLocked(p, now)
 	p.ackMu.Unlock()
 
 	clock.advance(30 * time.Second)
@@ -408,16 +408,16 @@ func TestUnit_StoredAck_DelayDoesNotCountQueueRoom(t *testing.T) {
 	s.StoredAck, s.HocuspocusFraming = true, true
 	s.MaxAckDelay, s.ackClock = 30*time.Second, clock
 	p := &peer{server: s, room: &room{doc: crdt.New()}, hocuspocusFraming: true, writeCh: make(chan []byte, 2)}
-	p.answer(true, 0, nil)
-	p.answer(true, 0, nil)
+	p.ackQueue.answer(p, true, 0, nil)
+	p.ackQueue.answer(p, true, 0, nil)
 	require.Len(t, p.writeCh, 1, "answers take half the queue")
 	require.Equal(t, 1, s.PendingAcks())
 	require.Nil(t, p.ackTimerStop, "no deadline runs while blocked")
 	clock.advance(time.Minute)
-	p.ackDeadline()
+	p.ackQueue.ackDeadline(p)
 	require.False(t, p.ackDone, "closed for its own write queue")
 	<-p.writeCh
-	p.resumeAcks()
+	p.ackQueue.resumeAcks(p)
 	assert.Len(t, p.writeCh, 1)
 	assert.Zero(t, s.PendingAcks())
 }
@@ -428,13 +428,13 @@ func TestUnit_StoredAck_NoAnswerAfterAPermanentFailure(t *testing.T) {
 	s := NewServerWithPersistence(&recordAdapter{})
 	s.StoredAck, s.HocuspocusFraming = true, true
 	p := &peer{server: s, room: &room{doc: crdt.New()}, hocuspocusFraming: true, writeCh: make(chan []byte, 2)}
-	p.answer(true, 0, nil)
-	p.answer(true, 0, nil)
+	p.ackQueue.answer(p, true, 0, nil)
+	p.ackQueue.answer(p, true, 0, nil)
 	require.Len(t, p.writeCh, 1)
 	p.room.permanent.Store(true)
 	<-p.writeCh
-	p.resumeAcks()
-	p.answer(true, 0, nil)
+	p.ackQueue.resumeAcks(p)
+	p.ackQueue.answer(p, true, 0, nil)
 	assert.Empty(t, p.writeCh)
 	assert.Zero(t, s.PendingAcks())
 }

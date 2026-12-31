@@ -80,6 +80,10 @@ type peer struct {
 	heldClosed bool
 	heldKick   chan struct{}
 
+	ackQueue
+}
+
+type ackQueue struct {
 	// The SyncStatus answers waiting under StoredAck (ack.go), guarded by
 	// ackMu: the queue, the stop function of the MaxAckDelay timer for its
 	// head, and ackDone, set once the queue is dropped for good.
@@ -315,16 +319,16 @@ func (p *peer) handleMessage(data []byte) {
 // does not decode never reaches here: see discardMalformedSync.
 //
 // Under StoredAck an answer 1 waits until what it answers is stored (see
-// Server.StoredAck and peer.answer); answers keep their order either way.
+// Server.StoredAck and ackQueue.answer); answers keep their order either way.
 func (p *peer) applySyncUpdate(subType int, update, payload []byte) {
 	if p.readOnly {
 		if p.hocuspocusFraming {
 			if subType != ygsync.MsgSyncStep2 {
-				p.answer(false, 0, nil)
+				p.ackQueue.answer(p, false, 0, nil)
 				return
 			}
 			held, seq := p.roomHoldsSeq(update)
-			p.answer(held, seq, nil)
+			p.ackQueue.answer(p, held, seq, nil)
 		}
 		return
 	}
@@ -333,7 +337,7 @@ func (p *peer) applySyncUpdate(subType int, update, payload []byte) {
 	}
 	applied, res, closeWith := p.applyPeerUpdate(update)
 	if !applied {
-		p.answer(false, 0, nil)
+		p.ackQueue.answer(p, false, 0, nil)
 		if closeWith != nil {
 			p.enqueueClose(closeWith.Code, closeWith.Reason)
 		}
@@ -345,7 +349,7 @@ func (p *peer) applySyncUpdate(subType int, update, payload []byte) {
 	if res.Parked && subType == ygsync.MsgUpdate {
 		// An Update is one local transaction of its sender, which waits on
 		// content the room lacks: answered once the room holds all of it.
-		p.answer(true, 0, update)
+		p.ackQueue.answer(p, true, 0, update)
 		return
 	}
 	if res.Parked && p.server.storedAck() {
@@ -353,7 +357,7 @@ func (p *peer) applySyncUpdate(subType int, update, payload []byte) {
 		// complete; its own edits integrated, so it is answered for them.
 		p.server.ackEvent(p.roomName, AckStep2ParkedRemainder, 0)
 	}
-	p.answer(true, res.Seq, nil)
+	p.ackQueue.answer(p, true, res.Seq, nil)
 }
 
 // errRoomClosed refuses an update to a room CloseRoom has removed.
@@ -700,7 +704,7 @@ func (p *peer) handleDisconnect(ctx context.Context) {
 		}
 
 		p.ackMu.Lock()
-		p.dropAcksLocked()
+		p.ackQueue.dropAcksLocked(p)
 		p.ackMu.Unlock()
 
 		// H2: mark closed so concurrent broadcast writes skip this peer.
@@ -1164,7 +1168,7 @@ func (p *peer) runWriter() {
 		if !p.writeToConn(data) {
 			return
 		}
-		p.resumeAcks()
+		p.ackQueue.resumeAcks(p)
 
 		// SlowPeerResync: if a broadcast was dropped while this peer was behind,
 		// resync it now that the backlog has drained. Gated on the policy so the

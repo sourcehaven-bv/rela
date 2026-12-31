@@ -119,7 +119,7 @@ func (s *Server) ackEvent(room string, kind AckKind, waited time.Duration) {
 // answer answers one SyncStep2 or Update with SyncStatus flag. Under StoredAck a 1
 // first waits until the store covers seq or, when parked is set, until the room
 // holds all of parked and that is stored.
-func (p *peer) answer(flag bool, seq uint64, parked []byte) {
+func (q *ackQueue) answer(p *peer, flag bool, seq uint64, parked []byte) {
 	if !p.hocuspocusFraming {
 		return
 	}
@@ -128,9 +128,9 @@ func (p *peer) answer(flag bool, seq uint64, parked []byte) {
 		p.sendSyncStatus(flag)
 		return
 	}
-	p.ackMu.Lock()
-	defer p.ackMu.Unlock()
-	if p.ackDone || p.room.permanent.Load() {
+	q.ackMu.Lock()
+	defer q.ackMu.Unlock()
+	if q.ackDone || p.room.permanent.Load() {
 		return
 	}
 	e := ackEntry{flag: flag, seq: seq, at: s.acksClock().now()}
@@ -138,19 +138,19 @@ func (p *peer) answer(flag bool, seq uint64, parked []byte) {
 		n := int64(len(parked))
 		if total := p.room.parkedBytes.Add(n); s.MaxParkedAckBytes > 0 && total > int64(s.MaxParkedAckBytes) {
 			p.room.parkedBytes.Add(-n)
-			p.closeForAcksLocked("parked bytes")
+			q.closeForAcksLocked(p, "parked bytes")
 			return
 		}
 		e.parked = append([]byte(nil), parked...)
 		s.ackEvent(p.roomName, AckParkedUpdate, 0)
 	}
-	p.acks = append(p.acks, e)
+	q.acks = append(q.acks, e)
 	s.pendingAcks.Add(1)
-	if s.MaxPendingAcks > 0 && len(p.acks) > s.MaxPendingAcks {
-		p.closeForAcksLocked("pending count")
+	if s.MaxPendingAcks > 0 && len(q.acks) > s.MaxPendingAcks {
+		q.closeForAcksLocked(p, "pending count")
 		return
 	}
-	if len(p.acks) > 1 {
+	if len(q.acks) > 1 {
 		// The head was not due when it was last looked at, and only a release
 		// or the head's deadline can make it due, so nothing behind it is
 		// either: this answer waits for those.
@@ -158,41 +158,41 @@ func (p *peer) answer(flag bool, seq uint64, parked []byte) {
 	}
 	// A parked head is checked now too: what it waits for may have been stored
 	// before it was queued, and nothing else would look at it then.
-	p.drainAcksLocked()
+	q.drainAcksLocked(p)
 }
 
 // ackQueueFull reports whether the write queue has taken its share of answers,
 // half of it, so that releasing many at once does not overflow it and close the
 // peer. It then marks p for resumeAcks.
-func (p *peer) ackQueueFull() bool {
+func (q *ackQueue) ackQueueFull(p *peer) bool {
 	p.wmu.Lock()
 	defer p.wmu.Unlock()
 	if len(p.writeCh)+len(p.held) < max(1, cap(p.writeCh)/2) && !p.overBudgetLocked() {
 		return false
 	}
-	p.acksBlocked = true
+	q.acksBlocked = true
 	return true
 }
 
 // resumeAcks sends more due answers once runWriter has written enough of the
 // frames that made ackQueueFull stop. runWriter calls it after each write.
-func (p *peer) resumeAcks() {
+func (q *ackQueue) resumeAcks(p *peer) {
 	if !p.server.storedAck() {
 		return
 	}
 	p.wmu.Lock()
-	resume := p.acksBlocked && len(p.writeCh)+len(p.held) <= cap(p.writeCh)/4 && !p.overBudgetLocked()
+	resume := q.acksBlocked && len(p.writeCh)+len(p.held) <= cap(p.writeCh)/4 && !p.overBudgetLocked()
 	if resume {
-		p.acksBlocked = false
+		q.acksBlocked = false
 	}
 	p.wmu.Unlock()
 	if !resume {
 		return
 	}
-	p.ackMu.Lock()
-	defer p.ackMu.Unlock()
-	if !p.ackDone {
-		p.drainAcksLocked()
+	q.ackMu.Lock()
+	defer q.ackMu.Unlock()
+	if !q.ackDone {
+		q.drainAcksLocked(p)
 	}
 }
 
@@ -200,17 +200,17 @@ func (p *peer) resumeAcks() {
 // the write queue has room for, and re-arms the MaxAckDelay timer for the new
 // head. It reports whether a due answer is left waiting for room, which is not
 // the store's delay, so no timer runs for it. ackMu is held.
-func (p *peer) drainAcksLocked() (blocked bool) {
+func (q *ackQueue) drainAcksLocked(p *peer) (blocked bool) {
 	s := p.server
 	if p.room.permanent.Load() {
-		p.dropAcksLocked() // the room is closing; its peers resend
+		q.dropAcksLocked(p) // the room is closing; its peers resend
 		return false
 	}
 	storedSeq := p.room.storedSeq.Load()
 	now := s.acksClock().now()
 	sent := 0
-	for sent < len(p.acks) {
-		h := &p.acks[sent]
+	for sent < len(q.acks) {
+		h := &q.acks[sent]
 		if h.flag {
 			if h.parked != nil {
 				s.parkedRechecks.Add(1)
@@ -225,7 +225,7 @@ func (p *peer) drainAcksLocked() (blocked bool) {
 				break
 			}
 		}
-		if blocked = p.ackQueueFull(); blocked {
+		if blocked = q.ackQueueFull(p); blocked {
 			break
 		}
 		p.sendSyncStatus(h.flag)
@@ -235,67 +235,67 @@ func (p *peer) drainAcksLocked() (blocked bool) {
 		}
 		sent++
 	}
-	clear(p.acks[:sent]) // the array outlives them
-	p.acks = p.acks[sent:]
-	if len(p.acks) == 0 {
-		p.acks = nil
+	clear(q.acks[:sent]) // the array outlives them
+	q.acks = q.acks[sent:]
+	if len(q.acks) == 0 {
+		q.acks = nil
 	}
 	if blocked {
-		p.stopAckTimerLocked()
+		q.stopAckTimerLocked()
 	} else {
-		p.armAckTimerLocked(now)
+		q.armAckTimerLocked(p, now)
 	}
 	return blocked
 }
 
 // stopAckTimerLocked stops the MaxAckDelay check; ackMu is held.
-func (p *peer) stopAckTimerLocked() {
-	if p.ackTimerStop != nil {
-		p.ackTimerStop()
-		p.ackTimerStop = nil
+func (q *ackQueue) stopAckTimerLocked() {
+	if q.ackTimerStop != nil {
+		q.ackTimerStop()
+		q.ackTimerStop = nil
 	}
 }
 
 // armAckTimerLocked arms the MaxAckDelay check for the head of the queue, or
 // stops it when the queue is empty; ackMu is held.
-func (p *peer) armAckTimerLocked(now time.Time) {
-	p.stopAckTimerLocked()
+func (q *ackQueue) armAckTimerLocked(p *peer, now time.Time) {
+	q.stopAckTimerLocked()
 	d := p.server.MaxAckDelay
-	if d <= 0 || len(p.acks) == 0 {
+	if d <= 0 || len(q.acks) == 0 {
 		return
 	}
-	p.ackTimerStop = p.server.acksClock().afterFunc(p.acks[0].at.Add(d).Sub(now), p.ackDeadline)
+	q.ackTimerStop = p.server.acksClock().afterFunc(q.acks[0].at.Add(d).Sub(now), func() { q.ackDeadline(p) })
 }
 
 // ackDeadline runs when the head answer may have waited MaxAckDelay: it sends
 // what is due, re-checking a parked head, and closes the peer if the head
 // still waits.
-func (p *peer) ackDeadline() {
-	p.ackMu.Lock()
-	defer p.ackMu.Unlock()
-	if p.ackDone || len(p.acks) == 0 {
+func (q *ackQueue) ackDeadline(p *peer) {
+	q.ackMu.Lock()
+	defer q.ackMu.Unlock()
+	if q.ackDone || len(q.acks) == 0 {
 		return
 	}
-	if p.drainAcksLocked() {
+	if q.drainAcksLocked(p) {
 		return
 	}
-	if len(p.acks) > 0 && p.server.acksClock().now().Sub(p.acks[0].at) >= p.server.MaxAckDelay {
-		p.closeForAcksLocked("oldest answer too old")
+	if len(q.acks) > 0 && p.server.acksClock().now().Sub(q.acks[0].at) >= p.server.MaxAckDelay {
+		q.closeForAcksLocked(p, "oldest answer too old")
 	}
 }
 
 // closeForAcksLocked drops the queue and closes the peer with AckLimitClose,
 // on another goroutine since the close writes to the connection. The client
 // still holds every edit not answered 1 and resends it. ackMu is held.
-func (p *peer) closeForAcksLocked(bound string) {
+func (q *ackQueue) closeForAcksLocked(p *peer, bound string) {
 	s := p.server
 	var waited time.Duration
-	if len(p.acks) > 0 {
-		waited = s.acksClock().now().Sub(p.acks[0].at)
+	if len(q.acks) > 0 {
+		waited = s.acksClock().now().Sub(q.acks[0].at)
 	}
 	s.log().Warn("closing peer: SyncStatus answers waiting for the store passed a bound",
-		"room", p.roomName, "bound", bound, "waiting", len(p.acks), "oldest", waited)
-	p.dropAcksLocked()
+		"room", p.roomName, "bound", bound, "waiting", len(q.acks), "oldest", waited)
+	q.dropAcksLocked(p)
 	s.ackEvent(p.roomName, AckClosedByBound, waited)
 	code, reason, ok := sendableClose(s.AckLimitClose.Code, s.AckLimitClose.Reason)
 	if !ok {
@@ -306,16 +306,16 @@ func (p *peer) closeForAcksLocked(bound string) {
 
 // dropAcksLocked forgets every answer the peer is owed, for good; ackMu is
 // held.
-func (p *peer) dropAcksLocked() {
-	p.ackDone = true
-	for _, e := range p.acks {
+func (q *ackQueue) dropAcksLocked(p *peer) {
+	q.ackDone = true
+	for _, e := range q.acks {
 		if e.parked != nil {
 			p.room.parkedBytes.Add(-int64(len(e.parked)))
 		}
 	}
-	p.server.pendingAcks.Add(-int64(len(p.acks)))
-	p.acks = nil
-	p.stopAckTimerLocked()
+	p.server.pendingAcks.Add(-int64(len(q.acks)))
+	q.acks = nil
+	q.stopAckTimerLocked()
 }
 
 // releaseAcks sends every peer of r the answers its stored prefix now covers,
@@ -332,7 +332,7 @@ func (s *Server) releaseAcks(r *room) {
 	for _, p := range peers {
 		p.ackMu.Lock()
 		if !p.ackDone {
-			p.drainAcksLocked()
+			p.ackQueue.drainAcksLocked(p)
 		}
 		p.ackMu.Unlock()
 	}

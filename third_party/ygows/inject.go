@@ -526,7 +526,7 @@ func encodeBroadcastWire(update []byte) []byte {
 // (RoomIdleTimeout == 0) such rooms linger until process exit without
 // it; with RoomIdleTimeout > 0 the idle sweeper reclaims them once they
 // have been idle that long.
-func (s *Server) CloseRoom(name string, force bool) error {
+func (s *roomLifecycle) CloseRoom(name string, force bool) error {
 	return s.CloseRoomContext(context.Background(), name, force)
 }
 
@@ -541,7 +541,7 @@ func (s *Server) CloseRoom(name string, force bool) error {
 // A ctx.Err() result does not say whether the room was removed. A later
 // ErrRoomNotFound says only that it is no longer resident: its last writes and
 // its unload hook may still be running. OnUnloadDocument reports the end.
-func (s *Server) CloseRoomContext(ctx context.Context, name string, force bool) error {
+func (s *roomLifecycle) CloseRoomContext(ctx context.Context, name string, force bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -559,13 +559,13 @@ func (s *Server) CloseRoomContext(ctx context.Context, name string, force bool) 
 // from a transact callback, as the callback's last act: a force close waits
 // for each peer's read loop, which needs the document lock transact holds, and
 // later mutations go to a document the server no longer holds.
-func (s *Server) CloseRoomWithin(name string, doc *crdt.Doc, force bool) error {
+func (s *roomLifecycle) CloseRoomWithin(name string, doc *crdt.Doc, force bool) error {
 	return s.CloseRoomWithinContext(context.Background(), name, doc, force)
 }
 
 // CloseRoomWithinContext is CloseRoomWithin with the cancellation behavior
 // described by CloseRoomContext.
-func (s *Server) CloseRoomWithinContext(ctx context.Context, name string, doc *crdt.Doc, force bool) error {
+func (s *roomLifecycle) CloseRoomWithinContext(ctx context.Context, name string, doc *crdt.Doc, force bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -602,7 +602,7 @@ func (rm *room) closeInUseErr(within *crdt.Doc, force bool) error {
 // methods. A non-nil only closes the room only while name still holds that
 // instance, and returns ErrRoomNotFound otherwise, for a close the server
 // itself decided about one room instance.
-func (s *Server) closeRoom(ctx context.Context, name string, force bool, within *crdt.Doc, only *room) error {
+func (s *roomLifecycle) closeRoom(ctx context.Context, name string, force bool, within *crdt.Doc, only *room) error {
 	select {
 	case <-s.shutdownCh:
 		return ErrServerShutdown
@@ -854,7 +854,7 @@ func (s *Server) closeRoom(ctx context.Context, name string, force bool, within 
 	return waitCloseSignal(waitCtx, finalized)
 }
 
-func (s *Server) finalizeRoomClose(rm *room, name string, peers []*peer, dones []chan struct{}, finalized chan struct{}) {
+func (s *roomLifecycle) finalizeRoomClose(rm *room, name string, peers []*peer, dones []chan struct{}, finalized chan struct{}) {
 	if finalized != nil {
 		defer func() {
 			s.rmu.Lock()

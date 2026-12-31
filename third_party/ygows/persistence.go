@@ -782,7 +782,7 @@ func (s *Server) startPersistenceWorker(r *room, name string) {
 // idleAfterRecovery makes a room without peers idle once its retained batch is
 // stored, since a failed last-peer flush left it resident and unstamped. The eager
 // reap needs this persistence goroutine free, so it runs on its own.
-func (s *Server) idleAfterRecovery(r *room, name string) {
+func (s *roomLifecycle) idleAfterRecovery(r *room, name string) {
 	if s.RoomIdleTimeout > 0 {
 		r.mu.Lock()
 		if len(r.peers) == 0 && r.idleSince.IsZero() {

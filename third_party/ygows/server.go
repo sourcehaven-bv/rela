@@ -35,7 +35,7 @@ import (
 // user-supplied callback the server invokes (lifecycle hooks, stateless,
 // inject, etc.) so an embedding application bug never takes down a
 // connection-handling or room-disposal goroutine.
-func (s *Server) safeHook(name string, fn func()) {
+func (s *roomLifecycle) safeHook(name string, fn func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			s.log().Error("hook panicked; recovered",
@@ -166,7 +166,7 @@ func (s *Server) handshakeTimeout() time.Duration {
 }
 
 // log returns the configured logger or slog.Default().
-func (s *Server) log() *slog.Logger {
+func (s *roomLifecycle) log() *slog.Logger {
 	if s.Logger != nil {
 		return s.Logger
 	}
@@ -917,8 +917,8 @@ type roomRegistry struct {
 // rela fork: the options and the relay lanes live in the embedded groups below,
 // which keep upstream's field and method names.
 type Server struct {
-	upgrader gws.Upgrader
-	roomRegistry
+	roomLifecycle
+	upgrader    gws.Upgrader
 	persistence PersistenceAdapter
 
 	// relayAttach, when non-nil, holds the attached relay plus the echo
@@ -938,11 +938,8 @@ type Server struct {
 	// enqueueRelayOutbound (the CRDT commit path) only ever takes its read
 	// side — lane creation (ensureRelayLane, room-creation time) and teardown
 	// (stopRelayLane, room-eviction time) take the write side. See cluster.go.
-	relayMu sync.Mutex
-	relayOutbound
-
+	relayMu      sync.Mutex
 	shutdownOnce sync.Once
-	shutdownCh   chan struct{} // closed by Shutdown
 	// shutdownCtx is Shutdown's ctx, stored before shutdownCh closes: a
 	// persistence worker's final flush retries a failed store until it ends.
 	shutdownCtx atomic.Pointer[context.Context]
@@ -977,14 +974,6 @@ type Server struct {
 	// with no wedged adapter anywhere. Callers who need Shutdown to return early
 	// must stop their writers, not only their connections.
 	stranded inFlight
-
-	// serving counts ServeHTTP calls in progress, teardown included, and the
-	// reaps releaseInflightAsync starts; Shutdown joins it.
-	serving inFlight
-
-	// Explicit closes register here under rmu when they remove a room.
-	// Shutdown closes shutdownCh before taking rmu to snapshot these finalizers.
-	roomCloseDones map[*room]chan struct{}
 
 	// AuthFunc, if non-nil, is called before upgrading each incoming WebSocket
 	// connection. Return false to reject the connection; the server responds
@@ -1053,12 +1042,6 @@ type Server struct {
 	// ErrTooManyRooms.
 	MaxRooms int
 
-	// Logger receives structured log entries for connection lifecycle, write
-	// failures, slow-peer disconnects, and persistence errors. nil falls back
-	// to slog.Default(). Most operators want to wire this to their app logger
-	// rather than rely on the default.
-	Logger *slog.Logger
-
 	// MaxPendingItems caps each document's parked items and, separately, parked
 	// delete ranges (crdt.WithMaxPendingItems).
 	MaxPendingItems int
@@ -1072,10 +1055,8 @@ type Server struct {
 	// See #47.
 	HandshakeTimeout time.Duration
 
-	Hooks
 	MessageLimits
 	WriteQueueOptions
-	IdleOptions
 	PersistenceOptions
 	AwarenessLimits
 
@@ -1083,6 +1064,30 @@ type Server struct {
 	// first ServeHTTP. nil when MaxConnections == 0 (unlimited).
 	connSem     *semaphore.Weighted
 	connSemOnce sync.Once
+}
+
+// roomLifecycle manages room eviction, shutdown coordination and relay teardown.
+type roomLifecycle struct {
+	roomRegistry
+	relayOutbound
+	shutdownCh chan struct{} // closed by Shutdown
+
+	// serving counts ServeHTTP calls in progress, teardown included, and the
+	// reaps releaseInflightAsync starts; Shutdown joins it.
+	serving inFlight
+
+	// Explicit closes register here under rmu when they remove a room.
+	// Shutdown closes shutdownCh before taking rmu to snapshot these finalizers.
+	roomCloseDones map[*room]chan struct{}
+
+	// Logger receives structured log entries for connection lifecycle, write
+	// failures, slow-peer disconnects, and persistence errors. nil falls back
+	// to slog.Default(). Most operators want to wire this to their app logger
+	// rather than rely on the default.
+	Logger *slog.Logger
+
+	Hooks
+	IdleOptions
 
 	// Idle-room sweeper (#183, G4). A single background goroutine per Server,
 	// started lazily by ensureIdleSweeper the first time a room is created while
@@ -1804,11 +1809,13 @@ func (s *MessageLimits) newPeerLimiter() *rate.Limiter {
 // NewServer returns a new Server with an empty room store and no persistence.
 func NewServer() *Server {
 	s := &Server{
-		roomRegistry: roomRegistry{rooms: make(map[string]*room)},
-		shutdownCh:   make(chan struct{}),
-		sweeperDone:  make(chan struct{}),
-		stranded:     newInFlight(),
-		serving:      newInFlight(),
+		stranded: newInFlight(),
+		roomLifecycle: roomLifecycle{
+			roomRegistry: roomRegistry{rooms: make(map[string]*room)},
+			shutdownCh:   make(chan struct{}),
+			sweeperDone:  make(chan struct{}),
+			serving:      newInFlight(),
+		},
 	}
 	s.upgrader = gws.Upgrader{CheckOrigin: s.checkOrigin}
 	return s
@@ -2007,7 +2014,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 // shuttingDown reports whether Shutdown has begun. False on a zero-value
 // Server, whose shutdownCh is nil.
-func (s *Server) shuttingDown() bool {
+func (s *roomLifecycle) shuttingDown() bool {
 	select {
 	case <-s.shutdownCh:
 		return true
@@ -2251,7 +2258,7 @@ func (rm *room) enter(join bool) {
 // releaseInflightAsync is releaseInflight for Apply and relay Inject, which
 // reap on a goroutine Shutdown joins: an eviction tears the room's relay down,
 // which must not run inside a relay delivery.
-func (s *Server) releaseInflightAsync(name string, rm *room) {
+func (s *roomLifecycle) releaseInflightAsync(name string, rm *room) {
 	if s.releaseInflight(rm) {
 		s.reapAsync(name, rm)
 	}
@@ -2259,7 +2266,7 @@ func (s *Server) releaseInflightAsync(name string, rm *room) {
 
 // reapAsync evicts rm on a goroutine Shutdown joins, unless Shutdown has begun.
 // A room has one reap at a time; a request during it makes that reap go again.
-func (s *Server) reapAsync(name string, rm *room) {
+func (s *roomLifecycle) reapAsync(name string, rm *room) {
 	rm.mu.Lock()
 	if rm.reaping {
 		rm.evictPending = true

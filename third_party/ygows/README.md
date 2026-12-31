@@ -39,15 +39,15 @@ applied:
 
 ## Changes from upstream
 
-- The embedded `roomRegistry` groups the room maps, their lock and retirement
-  methods so the server stays within rela’s existing lint limits.
-- For the same reason, `Server` embeds its options in groups: `Hooks`,
-  `MessageLimits`, `WriteQueueOptions`, `IdleOptions`, `PersistenceOptions`
-  and `AwarenessLimits`. The embedded `relayOutbound` holds the attached relay
-  and the outbound lanes. Fields and methods keep their upstream names, so
-  `srv.OnInject` still works, but a composite literal must name the group.
-  A new upstream option goes into the group that fits. A new upstream method
-  that needs only one group gets that group as its receiver.
+- The server embeds `roomLifecycle` for room eviction and closure. It holds
+  the room maps and lock in `roomRegistry`, the relay lanes in `relayOutbound`,
+  and the logger, hooks and idle options. Use `NewServer()` and assign
+  promoted fields such as `srv.Logger` and `srv.OnInject` after construction.
+- The other server options are grouped in `MessageLimits`, `WriteQueueOptions`,
+  `PersistenceOptions` and `AwarenessLimits`. Keep new upstream options and
+  methods with the group that owns the state.
+- Each peer embeds an `ackQueue` for pending SyncStatus answers and their
+  deadline timer. The queue uses the peer's existing write lock for backpressure.
 
 - `ConnectionConfig.StampAwareness` rewrites every non-null awareness state
   a connection sends, before the room applies or forwards it

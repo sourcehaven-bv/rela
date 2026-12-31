@@ -36,7 +36,7 @@ func captureDebugLogger(buf *bytes.Buffer) *slog.Logger {
 func TestPeer_HandleMessage_LogsMalformedFrames(t *testing.T) {
 	t.Run("bad outer type", func(t *testing.T) {
 		var buf bytes.Buffer
-		p := &peer{server: &Server{Logger: captureDebugLogger(&buf)}, roomName: "r"}
+		p := &peer{server: &Server{roomLifecycle: roomLifecycle{Logger: captureDebugLogger(&buf)}}, roomName: "r"}
 		p.handleMessage(nil) // empty: the outer type VarUint cannot be read
 		if !strings.Contains(buf.String(), "malformed") {
 			t.Fatalf("expected a malformed-message log line, got: %q", buf.String())
@@ -44,7 +44,7 @@ func TestPeer_HandleMessage_LogsMalformedFrames(t *testing.T) {
 	})
 	t.Run("truncated awareness frame", func(t *testing.T) {
 		var buf bytes.Buffer
-		p := &peer{server: &Server{Logger: captureDebugLogger(&buf)}, roomName: "r"}
+		p := &peer{server: &Server{roomLifecycle: roomLifecycle{Logger: captureDebugLogger(&buf)}}, roomName: "r"}
 		// msgAwareness, then a VarBytes length of 5 with no payload bytes.
 		p.handleMessage([]byte{byte(msgAwareness), 0x05})
 		if !strings.Contains(buf.String(), "awareness") {
@@ -68,7 +68,7 @@ func TestServer_Logger_FallsBackToDefault(t *testing.T) {
 	assert.NotNil(t, s.log(), "log() returns non-nil even with no Logger configured")
 
 	custom := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s2 := &Server{Logger: custom}
+	s2 := &Server{roomLifecycle: roomLifecycle{Logger: custom}}
 	assert.Same(t, custom, s2.log(), "configured logger is returned")
 }
 
@@ -96,7 +96,7 @@ func TestPeer_Broadcast_ResyncPolicy_FlagsSlowPeerWithoutClosing(t *testing.T) {
 	// overflow branch directly by pre-filling writeCh with no runWriter draining
 	// it, so no fake conn is needed (the resync branch never touches conn).
 	var buf bytes.Buffer
-	srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerResync}, Logger: captureDebugLogger(&buf)}
+	srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerResync}, roomLifecycle: roomLifecycle{Logger: captureDebugLogger(&buf)}}
 	rm := &room{peers: map[*peer]struct{}{}}
 
 	target := &peer{server: srv, roomName: "r", writeCh: make(chan []byte, 1)}
@@ -167,7 +167,7 @@ func TestPeer_Broadcast_DisconnectsSlowPeer(t *testing.T) {
 	// Under SlowPeerDisconnect a full write queue closes the peer, and the read
 	// loop must drop what the peer already sent.
 	var buf bytes.Buffer
-	srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerDisconnect}, Logger: captureDebugLogger(&buf)}
+	srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerDisconnect}, roomLifecycle: roomLifecycle{Logger: captureDebugLogger(&buf)}}
 	rm := &room{peers: map[*peer]struct{}{}}
 	target := &peer{server: srv, roomName: "r", conn: serverConn(t), writeCh: make(chan []byte, 1)}
 	target.writeCh <- []byte{0x00} // fill to capacity
@@ -186,7 +186,7 @@ func TestPeer_Write_FullQueueDisconnectsPeer(t *testing.T) {
 	// A full write queue on a direct send closes the peer, and the read loop
 	// must drop what the peer already sent.
 	var buf bytes.Buffer
-	p := &peer{server: &Server{Logger: captureDebugLogger(&buf)}, roomName: "r",
+	p := &peer{server: &Server{roomLifecycle: roomLifecycle{Logger: captureDebugLogger(&buf)}}, roomName: "r",
 		conn: serverConn(t), writeCh: make(chan []byte, 1)}
 	p.writeCh <- []byte{0x00} // fill to capacity
 
@@ -217,7 +217,7 @@ func TestUnit_Peer_QueueCloseWarnsOnce(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerDisconnect}, Logger: captureDebugLogger(&buf)}
+			srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerDisconnect}, roomLifecycle: roomLifecycle{Logger: captureDebugLogger(&buf)}}
 			target := &peer{server: srv, roomName: "r", conn: serverConn(t),
 				writeCh: make(chan []byte, tt.capacity), writeBudget: tt.budget}
 			target.room = &room{peers: map[*peer]struct{}{target: {}}}
@@ -238,7 +238,7 @@ func TestUnit_Peer_WriteAfterServerCloseLogsNoWarn(t *testing.T) {
 	// The writer's failed write after the server closed the connection is
 	// expected, so the close keeps its single Warn.
 	var buf bytes.Buffer
-	p := &peer{server: &Server{Logger: captureDebugLogger(&buf)}, roomName: "r", conn: serverConn(t)}
+	p := &peer{server: &Server{roomLifecycle: roomLifecycle{Logger: captureDebugLogger(&buf)}}, roomName: "r", conn: serverConn(t)}
 	p.closeConn()
 
 	assert.False(t, p.writeToConn([]byte{0x00}), "the writer stops on a failed write")

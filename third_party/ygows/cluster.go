@@ -995,7 +995,7 @@ func changedAwarenessIDs(ev awareness.UpdateEvent) []uint64 {
 
 // activateRelayRoom runs after the room is ready, with no lock held across
 // the relay call so that a relay can replay updates through Inject.
-func (s *Server) activateRelayRoom(r *room, name string) {
+func (s *roomLifecycle) activateRelayRoom(r *room, name string) {
 	r.mu.Lock()
 	st := r.relayState
 	if st == nil || s.relayAttach.Load() != st || s.shuttingDown() {
@@ -1027,7 +1027,7 @@ func (s *Server) activateRelayRoom(r *room, name string) {
 // teardownRelayRoom releases the removed instance's lane and balances only
 // its own activation. The relay counts overlapping activations by room name,
 // so a single matching deactivation cannot unsubscribe a replacement.
-func (s *Server) teardownRelayRoom(r *room, name string) {
+func (s *roomLifecycle) teardownRelayRoom(r *room, name string) {
 	st, lane, activated := detachRelayRoom(r)
 	s.stopRelayLane(name, lane)
 	if !activated || st != s.relayAttach.Load() || st.takeActivation(r) {
