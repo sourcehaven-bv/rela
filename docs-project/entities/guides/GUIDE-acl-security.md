@@ -2470,10 +2470,12 @@ proposer. It stays in the same database and tenant schema as the entities.
   changesets with their values and proposer names. What is erased later
   stays in an export file made earlier.
 
-rela as the vendor needs no separate DPIA for changesets: they hold the same
-data as the entities, in the same place, with bounded retention. An operator
-who lets AI clients write proposals about personal data should cover those
-writers and their changesets in their own DPIA and processing record.
+When assessing changeset retention, use the configured lifetimes for both
+open and submitted changesets. A proposal submitted for review can remain
+in the database after the original open period would have ended. Include
+the proposer, copied values and any exports in the assessment. Operators
+using AI writers with personal data should include those writers and their
+changesets in their processing record and DPIA.
 
 ## Reconcile
 

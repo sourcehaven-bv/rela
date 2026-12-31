@@ -467,10 +467,15 @@ release, removed in the next one.
   follows entity deletes and purges (`EraseEntity`) and person
   erasure (`PurgeProposer`). There are no new recipients, and the
   audit records hold no content. The AI processing itself (`ai`
-  capability) existed before this ticket. My judgement: rela as vendor
-  needs no separate DPIA. Update the processing record and
-  `docs/acl-security.md`, and tell operators with personal data to
-  cover AI writers and changesets in their own DPIA.
+  capability) existed before this ticket.
+
+  **CPO confirmation pending.** The original vendor DPIA assessment
+  assumed a seven-day maximum for unreviewed content. Neither default
+  enforces that limit across submission. Confirm whether the assessment
+  still holds for the 30-day submitted default and longer configured
+  lifetimes. If the assessment requires a seven-day maximum, revisit
+  the defaults, configurable limits and expiry reset on submission.
+  This documentation correction leaves retention behavior unchanged.
 - **Export.** `rela export --all` gets a `changesets` list, left out
   when empty, like `records`. It holds every stored changeset, mapped
   to an export type without hashes, claims or user keys. It is not
@@ -607,7 +612,7 @@ This ticket keeps only what no reviewer sees.
    Docs say an export copies base values and proposer names outside the
    reach of later erasure, like records.
 7. **Docs.** API reference for the two routes, export, and the privacy
-   section of `docs/acl-security.md`; the DPIA judgement of section 8.
+   section of `docs/acl-security.md`; the outstanding DPIA question in section 8.
 
 ## Moved to TKT-OBC57KU
 
