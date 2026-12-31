@@ -1,10 +1,7 @@
-//go:build sqlite
-
 package localbackend
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,12 +10,14 @@ import (
 )
 
 func TestReplicaRows(t *testing.T) {
-	useTestDocumentsRoot(t)
+	testReplicaRows(t, func(_ *testing.T, src string) string { return src })
+}
+
+func testReplicaRows(t *testing.T, storage func(*testing.T, string) string) {
+	t.Helper()
 	ctx := t.Context()
 	src := newProject(t, true)
-	path := filepath.Join(t.TempDir(), "Copy.rela")
-	require.NoError(t, NewDocument(ctx, src, path))
-	p := openLocal(t, path)
+	p := openLocal(t, storage(t, src))
 	snapshot, err := p.ReplicaRows(ctx)
 	require.NoError(t, err)
 	require.Empty(t, snapshot.Rows)
@@ -45,13 +44,15 @@ func TestReplicaRows(t *testing.T) {
 }
 
 func TestReplicaEdge(t *testing.T) {
-	useTestDocumentsRoot(t)
+	testReplicaEdge(t, func(_ *testing.T, src string) string { return src })
+}
+
+func testReplicaEdge(t *testing.T, storage func(*testing.T, string) string) {
+	t.Helper()
 	ctx := t.Context()
 	src := newProject(t, true)
 	writeTestFile(t, src, "schema.yaml", testSchema+"relations:\n  links:\n    label: Links\n    from: [doc]\n    to: [doc]\n    orderable: outgoing\n")
-	path := filepath.Join(t.TempDir(), "Links.rela")
-	require.NoError(t, NewDocument(ctx, src, path))
-	p := openLocal(t, path)
+	p := openLocal(t, storage(t, src))
 	snap, err := p.ReplicaRows(ctx)
 	require.NoError(t, err)
 	for _, id := range []string{"DOC-1", "DOC-2"} {
