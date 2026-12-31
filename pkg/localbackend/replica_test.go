@@ -4,10 +4,12 @@ package localbackend
 
 import (
 	"encoding/json"
-	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
-	"github.com/stretchr/testify/require"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
 func TestReplicaRows(t *testing.T) {
