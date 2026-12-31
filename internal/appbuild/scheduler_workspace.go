@@ -142,7 +142,7 @@ func (w *SchedulerWorkspace) RunProposer() scheduler.RunProposer {
 
 // SchedulerState returns the scheduler's task and run records. The backend
 // matches the job queue's reach: postgres when the queue is durable, kvstate
-// over [Services.State] otherwise.
+// over Services.State otherwise.
 func (w *SchedulerWorkspace) SchedulerState() schedulerstate.Store { return w.schedulerState }
 
 // ScheduledLuaWriteDeps returns the per-task Lua bundle. Reads are ACL-bound

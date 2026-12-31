@@ -50,28 +50,27 @@ func dropMarkedEdges(marked map[string]*markedFamily, id string) {
 }
 
 // SoftDelete implements [store.SoftDeleteProvider].
-func (m *MemStore) SoftDelete() store.SoftDeleter { return softDeleter{m: m} }
+func (m *MemStore) SoftDelete() store.SoftDeleter {
+	return softDeleter{state: m.writes.state, lock: m.lockTx}
+}
 
 // SoftDelete on the transaction view skips txMu, which the open Tx holds.
-func (t txStore) SoftDelete() store.SoftDeleter { return softDeleter{m: t.MemStore, inTx: true} }
+func (t txStore) SoftDelete() store.SoftDeleter {
+	return softDeleter{state: t.state, lock: func() func() { return func() {} }}
+}
 
 // softDeleter implements [store.SoftDeleter] over the live maps. The marked
-// families live on MemStore.marked, under mu like everything else.
+// families live on [state], under mu like everything else.
 type softDeleter struct {
-	m    *MemStore
-	inTx bool
+	*state
+
+	// lock serializes a write with any open Tx and returns its release. On
+	// the view of a Tx it does nothing, as that Tx holds txMu already.
+	lock func() func()
 }
 
-func (d softDeleter) lock() func() {
-	if d.inTx {
-		return func() {}
-	}
-	return d.m.lockTx()
-}
-
-func (d softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.DeleteResult, error) {
-	defer d.lock()()
-	m := d.m
+func (m softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.DeleteResult, error) {
+	defer m.lock()()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -128,9 +127,8 @@ func (d softDeleter) MarkDeleted(_ context.Context, id, by string) (*store.Delet
 	return result, nil
 }
 
-func (d softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, error) {
-	defer d.lock()()
-	m := d.m
+func (m softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, error) {
+	defer m.lock()()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -175,8 +173,7 @@ func (d softDeleter) Unmark(_ context.Context, id string) (*store.DeleteResult, 
 	return result, nil
 }
 
-func (d softDeleter) ListMarked(_ context.Context) ([]store.MarkedEntity, error) {
-	m := d.m
+func (m softDeleter) ListMarked(_ context.Context) ([]store.MarkedEntity, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -192,8 +189,7 @@ func (d softDeleter) ListMarked(_ context.Context) ([]store.MarkedEntity, error)
 	return out, nil
 }
 
-func (d softDeleter) MarkedFaces(_ context.Context, ids []string) (map[string][]entity.Face, error) {
-	m := d.m
+func (m softDeleter) MarkedFaces(_ context.Context, ids []string) (map[string][]entity.Face, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := map[string][]entity.Face{}
@@ -207,9 +203,8 @@ func (d softDeleter) MarkedFaces(_ context.Context, ids []string) (map[string][]
 	return out, nil
 }
 
-func (d softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteResult, error) {
-	defer d.lock()()
-	m := d.m
+func (m softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteResult, error) {
+	defer m.lock()()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -246,7 +241,7 @@ func (d softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteRes
 
 // revealedRelations returns the hidden relations of the entities ctx reveals
 // (see [store.WithRevealed]) that satisfy match. Caller holds mu.
-func revealedRelations(ctx context.Context, m *MemStore, match func(*entity.Relation) bool) []*entity.Relation {
+func (m *state) revealedRelations(ctx context.Context, match func(*entity.Relation) bool) []*entity.Relation {
 	var out []*entity.Relation
 	for _, id := range store.RevealedIDs(ctx) {
 		fam, ok := m.marked[id]

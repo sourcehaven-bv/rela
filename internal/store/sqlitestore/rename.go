@@ -3,7 +3,6 @@ package sqlitestore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -20,7 +19,7 @@ import (
 // IDTakenFolded implements store.FoldedIDReader as one indexed probe of
 // the live, the marked and the retired rows. A retired row counts unless its
 // successor is the except family, which retireID lets reclaim its own id.
-func (s *Store) IDTakenFolded(ctx context.Context, id, except string) (bool, error) {
+func (s entityReader) IDTakenFolded(ctx context.Context, id, except string) (bool, error) {
 	var taken bool
 	err := s.q().QueryRowContext(ctx, `SELECT
 		EXISTS (SELECT 1 FROM entities WHERE lower(id) = lower(?1) AND lower(id) <> lower(?2))
@@ -32,7 +31,7 @@ func (s *Store) IDTakenFolded(ctx context.Context, id, except string) (bool, err
 }
 
 // StoredSpellings implements store.FoldedIDReader over the lower(id) indexes.
-func (s *Store) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
+func (s entityReader) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
 	var stored []string
 	for batch := range slices.Chunk(ids, successorsBatch) {
 		args := make([]any, len(batch))
@@ -74,7 +73,7 @@ func appendIDs(ids []string, rows *sql.Rows) ([]string, error) {
 // decided in Go by [entity.SequentialNumber], the rule every backend shares
 // (BUG-RLBXTG5). SQLite's CAST would yield 0 for a non-numeric suffix, which
 // would make "FEAT-abc" indistinguishable from "FEAT-0".
-func (s *Store) HighestID(ctx context.Context, prefix string) (int, error) {
+func (s entityReader) HighestID(ctx context.Context, prefix string) (int, error) {
 	// Every face, DISTINCT by id: states share their family's number
 	// (TKT-DOFYR1), so a family must be seen at least once and counting it
 	// twice does not change the answer. Scoping to `face = ''` saw a type
@@ -138,35 +137,31 @@ func buildHighestIDSQL(prefix string) (sqlText string, args []any) {
 // interrupt.
 //
 //archplan:sink=write
-func (s *Store) RenameFamily(ctx context.Context, oldID, newID string) (*store.RenameResult, error) {
+func (s entityWriter) RenameFamily(ctx context.Context, oldID, newID string) (*store.RenameResult, error) {
 	if err := storeutil.ValidateID(newID); err != nil {
 		return nil, fmt.Errorf("sqlitestore: rename to %q: %w", newID, err)
 	}
 
 	var result store.RenameResult
-	rename := func(tx store.Store) error {
-		view, ok := tx.(*Store)
-		if !ok { // unreachable: Tx always hands back our own view type
-			return errors.New("sqlitestore: unexpected transaction view type")
-		}
-		return view.renameLocked(ctx, oldID, newID, &result)
+	rename := func(ctx context.Context, view *session) error {
+		return newEntityWriter(view).renameLocked(ctx, oldID, newID, &result)
 	}
 
 	// A nested call joins the caller's transaction rather than opening a
 	// second one, so RenameEntity is safe to call from inside a Tx.
-	if err := s.Tx(ctx, rename); err != nil {
+	if err := s.inTx(ctx, rename); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-func (s *Store) renameLocked(
+func (s entityWriter) renameLocked(
 	ctx context.Context, oldID, newID string, result *store.RenameResult,
 ) error {
 	// Rename addresses the whole state FAMILY of the bare id (TKT-DOFYR1); the
 	// defensive scan means a headless family (tolerated from disk, never
 	// written) still renames rather than reporting ErrNotFound.
-	family, err := s.stateFamily(ctx, oldID)
+	family, err := stateFamily(ctx, s.q(), oldID)
 	if err != nil {
 		return err
 	}
@@ -186,7 +181,7 @@ func (s *Store) renameLocked(
 		return fmt.Errorf("sqlitestore: rename %s: %w", oldID, err)
 	}
 	if taken == 0 {
-		held, err := markedIDTaken(ctx, s, newID, oldID)
+		held, err := markedIDTaken(ctx, s.session, newID, oldID)
 		if err != nil {
 			return fmt.Errorf("sqlitestore: rename %s: %w", oldID, err)
 		}
@@ -197,7 +192,7 @@ func (s *Store) renameLocked(
 	if taken > 0 {
 		return fmt.Errorf("sqlitestore: rename %s to %s: %w", oldID, newID, store.ErrConflict)
 	}
-	if err := retireID(ctx, s, oldID, newID); err != nil {
+	if err := retireID(ctx, s.session, oldID, newID); err != nil {
 		return err
 	}
 
@@ -235,10 +230,10 @@ func (s *Store) renameLocked(
 	}
 	// The address of every renamed row changed; the trigger cleared their
 	// elements.
-	if _, _, err := fillEntityElements(ctx, s, entityFamilyScope(newID), 0); err != nil {
+	if _, _, err := fillEntityElements(ctx, s.session, entityFamilyScope(newID), 0); err != nil {
 		return fmt.Errorf("sqlitestore: rename %s elements: %w", oldID, err)
 	}
-	if _, _, err := fillRelationElements(ctx, s, relationsOfScope(newID), 0); err != nil {
+	if _, _, err := fillRelationElements(ctx, s.session, relationsOfScope(newID), 0); err != nil {
 		return fmt.Errorf("sqlitestore: rename %s relation elements: %w", oldID, err)
 	}
 

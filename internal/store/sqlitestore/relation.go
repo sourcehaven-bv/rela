@@ -22,14 +22,14 @@ import (
 
 // GetRelation returns the edge at k, tail included. A triple can carry one
 // edge per tail face, so this is an address, not a wildcard.
-func (s *Store) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
+func (s relationReader) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
 	row := s.q().QueryRowContext(ctx,
 		`SELECT `+relationColumns+`
 		 FROM relations WHERE from_id = ? AND from_face = ? AND rel_type = ? AND to_id = ?`,
 		k.From, string(k.FromFace), k.Type, k.To)
 	r, err := scanRelation(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		r, err = revealedRelation(ctx, s, k)
+		r, err = revealedRelation(ctx, s.session, k)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("sqlitestore: get relation %s: %w", k, store.ErrNotFound)
@@ -37,7 +37,7 @@ func (s *Store) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.
 	return r, err
 }
 
-func (s *Store) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
+func (s relationReader) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
 	return func(yield func(*entity.Relation, error) bool) {
 		sqlText, args := buildRelationQuery(q)
 		rows, err := s.q().QueryContext(ctx, sqlText, args...)
@@ -59,7 +59,7 @@ func (s *Store) ListRelations(ctx context.Context, q store.RelationQuery) iter.S
 		}
 		// Closed before the next query: inside a Tx both share one connection.
 		_ = rows.Close()
-		revealed, revealErr := revealedRelations(ctx, s, q)
+		revealed, revealErr := revealedRelations(ctx, s.session, q)
 		if revealErr != nil {
 			yield(nil, revealErr)
 			return
@@ -72,7 +72,7 @@ func (s *Store) ListRelations(ctx context.Context, q store.RelationQuery) iter.S
 	}
 }
 
-func (s *Store) CountRelations(ctx context.Context, q store.RelationQuery) (int, error) {
+func (s relationReader) CountRelations(ctx context.Context, q store.RelationQuery) (int, error) {
 	sqlText, args := buildRelationQuery(q)
 	// Wrap rather than rebuild, so filter semantics cannot drift between the
 	// two paths.
@@ -191,7 +191,7 @@ const relationColumns = "from_id, from_face, rel_type, to_id, properties, conten
 // --- RelationWriter -------------------------------------------------------
 
 //archplan:sink=write
-func (s *Store) CreateRelation(
+func (s relationWriter) CreateRelation(
 	ctx context.Context, k entity.RelationKey, data *store.RelationData,
 ) (*entity.Relation, error) {
 	// storeutil is the validity ORACLE the fuzz suite enforces directionally:
@@ -272,7 +272,7 @@ func (s *Store) CreateRelation(
 // writes the caller's properties onto a DIFFERENT edge rather than failing.
 //
 //archplan:sink=write
-func (s *Store) UpdateRelation(
+func (s relationWriter) UpdateRelation(
 	ctx context.Context, k entity.RelationKey, data store.RelationData,
 ) (*entity.Relation, error) {
 	props, err := marshalProps(data.Properties)
@@ -317,7 +317,7 @@ func (s *Store) UpdateRelation(
 // deletes a DIFFERENT edge rather than failing.
 //
 //archplan:sink=write
-func (s *Store) DeleteRelation(ctx context.Context, k entity.RelationKey) error {
+func (s relationWriter) DeleteRelation(ctx context.Context, k entity.RelationKey) error {
 	res, err := s.write(ctx,
 		`DELETE FROM relations WHERE from_id = ? AND from_face = ? AND rel_type = ? AND to_id = ?`,
 		k.From, string(k.FromFace), k.Type, k.To)

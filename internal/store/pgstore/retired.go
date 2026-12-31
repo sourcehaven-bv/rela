@@ -12,7 +12,7 @@ import (
 )
 
 // Successors implements [store.RetiredIDs].
-func (s *Store) Successors(ctx context.Context, ids []string) (map[string]string, error) {
+func (s entityReader) Successors(ctx context.Context, ids []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(ids) == 0 {
 		return out, nil

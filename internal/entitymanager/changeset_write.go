@@ -114,7 +114,7 @@ func (a *applyRun) prepareRelations(ctx context.Context) error {
 		return err
 	}
 	r.prepared = func() context.Context { return ctx }
-	r.lineage, err = lineageIDs(ctx, a.m.deps.RelationVersionRecorder, r.rp.removes)
+	r.lineage, err = lineageIDs(ctx, a.m.deps.Observers.RelationVersions, r.rp.removes)
 	return err
 }
 
@@ -360,8 +360,8 @@ func (w *applyWrite) writeCreate(c *applyCreate) error {
 		return err
 	}
 	c.result = &entity.CreateResult{Entity: e, Warnings: warnings}
-	if deps.Automations != nil {
-		c.auto = deps.Automations.Process(
+	if deps.Automation.Engine != nil {
+		c.auto = deps.Automation.Engine.Process(
 			store.ContextReadsView(ctx), triggers.Event{Type: triggers.EventEntityCreated, Entity: e})
 		if c.auto.HasWrites() {
 			if err := writeCreateAutomation(ctx, deps, c.result, c.auto); err != nil {

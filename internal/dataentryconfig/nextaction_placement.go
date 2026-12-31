@@ -179,7 +179,7 @@ func (c *Config) NextActionContextType(surface NextActionSurface, view string) s
 
 // ViewForEntityType returns the detail view configured for entityType.
 // Validation allows at most one view per type, so the answer is unique.
-func (c *Config) ViewForEntityType(entityType string) (ViewConfig, bool) {
+func (c *ViewCatalog) ViewForEntityType(entityType string) (ViewConfig, bool) {
 	for _, v := range c.Views {
 		if v.Entry.Type == entityType {
 			return v, true

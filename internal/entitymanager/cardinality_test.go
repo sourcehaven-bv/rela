@@ -94,7 +94,7 @@ relations:
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: aud,
 		ACL: a, Transitions: transitions.NoTransitions(),
-		FieldGate: entitymanager.AllowAllFieldGate{}, RelationVersionRecorder: rec,
+		FieldGate: entitymanager.AllowAllFieldGate{}, Observers: entitymanager.WriteObservers{RelationVersions: rec},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

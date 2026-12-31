@@ -105,7 +105,7 @@ func TestHandleEntityHelp(t *testing.T) {
 	t.Run("valid entity type", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/api/help/ticket", http.NoBody)
-		app.handleEntityHelp(w, r)
+		entityHelpHandler{schema: app.State}.handleEntityHelp(w, r)
 
 		if w.Code != http.StatusOK {
 			t.Errorf("expected 200, got %d", w.Code)
@@ -132,7 +132,7 @@ func TestHandleEntityHelp(t *testing.T) {
 	t.Run("entity not found", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/api/help/nonexistent", http.NoBody)
-		app.handleEntityHelp(w, r)
+		entityHelpHandler{schema: app.State}.handleEntityHelp(w, r)
 
 		if w.Code != http.StatusNotFound {
 			t.Errorf("expected 404, got %d", w.Code)
@@ -142,7 +142,7 @@ func TestHandleEntityHelp(t *testing.T) {
 	t.Run("missing entity type", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/api/help/", http.NoBody)
-		app.handleEntityHelp(w, r)
+		entityHelpHandler{schema: app.State}.handleEntityHelp(w, r)
 
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("expected 400, got %d", w.Code)

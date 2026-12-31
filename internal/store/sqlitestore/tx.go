@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -24,11 +25,25 @@ import (
 // the conformance stress test's watchdog would report it as a driver locking
 // failure — the shape is copied from pgstore/tx.go.
 func (s *Store) Tx(ctx context.Context, fn func(store.Store) error) error {
+	return s.inTx(ctx, func(_ context.Context, view *session) error {
+		if view == s.session {
+			return fn(s)
+		}
+		return fn(newStore(view))
+	})
+}
+
+// inTx runs fn on a session bound to one transaction, joining the open one
+// when s is already inside it. [Store.Tx] documents the contract.
+//
+// fn gets a ctx marked with [store.ContextInTx], so a version tag write made
+// from it is refused rather than run outside the transaction.
+func (s *session) inTx(ctx context.Context, fn func(context.Context, *session) error) error {
 	if _, ok := store.ReadInstant(ctx); ok {
 		return store.ErrReadOnlyInstant
 	}
 	if s.txPending != nil {
-		return fn(s) // nested: join, do not open a second transaction
+		return fn(store.ContextInTx(ctx), s) // nested: join, do not open a second transaction
 	}
 
 	// Serialize writers in-process so a queued writer waits on this mutex
@@ -71,14 +86,15 @@ func (s *Store) Tx(ctx context.Context, fn func(store.Store) error) error {
 	}
 
 	pending := &pendingEvents{}
-	view := &Store{
+	view := &session{
 		db:        s.db,
+		writeMu:   s.writeMu,
+		hub:       s.hub,
 		conn:      conn,
 		txPending: pending,
-		parent:    s,
 	}
 
-	if err := fn(view); err != nil {
+	if err := fn(store.ContextInTx(ctx), view); err != nil {
 		// WithoutCancel so a cancelled ctx still rolls back, rather than
 		// leaving an open transaction on a connection returning to the pool.
 		if _, rbErr := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); rbErr != nil {
@@ -100,20 +116,32 @@ func (s *Store) Tx(ctx context.Context, fn func(store.Store) error) error {
 	// Replay only after the commit succeeded: neither a subscriber nor an
 	// observer may witness a write that was rolled back.
 	for _, note := range pending.drain() {
-		note(s)
+		note(s.hub)
 	}
 	return nil
 }
 
+// pendingEvents buffers post-commit work raised inside a transaction.
+//
+// It holds CALLBACKS rather than events because observers must be deferred
+// too, not just the event fan-out: an observer that fires inside a rolled-back
+// transaction leaves the search index holding a phantom entity, and nothing
+// self-heals until a full reindex. One buffer keeps events and observer
+// callbacks in the order they were raised.
+type pendingEvents struct {
+	mu    sync.Mutex
+	notes []func(*hub)
+}
+
 // add buffers a callback to run after the transaction commits.
-func (p *pendingEvents) add(note func(*Store)) {
+func (p *pendingEvents) add(note func(*hub)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.notes = append(p.notes, note)
 }
 
 // drain returns the buffered callbacks and empties the buffer.
-func (p *pendingEvents) drain() []func(*Store) {
+func (p *pendingEvents) drain() []func(*hub) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	notes := p.notes

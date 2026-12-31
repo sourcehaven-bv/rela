@@ -17,7 +17,7 @@ import (
 // `rela scheduler`. rela-server also calls it when a Configure save rebuilds
 // its services. It is not part of assembly, so read-only tooling (show,
 // list, analyze, migrations) still opens such a project on any backend.
-// A package function: Services sits at its plimsoll exported-method line.
+// A package function, to keep Services small.
 func RequireSyncBackend(s *Services) error {
 	props := metamodel.SyncRefProps(s.meta)
 	if len(props) == 0 || versionTagReaderFor(s.store) != nil {

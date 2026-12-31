@@ -154,7 +154,7 @@ var (
 
 // effectiveMaxUpdateBytes returns the server's configured per-update
 // cap, or the default 64 MiB (matching the peer frame cap) when unset.
-func (s *Server) effectiveMaxUpdateBytes() int {
+func (s *MessageLimits) effectiveMaxUpdateBytes() int {
 	if s.MaxUpdateBytes > 0 {
 		return s.MaxUpdateBytes
 	}
@@ -239,20 +239,25 @@ func (s *Server) broadcastUpdate(ctx context.Context, room string, update []byte
 	if rm.loadErr != nil {
 		return ErrRoomNotFound
 	}
-	rm.mu.Lock()
-	targets := make([]*peer, 0, len(rm.peers))
-	for p := range rm.peers {
-		targets = append(targets, p)
-	}
-	rm.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	rm.writeUpdate(update)
+	return nil
+}
+
+// writeUpdate sends a V1 update to every peer in the room.
+func (r *room) writeUpdate(update []byte) {
+	r.mu.Lock()
+	targets := make([]*peer, 0, len(r.peers))
+	for p := range r.peers {
+		targets = append(targets, p)
+	}
+	r.mu.Unlock()
 	data := encodeBroadcastWire(update)
 	for _, p := range targets {
 		p.write(data)
 	}
-	return nil
 }
 
 // Apply auto-creates the room if needed, runs fn with a bound transact
@@ -275,14 +280,9 @@ func (s *Server) broadcastUpdate(ctx context.Context, room string, update []byte
 // fn returns. The doc state will drift from live peers in the same
 // way an unapplied BroadcastUpdate does.
 //
-// ctx is checked once at entry and not re-checked after fn returns.
-// Once fn's transaction commits, the update has already been queued
-// to persistence via the existing OnUpdate hook. Aborting the
-// broadcast on late context cancellation would leave live peers out
-// of sync with persisted state — the same hazard warned about on
-// BroadcastUpdate. Context cancellation during fn is therefore a
-// best-effort signal; the transaction completes unless fn itself
-// observes ctx and returns early.
+// ctx bounds the wait for a room another caller is loading.
+// It does not cancel that load or a running callback.
+// Once fn commits, persistence and broadcast complete even if ctx is cancelled.
 //
 // IMPORTANT: if fn calls doc.Transact directly (bypassing the supplied
 // transact helper), the delta is NOT captured and Apply returns
@@ -521,7 +521,17 @@ func encodeBroadcastWire(update []byte) []byte {
 // it; with RoomIdleTimeout > 0 the idle sweeper reclaims them once they
 // have been idle that long.
 func (s *Server) CloseRoom(name string, force bool) error {
-	return s.closeRoom(context.Background(), name, force, nil)
+	return s.CloseRoomContext(context.Background(), name, force)
+}
+
+// CloseRoomContext is CloseRoom with a cancellable room-load wait.
+// Cancellation before close starts returns ctx.Err() without changing the room.
+// Once close starts, peer disconnection and persistence draining run to completion.
+func (s *Server) CloseRoomContext(ctx context.Context, name string, force bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.closeRoom(ctx, name, force, nil)
 }
 
 // CloseRoomWithin is CloseRoom for a caller inside its own Apply on the room,

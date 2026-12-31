@@ -1,0 +1,19 @@
+local t = require("rela.test")
+
+t.case("create a {{.Kind}}", function()
+  local user = t.as("me@example.com")
+  local row = user:create("{{.Kind}}", {
+    title = "{{.Title}}",
+{{- if .Other}}
+    {{.Property}} = "{{.Value}}",
+    status = "draft",
+{{- end}}
+  })
+{{- if .Other}}
+  local other = user:create("{{.Other}}", {name = "{{.Name}}"})
+  user:link(row, "{{.Relation}}", other)
+  user:update(row, {status = "active"})
+  t.expect(user:get(row.id).properties.status).to_be("active")
+{{- end}}
+  t.expect(user:get(row.id).properties.title).to_be("{{.Title}}")
+end)

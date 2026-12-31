@@ -128,11 +128,15 @@ func newFacedPolicyFixture(
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: managed, Meta: meta, Templater: nopTemplater{}, Audit: aud,
 		ACL: gate, Transitions: transitions.NoTransitions(),
-		FieldGate:       entitymanager.AllowAllFieldGate{},
-		CopyReadGate:    entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility:  allowAllCopyVisibility(t, st),
-		VersionRecorder: rec,
-		AnchorGuard:     anchorGuardOf(b),
+		FieldGate: entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		Observers: entitymanager.WriteObservers{
+			Versions: rec,
+		},
+		AnchorGuard: anchorGuardOf(b),
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

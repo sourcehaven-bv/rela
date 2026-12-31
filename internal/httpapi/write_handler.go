@@ -257,7 +257,8 @@ type writeHandler struct {
 	elevatedUpdates elevatedUpdaterFactory
 	// llmJobs queues `apply: auto` runs of `llm:` actions (TKT-WQ925LL).
 	// Nil: such a run answers 503.
-	llmJobs LLMActionQueue
+	llmJobs      LLMActionQueue
+	llmProposals fieldProposer
 
 	// visible is the read path's resolver. Every addressed write resolves its
 	// row through it first, so a row the caller may not read, at any face, is
@@ -1822,6 +1823,9 @@ func (h *writeHandler) handleV1CloneEntity(
 	props := make(map[string]any)
 	maps.Copy(props, entity.Properties)
 	for _, prop := range metamodel.FileProperties(s.Meta, typeName) {
+		delete(props, prop)
+	}
+	for _, prop := range metamodel.SequencePropertyNames(s.Meta, typeName) {
 		delete(props, prop)
 	}
 

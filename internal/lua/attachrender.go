@@ -65,7 +65,7 @@ var ErrAttachRenderUnavailable = errors.New("attach_render is not available in t
 //
 // The binding is a method value rather than a closure over r: contextcheck
 // follows a registration closure back to every runtime constructor and asks
-// for a context there (see the Runtime plimsoll note on mail.send).
+// for a context there (see registerMailModule).
 func registerAttachRender(r *Runtime, rela *lua.LTable) {
 	if r.deps.AttachRender == nil {
 		return

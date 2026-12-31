@@ -30,32 +30,23 @@ type Flow struct {
 
 // Run is one run as the caller may see it.
 //
-// It is the wire shape of GET /_flows/runs/{id}, flat as clients read it.
-// 20 → 21 fields (BUG-53GP5F5): Title and FailedMessage.
-//
-//plimsoll:max-fields=21
+// It is the wire shape of GET /_flows/runs/{id}. The embedded groups keep
+// the JSON flat, in field order, as clients read it.
 type Run struct {
 	ID string `json:"id"`
 	// Title is the title the run got when it started (BUG-53GP5F5); empty
 	// for a run started before runs had titles.
-	Title     string `json:"title,omitempty"`
-	Flow      string `json:"flow"`
-	FlowLabel string `json:"flow_label"`
-	Version   string `json:"version"`
-	Subject   string `json:"subject,omitempty"`
+	Title string `json:"title,omitempty"`
+	FlowVersion
+	Subject string `json:"subject,omitempty"`
 	// SubjectTitle is the subject's display title as the caller reads it;
 	// the address when a property the title is made of is hidden from the
 	// caller; empty when the caller cannot read the subject.
 	SubjectTitle string `json:"subject_title,omitempty"`
-	State        string `json:"state"`
-	StateLabel   string `json:"state_label"`
-	Status       string `json:"status"`
-	// Generation counts the run's moves; a step names the one it saw. It
-	// is 0 while the run is in parallel branches: each branch has its own.
-	Generation int64     `json:"generation"`
-	Started    time.Time `json:"started,omitzero"`
-	Completed  time.Time `json:"completed,omitzero"`
-	EnteredAt  time.Time `json:"entered_at,omitzero"`
+	Position
+	Started   time.Time `json:"started,omitzero"`
+	Completed time.Time `json:"completed,omitzero"`
+	EnteredAt time.Time `json:"entered_at,omitzero"`
 	// Active is false for a finished run, which keeps only its header.
 	Active bool `json:"active"`
 	// Waiting is why an active run waits; nil for a finished one.
@@ -74,15 +65,29 @@ type Run struct {
 	Actions       Actions `json:"_actions"`
 }
 
+// FlowVersion names the flow a run follows and the version it started on.
+type FlowVersion struct {
+	Flow      string `json:"flow"`
+	FlowLabel string `json:"flow_label"`
+	Version   string `json:"version"`
+}
+
+// Position is where a run, or one of its parallel branches, is.
+type Position struct {
+	State      string `json:"state"`
+	StateLabel string `json:"state_label"`
+	Status     string `json:"status"`
+	// Generation counts the moves; a step names the one it saw. A run's
+	// own is 0 while it is in parallel branches: each branch has its own.
+	Generation int64 `json:"generation"`
+}
+
 // Place is one parallel branch of a run: where it is and why it waits.
 type Place struct {
 	// Branch names the branch: the state it started in.
-	Branch     string    `json:"branch"`
-	State      string    `json:"state"`
-	StateLabel string    `json:"state_label"`
-	Status     string    `json:"status"`
-	Generation int64     `json:"generation"`
-	EnteredAt  time.Time `json:"entered_at,omitzero"`
+	Branch string `json:"branch"`
+	Position
+	EnteredAt time.Time `json:"entered_at,omitzero"`
 	// Arrived reports a branch that waits at the join for the others.
 	Arrived bool     `json:"arrived,omitempty"`
 	Waiting *Waiting `json:"waiting,omitempty"`

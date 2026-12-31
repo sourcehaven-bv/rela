@@ -73,27 +73,17 @@ type ActionView struct {
 // message whose type the configuration no longer declares shows none.
 // A session notice is the exception: its type is never declared, and it
 // shows its props from, to, generation and cause.
-//
-// Each exported field is one key of the message wire shape, so a new key
-// raises the pin by one (21: Batch, TKT-GR1MXL5).
-//
-//plimsoll:max-fields=21
 type MessageView struct {
-	Seq        int64          `json:"seq"`
-	Rev        int64          `json:"rev"`
-	Type       string         `json:"type,omitempty"`
-	Author     *AuthorView    `json:"author,omitempty"`
-	At         time.Time      `json:"at,omitzero"`
-	Props      map[string]any `json:"props,omitempty"`
-	ReplyTo    int64          `json:"reply_to,omitempty"`
-	ReplyCount int            `json:"reply_count,omitempty"`
-	// LastReplyAt is the time of the newest reply ([channels.Thread.LastReplyAt]).
-	LastReplyAt time.Time `json:"last_reply_at,omitzero"`
-	// Inline marks a reply that also shows in the main stream
-	// ([channels.Thread.Inline]).
-	Inline bool `json:"inline,omitempty"`
+	Seq    int64          `json:"seq"`
+	Rev    int64          `json:"rev"`
+	Type   string         `json:"type,omitempty"`
+	Author *AuthorView    `json:"author,omitempty"`
+	At     time.Time      `json:"at,omitzero"`
+	Props  map[string]any `json:"props,omitempty"`
+	// Thread is the message's place in its thread, with the stored keys.
+	channels.Thread
 	// Batch is the seq of the first message of the batch the message was
-	// posted in (see [Service.PostBatch]); 0 for a single post.
+	// posted in (see Service.PostBatch); 0 for a single post.
 	Batch    int64     `json:"batch,omitempty"`
 	EditedAt time.Time `json:"edited_at,omitzero"`
 	// Mentions lists the principals the message addresses that the reader
@@ -313,8 +303,7 @@ func (r *renderer) props(typ string, in map[string]any) map[string]any {
 
 func (r *renderer) message(m channels.Message) MessageView {
 	v := MessageView{
-		Seq: m.Seq, Rev: m.Rev, ReplyTo: m.ReplyTo, ReplyCount: m.ReplyCount, LastReplyAt: m.LastReplyAt,
-		Inline: m.Inline, Batch: m.Batch,
+		Seq: m.Seq, Rev: m.Rev, Thread: m.Thread, Batch: m.Batch,
 	}
 	if m.Removed != nil {
 		kind := m.Removed.Kind

@@ -85,11 +85,21 @@ The routes suite uses `jq` to encode the search scope and read back the
 comment ID. It creates a comment on a task, checks that a reader cannot
 delete it, and checks that an unreadable target returns 404. A standalone
 report exercises the document permission checks with a fixed result.
+A webhook updates a task as its own principal. A policy draft is created,
+linked to an owner and published, because a policy has faces and the checks
+differ per face.
 For conflicts and flows it adds a `flows.yaml`, a demo role with `git:sync`
 and conflicted files to the project copy. Each of these requests sets
 `EXPECT`, so a wrong status code stops the run. Their traces show the
 identity and access checks on each route, which the archplan security
 detectors read.
+
+`tools/seqtrace/guards.sh` lists the functions declared with
+`//archplan:guard=` or `//archplan:auth=`. The diagram step always draws
+them. Without that, an entry point called from its own package would be
+missing from the diagram, and archplan would report it as never called.
+The sidebar, side panel and dashboard routes are not in the suite: only the
+web UI in rela-deck mounts them.
 
 ## Comparing two versions
 

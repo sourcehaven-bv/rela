@@ -37,91 +37,21 @@ import (
 
 // MemStore is an in-memory store implementation.
 //
-// TODO(TKT-N0IKN9): the exported surface (28) is the mandated store.Store
-// interface (incl. Tx, TKT-GXHI8), which consumers depend on directly by
-// design. This is a required-interface exception, not accreted public API —
-// it tracks the interface size and ratchets only if store.Store itself is
-// narrowed.
-//
-// Total methods crossed the 40 line with the Tx contract (TKT-GXHI8):
-// each store.Store write method split into an exported txMu wrapper +
-// unexported core so Tx callbacks can re-enter. Interface-driven, not
-// accreted sprawl; ratchets with the interface.
-//
-// +1 for ListEntityHeaders (TKT-1ESTYJ): the store.HeaderReader capability,
-// a content-free ListEntities. Implemented natively rather than left to the
-// generic fallback because the fallback would clone each entity — bodies
-// included — only to drop the body immediately, which is the cost the
-// capability exists to remove. Interface-driven like the Tx split above.
-//
-// (43 → 45 / 29 → 30 with content states, TKT-DOFYR1: a per-face read
-// (GetEntity on a Ref since TKT-KQXVF7) joined the mandated store.Store
-// interface; rekeyFamily serves the family-wide rename that contract
-// requires.)
-//
-// (+2 methods / +2 exported with per-face delete, TKT-C1XUA8:
-// DeleteFace and DeleteRelationState joined the mandated store.Store
-// interface. Required-interface exception, not accreted API — the counts
-// ratchet only if store.Store itself narrows.)
-//
-// +1 (TKT-9KZGJO): per-face index notification joined the observer
-// dispatch when indexers stopped skipping non-default faces. One
-// method, on the store that already owns observer fan-out — not
-// accreted API.
-//
-// +1 exported / +2 methods (TKT-34XS2R): UpdateEntityIf joined the mandated
-// store.Store interface, and the conditional core it shares with the
-// unconditional path is the second. Required-interface exception again — the
-// CAS precondition has to be evaluated atomically with the write, so it
-// cannot live anywhere but on the type that owns the write.
-//
-// -2 exported (TKT-KQXVF7): UpdateRelationState and
-// DeleteRelationState folded into UpdateRelation and DeleteRelation, which
-// now take an entity.RelationKey that carries the tail.
-// +1 exported (soft delete): SoftDelete is the one-line accessor for the
-// optional store.SoftDeleteProvider capability, found by type assertion. The
-// capability's methods live on softDeleter, not here.
-//
-// +1 exported / +1 method (TKT-Q6AKUN): MentionSources, the optional
-// store.MentionIndex capability. Its helpers are free functions in mentions.go.
-//
-// +1 exported (entity conversion): ReplaceEntityFamily is required by
-// store.FamilyReplacer so a type change can replace all rows of one entity
-// family under the same store transaction.
-//
-// +1 exported / +1 method (TKT-GIAGLQ3): IDTakenFolded, required by
-// store.FoldedIDReader in store.Store.
-// +1 exported / +1 method (TKT-K5NDTA8): StoredSpellings, required by the same.
-// +1 exported / +1 method (TKT-Q918DFR): ListEntityHeadersPage, the optional
-// store.HeaderPager capability. It shares the free function pageOf with
-// ListEntitiesPage.
-//
-//plimsoll:max-methods=55
-//plimsoll:max-exported-methods=37
+// It holds no state of its own beyond txMu: reads are promoted from the
+// embedded views over the shared [state], and tx.go declares each write as
+// a wrapper that takes txMu and calls the same write on [writer].
 type MemStore struct {
 	// txMu serializes an open Tx against ordinary writers: Tx holds it
 	// for the whole callback, every exported write method takes it
 	// briefly before mu (lock order: txMu → mu; see tx.go). Readers
 	// never take it.
-	txMu          sync.Mutex
-	mu            sync.RWMutex
-	entities      map[string]*entity.Entity   // ID -> entity
-	entityOrder   []string                    // sorted entity IDs
-	relations     map[string]*entity.Relation // key -> relation
-	relationOrder []string                    // sorted relation keys
-	attachments   map[string]*attachment      // "entityID/property" -> data
-	subscribers   map[int]chan store.Event
-	nextSubID     int
-	observers     []store.EntityObserver // notified synchronously on entity writes
+	txMu sync.Mutex
 
-	// marked holds the families taken out of the live maps by a soft
-	// delete, keyed by bare id (see softdelete.go).
-	marked map[string]*markedFamily
+	reads
 
-	// clock stamps UpdatedAt and soft deletes; see [WithClock].
-	//
-	// Nil: never — New defaults it to the wall clock.
-	clock func() time.Time
+	// writes is a named field, not embedded, so that a write without its
+	// txMu wrapper is missing from the store rather than skipping the lock.
+	writes writer
 }
 
 type attachment struct {
@@ -132,9 +62,8 @@ type attachment struct {
 	sha256   string
 }
 
-// New creates a new in-memory store.
 // Option configures a MemStore.
-type Option func(*MemStore)
+type Option func(*state)
 
 // WithObserver adds an entity observer that is notified on writes.
 // A nil observer is dropped silently so callers can pass the result
@@ -142,7 +71,7 @@ type Option func(*MemStore)
 // returns nil on failure) without an extra nil guard at every call
 // site. Matches the [app.FSFactory.AddObserver] contract.
 func WithObserver(o store.EntityObserver) Option {
-	return func(m *MemStore) {
+	return func(m *state) {
 		if o == nil {
 			return
 		}
@@ -154,15 +83,16 @@ func WithObserver(o store.EntityObserver) Option {
 // of a soft delete. Without it the store reads the wall clock. A nil now is
 // ignored.
 func WithClock(now func() time.Time) Option {
-	return func(m *MemStore) {
+	return func(m *state) {
 		if now != nil {
 			m.clock = now
 		}
 	}
 }
 
+// New creates a new in-memory store.
 func New(opts ...Option) *MemStore {
-	m := &MemStore{
+	st := &state{
 		entities:    make(map[string]*entity.Entity),
 		relations:   make(map[string]*entity.Relation),
 		attachments: make(map[string]*attachment),
@@ -170,13 +100,13 @@ func New(opts ...Option) *MemStore {
 		clock:       time.Now,
 	}
 	for _, opt := range opts {
-		opt(m)
+		opt(st)
 	}
-	return m
+	return &MemStore{reads: newReads(st), writes: writer{st}}
 }
 
 // LastModified scans stored entities and relations for the newest UpdatedAt.
-func (m *MemStore) LastModified(_ context.Context) (time.Time, error) {
+func (m lifecycle) LastModified(_ context.Context) (time.Time, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -198,7 +128,7 @@ func (m *MemStore) LastModified(_ context.Context) (time.Time, error) {
 // documents per face, so a state write indexes its own document rather
 // than overwriting the default one. Mirrors fsstore — one place per
 // backend, not per observer.
-func (m *MemStore) notifyPut(e *entity.Entity) {
+func (m *state) notifyPut(e *entity.Entity) {
 	for _, o := range m.observers {
 		_ = o.EntityPut(e)
 	}
@@ -207,7 +137,7 @@ func (m *MemStore) notifyPut(e *entity.Entity) {
 // notifyFaceDelete announces the removal of ONE face to the face-aware
 // observers only; see [store.FaceObserver] for why the two observer
 // kinds are mutually exclusive per delete.
-func (m *MemStore) notifyFaceDelete(id string, p entity.Face) {
+func (m *state) notifyFaceDelete(id string, p entity.Face) {
 	for _, o := range m.observers {
 		if fo, ok := o.(store.FaceObserver); ok {
 			_ = fo.EntityFaceDelete(id, p)
@@ -217,7 +147,7 @@ func (m *MemStore) notifyFaceDelete(id string, p entity.Face) {
 
 // notifyLastFaceDelete tells the bare-id observers the entity is gone.
 // Face-aware observers already had one call per face.
-func (m *MemStore) notifyLastFaceDelete(id string) {
+func (m *state) notifyLastFaceDelete(id string) {
 	for _, o := range m.observers {
 		if _, ok := o.(store.FaceObserver); ok {
 			continue
@@ -229,7 +159,7 @@ func (m *MemStore) notifyLastFaceDelete(id string) {
 // notifyRenamed fans out a rename to all observers. The rename code
 // path emits this INSTEAD OF the EntityDelete(oldID)+EntityPut(renamed)
 // pair — see store.EntityObserver.EntityRenamed.
-func (m *MemStore) notifyRenamed(oldID string, renamed *entity.Entity) {
+func (m *state) notifyRenamed(oldID string, renamed *entity.Entity) {
 	for _, o := range m.observers {
 		_ = o.EntityRenamed(oldID, renamed)
 	}
@@ -288,10 +218,8 @@ func worldKeep(w store.WorldScope, matched []*entity.Entity) []*entity.Entity {
 // silently drift out of sync at whichever one a future change forgets. The
 // scan is O(n) but runs only on create and rename, never on a read path.
 //
-// Callers must hold m.mu.
-// A free function rather than a method — MemStore is at its plimsoll
-// max-methods line, and this needs no receiver state beyond the index.
-// idTaken folds on the BARE entity id: any state of an entity claims
+// Callers must hold mu.
+// It folds on the BARE entity id: any state of an entity claims
 // the whole identity (TKT-DOFYR1). except is a BARE id matched
 // case-folded — it skips that entire family, not one exact key (wider
 // than the historical exact-key skip on purpose; a renaming family and
@@ -322,7 +250,7 @@ type famEntry struct {
 
 // --- EntityReader ---
 
-func (m *MemStore) GetEntity(_ context.Context, ref entity.Ref) (*entity.Entity, error) {
+func (m entityReads) GetEntity(_ context.Context, ref entity.Ref) (*entity.Entity, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, store.ErrNotFound
 	}
@@ -336,7 +264,7 @@ func (m *MemStore) GetEntity(_ context.Context, ref entity.Ref) (*entity.Entity,
 	return e.Clone(), nil
 }
 
-func (m *MemStore) ListEntities(_ context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
+func (m entityReads) ListEntities(_ context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return func(yield func(*entity.Entity, error) bool) { yield(nil, err) }
 	}
@@ -373,7 +301,7 @@ func (m *MemStore) ListEntities(_ context.Context, q store.EntityQuery) iter.Seq
 // The generic fallback would clone each ENTITY (bodies included) just to
 // discard the content a moment later; this keeps a whole-store scan
 // proportional to ids and properties rather than to markdown.
-func (m *MemStore) ListEntityHeaders(
+func (m entityReads) ListEntityHeaders(
 	_ context.Context, q store.EntityQuery,
 ) iter.Seq2[store.EntityHeader, error] {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
@@ -409,8 +337,8 @@ func (m *MemStore) ListEntityHeaders(
 	}
 }
 
-func (m *MemStore) ListEntitiesPage(_ context.Context, q store.EntityQuery) (store.Page[*entity.Entity], error) {
-	return pageOf(m, q, (*entity.Entity).Clone)
+func (m entityReads) ListEntitiesPage(_ context.Context, q store.EntityQuery) (store.Page[*entity.Entity], error) {
+	return pageOf(m.state, q, (*entity.Entity).Clone)
 }
 
 var _ store.HeaderPager = (*MemStore)(nil)
@@ -418,10 +346,10 @@ var _ store.HeaderPager = (*MemStore)(nil)
 // ListEntityHeadersPage implements store.HeaderPager: the page
 // ListEntitiesPage returns, with each row copied as a header so no body is
 // cloned.
-func (m *MemStore) ListEntityHeadersPage(
+func (m entityReads) ListEntityHeadersPage(
 	_ context.Context, q store.EntityQuery,
 ) (store.Page[store.EntityHeader], error) {
-	return pageOf(m, q, headerCopy)
+	return pageOf(m.state, q, headerCopy)
 }
 
 // headerCopy is the header of a stored row, with Properties and the slices
@@ -442,7 +370,7 @@ func headerCopy(e *entity.Entity) store.EntityHeader {
 
 // pageOf reads q's keyset page under the read lock and copies each stored
 // row with conv, which must not return the stored row itself.
-func pageOf[T any](m *MemStore, q store.EntityQuery, conv func(*entity.Entity) T) (store.Page[T], error) {
+func pageOf[T any](m *state, q store.EntityQuery, conv func(*entity.Entity) T) (store.Page[T], error) {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return store.Page[T]{}, err
 	}
@@ -513,7 +441,7 @@ func matchEntityQuery(e *entity.Entity, q store.EntityQuery, idSet map[string]bo
 	// coverage-ignore-end
 }
 
-func (m *MemStore) CountEntities(_ context.Context, q store.EntityQuery) (int, error) {
+func (m entityReads) CountEntities(_ context.Context, q store.EntityQuery) (int, error) {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return 0, err
 	}
@@ -548,14 +476,14 @@ func (m *MemStore) CountEntities(_ context.Context, q store.EntityQuery) (int, e
 
 // IDTakenFolded implements store.FoldedIDReader with the same scans create
 // and rename use (idTaken, markedTaken). It scans the in-memory index.
-func (m *MemStore) IDTakenFolded(_ context.Context, id, except string) (bool, error) {
+func (m entityReads) IDTakenFolded(_ context.Context, id, except string) (bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return idTaken(m.entities, id, except) || markedTaken(m.marked, id, except), nil
 }
 
 // StoredSpellings implements store.FoldedIDReader. It scans the in-memory index.
-func (m *MemStore) StoredSpellings(_ context.Context, ids []string) (map[string]string, error) {
+func (m entityReads) StoredSpellings(_ context.Context, ids []string) (map[string]string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return storeutil.Spellings(ids, func(yield func(string) bool) {
@@ -572,7 +500,7 @@ func (m *MemStore) StoredSpellings(_ context.Context, ids []string) (map[string]
 	}), nil
 }
 
-func (m *MemStore) HighestID(_ context.Context, prefix string) (int, error) {
+func (m entityReads) HighestID(_ context.Context, prefix string) (int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -600,7 +528,7 @@ func (m *MemStore) HighestID(_ context.Context, prefix string) (int, error) {
 
 // --- EntityWriter ---
 
-func (m *MemStore) createEntity(_ context.Context, e *entity.Entity) error {
+func (m writer) CreateEntity(_ context.Context, e *entity.Entity) error {
 	if err := validateID(e.ID); err != nil {
 		return err
 	}
@@ -652,17 +580,17 @@ func (m *MemStore) createEntity(_ context.Context, e *entity.Entity) error {
 	return nil
 }
 
-func (m *MemStore) updateEntity(ctx context.Context, e *entity.Entity) error {
-	_, err := m.updateEntityIf(ctx, e, store.UpdateCondition{})
+func (m writer) UpdateEntity(ctx context.Context, e *entity.Entity) error {
+	_, err := m.UpdateEntityIf(ctx, e, store.UpdateCondition{})
 	return err
 }
 
-// updateEntityIf is the single update core: the compare and the write happen
+// UpdateEntityIf is the single update core: the compare and the write happen
 // under ONE acquisition of m.mu, which is what makes this a compare-and-swap
 // rather than the check-then-write it replaces. Splitting them — even into two
 // methods on the same mutex — would reintroduce the race, because the lock
 // would be released in between.
-func (m *MemStore) updateEntityIf(
+func (m writer) UpdateEntityIf(
 	_ context.Context, e *entity.Entity, cond store.UpdateCondition,
 ) (store.EntityVersion, error) {
 	if err := storeutil.ValidateProperties(e.Properties); err != nil {
@@ -710,7 +638,7 @@ func (m *MemStore) updateEntityIf(
 	return store.VersionOf(stored), nil
 }
 
-func (m *MemStore) deleteEntity(_ context.Context, id string, cascade bool) (*store.DeleteResult, error) {
+func (m writer) DeleteFamily(_ context.Context, id string, cascade bool) (*store.DeleteResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -788,13 +716,13 @@ func (m *MemStore) deleteEntity(_ context.Context, id string, cascade bool) (*st
 	return result, nil
 }
 
-// deleteFace removes ONE face and only the edges that belong to it
-// (TKT-C1XUA8). Contrast deleteEntity above, which sweeps the whole family
+// DeleteFace removes ONE face and only the edges that belong to it
+// (TKT-C1XUA8). Contrast DeleteFamily above, which sweeps the whole family
 // and every incident edge on both sides — reusing that here would make
 // discarding a draft destroy the published face and its inbound links.
 // The last face is the exception: with no entity left, every incident edge
 // goes too (RR-2466U1, see store.EntityWriter.DeleteFace).
-func (m *MemStore) deleteFace(_ context.Context, ref entity.Ref) (*store.DeleteResult, error) {
+func (m writer) DeleteFace(_ context.Context, ref entity.Ref) (*store.DeleteResult, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, store.ErrNotFound
 	}
@@ -890,7 +818,7 @@ func familySize(entities map[string]*entity.Entity, id string) int {
 // rekeyFamily moves every state of a family onto newID — clones to
 // avoid mutating stored objects — and returns the renamed states in
 // family order. Callers must hold m.mu.
-func (m *MemStore) rekeyFamily(family []famEntry, newID string) []*entity.Entity {
+func (m writer) rekeyFamily(family []famEntry, newID string) []*entity.Entity {
 	renamed := make([]*entity.Entity, 0, len(family))
 	for _, fe := range family {
 		r := fe.e.Clone()
@@ -906,7 +834,7 @@ func (m *MemStore) rekeyFamily(family []famEntry, newID string) []*entity.Entity
 	return renamed
 }
 
-func (m *MemStore) renameEntity(_ context.Context, oldID, newID string) (*store.RenameResult, error) {
+func (m writer) RenameFamily(_ context.Context, oldID, newID string) (*store.RenameResult, error) {
 	if err := validateID(newID); err != nil {
 		return nil, err
 	}
@@ -1006,14 +934,14 @@ func (m *MemStore) renameEntity(_ context.Context, oldID, newID string) (*store.
 			Face:       renamed.Face,
 		})
 	}
-	rewritten := rewriteMentions(m, oldID, newID)
+	rewritten := m.rewriteMentions(oldID, newID)
 
 	return &store.RenameResult{RelationsUpdated: relationsUpdated, MentionsRewritten: rewritten}, nil
 }
 
 // --- RelationReader ---
 
-func (m *MemStore) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
+func (m relationReads) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1021,7 +949,7 @@ func (m *MemStore) GetRelation(ctx context.Context, k entity.RelationKey) (*enti
 	r, ok := m.relations[key]
 	if !ok {
 		if store.RevealedFor(ctx, k.From, k.To) {
-			if hidden := revealedRelations(ctx, m, func(h *entity.Relation) bool {
+			if hidden := m.revealedRelations(ctx, func(h *entity.Relation) bool {
 				return h.Key() == key
 			}); len(hidden) > 0 {
 				return hidden[0], nil
@@ -1032,7 +960,7 @@ func (m *MemStore) GetRelation(ctx context.Context, k entity.RelationKey) (*enti
 	return r.Clone(), nil
 }
 
-func (m *MemStore) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
+func (m relationReads) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
 	m.mu.RLock()
 	match := storeutil.NewRelationMatcher(q)
 	snapshot := make([]*entity.Relation, 0)
@@ -1044,7 +972,7 @@ func (m *MemStore) ListRelations(ctx context.Context, q store.RelationQuery) ite
 		snapshot = append(snapshot, r.Clone())
 	}
 	if store.Reveals(ctx, q.EntityID) {
-		snapshot = append(snapshot, revealedRelations(ctx, m, match)...)
+		snapshot = append(snapshot, m.revealedRelations(ctx, match)...)
 	}
 	m.mu.RUnlock()
 
@@ -1057,7 +985,9 @@ func (m *MemStore) ListRelations(ctx context.Context, q store.RelationQuery) ite
 	}
 }
 
-func (m *MemStore) ListRelationsPage(_ context.Context, q store.RelationQuery) (store.Page[*entity.Relation], error) {
+func (m relationReads) ListRelationsPage(
+	_ context.Context, q store.RelationQuery,
+) (store.Page[*entity.Relation], error) {
 	cursorKey, err := storeutil.DecodeCursor(q.Cursor)
 	if err != nil {
 		return store.Page[*entity.Relation]{}, err
@@ -1080,7 +1010,7 @@ func (m *MemStore) ListRelationsPage(_ context.Context, q store.RelationQuery) (
 	return store.Page[*entity.Relation]{Items: items, NextCursor: keys.NextCursor}, nil
 }
 
-func (m *MemStore) CountRelations(_ context.Context, q store.RelationQuery) (int, error) {
+func (m relationReads) CountRelations(_ context.Context, q store.RelationQuery) (int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1096,7 +1026,7 @@ func (m *MemStore) CountRelations(_ context.Context, q store.RelationQuery) (int
 
 // --- RelationWriter ---
 
-func (m *MemStore) createRelation(
+func (m writer) CreateRelation(
 	_ context.Context, k entity.RelationKey, data *store.RelationData,
 ) (*entity.Relation, error) {
 	for _, id := range []string{k.From, k.To} {
@@ -1147,10 +1077,10 @@ func (m *MemStore) createRelation(
 	return r.Clone(), nil
 }
 
-// updateRelation writes the edge with EXACTLY this key, tail included. The
+// UpdateRelation writes the edge with EXACTLY this key, tail included. The
 // tail is part of a relation's identity, so addressing the wrong one updates
 // a different edge rather than failing (BUG-64MU2Q).
-func (m *MemStore) updateRelation(
+func (m writer) UpdateRelation(
 	_ context.Context, k entity.RelationKey, data store.RelationData,
 ) (*entity.Relation, error) {
 	if err := storeutil.ValidateProperties(data.Properties); err != nil {
@@ -1188,9 +1118,9 @@ func (m *MemStore) updateRelation(
 	return updated.Clone(), nil
 }
 
-// deleteRelation removes the edge with EXACTLY this key, tail included
+// DeleteRelation removes the edge with EXACTLY this key, tail included
 // (TKT-C1XUA8).
-func (m *MemStore) deleteRelation(_ context.Context, k entity.RelationKey) error {
+func (m writer) DeleteRelation(_ context.Context, k entity.RelationKey) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1218,7 +1148,7 @@ func attachmentKey(entityID, property, fileName string) string {
 	return entityID + "/" + property + "/" + fileName
 }
 
-func (m *MemStore) attachFile(_ context.Context, entityID, property, fileName string, r io.Reader) error {
+func (m writer) AttachFamilyFile(_ context.Context, entityID, property, fileName string, r io.Reader) error {
 	if err := validateProperty(property); err != nil {
 		return err
 	}
@@ -1256,7 +1186,9 @@ func (m *MemStore) attachFile(_ context.Context, entityID, property, fileName st
 	return nil
 }
 
-func (m *MemStore) ReadFamilyAttachment(_ context.Context, entityID, property, fileName string) (io.ReadCloser, error) {
+func (m attachmentReads) ReadFamilyAttachment(
+	_ context.Context, entityID, property, fileName string,
+) (io.ReadCloser, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1267,7 +1199,7 @@ func (m *MemStore) ReadFamilyAttachment(_ context.Context, entityID, property, f
 	return io.NopCloser(bytes.NewReader(a.data)), nil
 }
 
-func (m *MemStore) deleteAttachment(_ context.Context, entityID, property, fileName string) error {
+func (m writer) DeleteFamilyAttachment(_ context.Context, entityID, property, fileName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1279,7 +1211,7 @@ func (m *MemStore) deleteAttachment(_ context.Context, entityID, property, fileN
 	return nil
 }
 
-func (m *MemStore) ListFamilyAttachments(_ context.Context, entityID string) ([]store.AttachmentInfo, error) {
+func (m attachmentReads) ListFamilyAttachments(_ context.Context, entityID string) ([]store.AttachmentInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1304,7 +1236,7 @@ func (m *MemStore) ListFamilyAttachments(_ context.Context, entityID string) ([]
 
 // --- Watcher ---
 
-func (m *MemStore) Subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
+func (m lifecycle) Subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1326,7 +1258,7 @@ func (m *MemStore) Subscribe(bufSize int) (events <-chan store.Event, cancel fun
 
 // emit sends an event to all subscribers. Non-blocking: drops if full.
 // Must be called under mu.Lock.
-func (m *MemStore) emit(ev store.Event) {
+func (m *state) emit(ev store.Event) {
 	for _, ch := range m.subscribers {
 		select {
 		case ch <- ev:
@@ -1338,7 +1270,7 @@ func (m *MemStore) emit(ev store.Event) {
 
 // --- Lifecycle ---
 
-func (m *MemStore) Close() error {
+func (m lifecycle) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

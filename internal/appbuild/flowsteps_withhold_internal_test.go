@@ -67,9 +67,9 @@ func TestWithholdJobError(t *testing.T) {
 func TestNameSubjects_WithheldSubject(t *testing.T) {
 	c := &FlowControl{rows: blindRows{}}
 	runs := []flowview.Run{
-		{Flow: "onboarding", FlowLabel: "Onboarding", Subject: "PER-1", Title: "Onboarding for Ada"},
-		{Flow: "onboarding", FlowLabel: "Onboarding", Title: "Onboarding for Ada"},
-		{Flow: "signup", Subject: "PER-2", Title: "signup Bob"},
+		{FlowVersion: flowview.FlowVersion{Flow: "onboarding", FlowLabel: "Onboarding"}, Subject: "PER-1", Title: "Onboarding for Ada"},
+		{FlowVersion: flowview.FlowVersion{Flow: "onboarding", FlowLabel: "Onboarding"}, Title: "Onboarding for Ada"},
+		{FlowVersion: flowview.FlowVersion{Flow: "signup"}, Subject: "PER-2", Title: "signup Bob"},
 	}
 	require.NoError(t, c.nameSubjects(context.Background(), runs))
 	for i, want := range []string{"Onboarding", "Onboarding", "signup"} {

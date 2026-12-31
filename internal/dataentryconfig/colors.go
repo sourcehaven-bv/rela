@@ -349,11 +349,11 @@ func relativeLuminance(hex string) float64 {
 }
 
 // OperatorColors returns the project's `palette.colors`, nil without a palette.
-func (c *Config) OperatorColors() map[string]OperatorColor {
-	if c.Palette == nil {
+func (b *Branding) OperatorColors() map[string]OperatorColor {
+	if b.Palette == nil {
 		return nil
 	}
-	return c.Palette.Colors
+	return b.Palette.Colors
 }
 
 // validatePaletteConfig checks the project palette at load, so a bad hex or an

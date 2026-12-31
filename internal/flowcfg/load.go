@@ -102,7 +102,7 @@ func Parse(data []byte, meta *metamodel.Metamodel, policy *acl.Policy) (*Compile
 	}
 	l := &loader{meta: meta, policy: policy, c: &Compiled{flows: map[string]*Flow{}}}
 	l.flows(&raw.Flows)
-	l.outsideEditsNeedPolicy()
+	editLoader{l}.needPolicy()
 	if len(l.problems) > 0 {
 		sortProblems(l.problems)
 		return nil, &Error{Problems: l.problems}
@@ -213,18 +213,21 @@ func decodeNode(n *yaml.Node, out any) error {
 	return strictDecode(data, out)
 }
 
-// loader collects the problems of one load.
-//
-// It has a method per checked key, so each new key adds one. 40 → 42
-// (BUG-53GP5F5): `title:` and `failed_message:`.
-//
-//plimsoll:max-methods=42
-type loader struct {
-	meta     *metamodel.Metamodel
-	policy   *acl.Policy
-	c        *Compiled
+// report collects what one load refuses and warns about, and reads the
+// values that need nothing but a place to report a problem.
+type report struct {
 	problems []Problem
 	warnings []Problem
+}
+
+// loader compiles the flows of one load. It has a method per checked key;
+// the keys with a grammar of their own have a loader too: [jobLoader],
+// [outputLoader], [editLoader] and [templateCompiler].
+type loader struct {
+	report
+	meta   *metamodel.Metamodel
+	policy *acl.Policy
+	c      *Compiled
 	// stored marks a load of a run's stored declaration ([ParseFlow]). It
 	// skips `outside_edits:`: the rules always come from the current
 	// flows.yaml, so checking an old version's rules against today's
@@ -232,23 +235,23 @@ type loader struct {
 	stored bool
 }
 
-func (l *loader) add(key, msg string) {
-	l.problems = append(l.problems, Problem{Key: key, Message: msg})
+func (r *report) add(key, msg string) {
+	r.problems = append(r.problems, Problem{Key: key, Message: msg})
 }
-func (l *loader) warn(key, msg string) {
-	l.warnings = append(l.warnings, Problem{Key: key, Message: msg})
+func (r *report) warn(key, msg string) {
+	r.warnings = append(r.warnings, Problem{Key: key, Message: msg})
 }
 
 // mapping returns the key/value pairs of a mapping node in file order. A
 // zero node or a null is an empty mapping; any other kind is a problem at
 // key. yaml.v3 does not refuse a repeated key in a node it keeps whole, so
 // mapping does: the second declaration would otherwise shadow the first.
-func (l *loader) mapping(key string, n *yaml.Node) (keys []string, values []*yaml.Node, ok bool) {
+func (r *report) mapping(key string, n *yaml.Node) (keys []string, values []*yaml.Node, ok bool) {
 	switch {
 	case n.Kind == 0, n.Kind == yaml.ScalarNode && n.Tag == "!!null":
 		return nil, nil, true
 	case n.Kind != yaml.MappingNode:
-		l.add(key, "must be a mapping")
+		r.add(key, "must be a mapping")
 		return nil, nil, false
 	}
 	seen := map[string]bool{}
@@ -256,7 +259,7 @@ func (l *loader) mapping(key string, n *yaml.Node) (keys []string, values []*yam
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k := n.Content[i].Value
 		if seen[k] {
-			l.add(key+"."+k, "is declared twice")
+			r.add(key+"."+k, "is declared twice")
 			ok = false
 			continue
 		}
@@ -296,7 +299,7 @@ func (l *loader) flow(key, name string, n *yaml.Node) *Flow {
 		return nil
 	}
 	before := len(l.problems)
-	f := &Flow{name: name, label: raw.Label, index: map[string]int{}}
+	f := &Flow{name: name, label: raw.Label, stateGraph: stateGraph{index: map[string]int{}}}
 	if f.label == "" {
 		f.label = name
 	}
@@ -310,7 +313,7 @@ func (l *loader) flow(key, name string, n *yaml.Node) *Flow {
 	f.retention = l.retention(key+".retention", raw.Retention)
 	l.states(key, &raw, f)
 	if !l.stored {
-		f.outsideEdits = l.outsideEdits(key+".outside_edits", &raw.OutsideEdits, f)
+		f.outsideEdits = editLoader{l}.outsideEdits(key+".outside_edits", &raw.OutsideEdits, f)
 	}
 	f.starts = l.starts(key+".start", raw.Start, f.subject, f.perSubject)
 	f.manage = l.manage(key+".manage", raw.Manage)
@@ -396,20 +399,20 @@ func (l *loader) perSubject(key, raw string) PerSubject {
 }
 
 // period parses a period. An empty one is zero unless required.
-func (l *loader) period(key, raw string, required bool) flow.Period {
+func (r *report) period(key, raw string, required bool) flow.Period {
 	if raw == "" {
 		if required {
-			l.add(key, "is required")
+			r.add(key, "is required")
 		}
 		return flow.Period{}
 	}
 	p, err := flow.ParsePeriod(raw)
 	if err != nil {
-		l.add(key, err.Error())
+		r.add(key, err.Error())
 		return flow.Period{}
 	}
 	if d, fixed := p.Fixed(); fixed && d < flow.MinTimer {
-		l.add(key, fmt.Sprintf("is shorter than %s", flow.MinTimer))
+		r.add(key, fmt.Sprintf("is shorter than %s", flow.MinTimer))
 	}
 	return p
 }

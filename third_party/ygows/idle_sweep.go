@@ -189,7 +189,7 @@ func (s *Server) deferEagerReap(name string, rm *room) {
 // handToCaller leaves the eager eviction of an empty room a caller or an
 // OnLastPeer is inside to the last of them out, since no sweeper would come
 // back for it; rm.mu must be held.
-func (s *Server) handToCaller(rm *room) {
+func (s *IdleOptions) handToCaller(rm *room) {
 	if s.RoomIdleTimeout <= 0 && len(rm.peers) == 0 && (rm.inflight > 0 || rm.lastPeerHooks > 0) {
 		rm.evictPending = true
 	}

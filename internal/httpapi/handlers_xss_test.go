@@ -24,7 +24,7 @@ func renderHelpString(
 ) string {
 	t.Helper()
 	var buf bytes.Buffer
-	(&App{}).renderHelpContent(&buf, entityDesc, props, outgoing, incoming, enums)
+	entityHelpHandler{}.renderHelpContent(&buf, entityDesc, props, outgoing, incoming, enums)
 	return buf.String()
 }
 

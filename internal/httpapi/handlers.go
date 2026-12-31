@@ -61,6 +61,11 @@ type TransitionHelp struct {
 	Help htmltemplate.HTML
 }
 
+// entityHelpHandler serves the schema documentation of an entity type.
+type entityHelpHandler struct {
+	schema func() *Schema
+}
+
 // handleEntityHelp returns HTML fragment with documentation for an entity type.
 // GET /api/help/{entityType}
 //
@@ -70,14 +75,14 @@ type TransitionHelp struct {
 // read-gated, re-decide this.
 //
 //archplan:auth=required reason="schema help text"
-func (a *App) handleEntityHelp(w http.ResponseWriter, r *http.Request) {
+func (h entityHelpHandler) handleEntityHelp(w http.ResponseWriter, r *http.Request) {
 	entityType := strings.TrimPrefix(r.URL.Path, "/api/help/")
 	if entityType == "" {
 		http.Error(w, "entity type required", http.StatusBadRequest)
 		return
 	}
 
-	s := a.State()
+	s := h.schema()
 	entDef, ok := s.Meta.GetEntityDef(entityType)
 	if !ok {
 		http.NotFound(w, r)
@@ -98,8 +103,8 @@ func (a *App) handleEntityHelp(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.SortFunc(props, func(a, b PropertyHelp) int { return cmp.Compare(a.Name, b.Name) })
 
-	outgoingRels := a.gatherRelations(s.Meta, entityType, true)
-	incomingRels := a.gatherRelations(s.Meta, entityType, false)
+	outgoingRels := h.gatherRelations(s.Meta, entityType, true)
+	incomingRels := h.gatherRelations(s.Meta, entityType, false)
 
 	enums := gatherEnumHelp(s.Meta, entDef)
 
@@ -109,7 +114,7 @@ func (a *App) handleEntityHelp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	a.renderHelpContent(w, entityDesc, props, outgoingRels, incomingRels, enums)
+	h.renderHelpContent(w, entityDesc, props, outgoingRels, incomingRels, enums)
 }
 
 // gatherEnumHelp collects per-value descriptions and lifecycle transitions for
@@ -254,7 +259,7 @@ var _ = htmltemplate.Must(helpContentTemplate.New("relName").
 // renderHelpContent generates HTML for entity help content. It takes an
 // io.Writer (not http.ResponseWriter) because it only ever writes the body —
 // which also lets the escaping contract be tested against a buffer.
-func (a *App) renderHelpContent(
+func (entityHelpHandler) renderHelpContent(
 	w io.Writer, entityDesc htmltemplate.HTML, props []PropertyHelp,
 	outgoingRels, incomingRels []RelationHelp, enums []EnumHelp,
 ) {
@@ -282,7 +287,7 @@ func enumStateDiagram(e EnumHelp) string {
 // gatherRelations collects relation documentation for an entity type.
 // If outgoing is true, gathers relations where entityType is in "from";
 // otherwise gathers relations where entityType is in "to".
-func (a *App) gatherRelations(meta *metamodel.Metamodel, entityType string, outgoing bool) []RelationHelp {
+func (entityHelpHandler) gatherRelations(meta *metamodel.Metamodel, entityType string, outgoing bool) []RelationHelp {
 	rels := make([]RelationHelp, 0, len(meta.Relations))
 	for name, rel := range meta.Relations {
 		var matchTypes, targetTypes []string

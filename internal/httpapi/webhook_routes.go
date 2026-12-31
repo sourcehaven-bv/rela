@@ -60,10 +60,9 @@ type webhookResult struct {
 }
 
 // webhookRouter owns the declarative-webhook pipeline. It is a focused type
-// rather than a cluster of methods on App for the reason AGENTS.md gives: App
-// is at its plimsoll method load line, and seven more handler methods there
-// would be seven more things reaching into one struct's fields. This holds the
-// three collaborators the pipeline actually needs.
+// rather than a cluster of methods on App so that seven handler methods do
+// not each reach into App's fields. This holds the three collaborators the
+// pipeline actually needs.
 //
 // The fields are live accessors, not snapshots, because app.yaml is
 // reloadable and the store/manager are swapped on rebind — capturing them at

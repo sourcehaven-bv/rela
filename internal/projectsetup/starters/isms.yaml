@@ -1,0 +1,35 @@
+version: "1.0"
+types:
+  lifecycle:
+    values: [draft, active, archived]
+    default: draft
+    initial: draft
+    transitions:
+      - { from: draft, to: active, label: Activate }
+      - { from: active, to: archived, label: Archive }
+      - { from: archived, to: active, label: Reopen }
+entities:
+  risk:
+    label: Risk
+    plural: risks
+    id_prefix: "RISK-"
+    id_type: sequential
+    display: title
+    properties:
+      title: { type: string, required: true }
+      status: { type: lifecycle }
+      impact: { type: string }
+  control:
+    label: Control
+    plural: controls
+    id_prefix: "CONTROL-"
+    id_type: sequential
+    display: name
+    properties:
+      name: { type: string, required: true }
+relations:
+  mitigated-by:
+    label: mitigated by
+    inverse: risks
+    from: [risk]
+    to: [control]

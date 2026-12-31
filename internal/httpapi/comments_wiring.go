@@ -15,10 +15,10 @@ import (
 
 // commentsHandler owns the commentary routes.
 //
-// Extracted from App (the exportHandler pattern, TKT-JF5JI8) to keep App under
-// its plimsoll method load line. It closes over the swappable collaborators
-// rather than capturing their values, so a metamodel live-reload or an ACL swap
-// is picked up without rebuilding the handler.
+// Extracted from App (the exportHandler pattern, TKT-JF5JI8) to keep App
+// small. It closes over the swappable collaborators rather than capturing
+// their values, so a metamodel live-reload or an ACL swap is picked up
+// without rebuilding the handler.
 type commentsHandler struct {
 	// svc is nil when the project declares no enabled `comments:` block. Nil IS
 	// the "feature absent" signal: the routes 404 and no storage is touched.

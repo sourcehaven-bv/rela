@@ -28,7 +28,7 @@ import (
 // the UPDATE would rewrite it to itself, which is a no-op that would otherwise
 // inflate the reported row count and diverge from the fallback, where such an
 // edge is skipped outright.
-func (s *Store) SwapRelationEndpoints(ctx context.Context, relType string) (int, error) {
+func (s relationWriter) SwapRelationEndpoints(ctx context.Context, relType string) (int, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -86,7 +86,7 @@ func (s *Store) SwapRelationEndpoints(ctx context.Context, relType string) (int,
 	}
 
 	for _, r := range oldTriples {
-		if err := s.writeRelationTombstone(ctx, tx, r.From, r.FromFace, r.Type, r.To); err != nil {
+		if err := writeRelationTombstone(ctx, tx, r.From, r.FromFace, r.Type, r.To); err != nil {
 			return 0, err
 		}
 	}

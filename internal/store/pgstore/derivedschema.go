@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -230,7 +231,7 @@ func queryIndexName(entityType string, properties []string) string {
 // `rela db reconcile`. (Re-reconciling on reload is a deliberate future
 // extension — it needs its own debounce/lock policy for issuing DDL off a file
 // watcher.)
-func (s *Store) Reconcile(
+func (s derivedSchema) Reconcile(
 	ctx context.Context, desired []store.DerivedObjectSpec, opts store.ReconcileOptions,
 ) ([]store.DerivedObjectOutcome, error) {
 	pool, ok := unwrapDB(s.db).(*pgxpool.Pool)
@@ -750,20 +751,36 @@ func uniqueViolators(
 // store-open. It is published via an atomic face and is safe to call
 // concurrently with writes (a metamodel reload could re-publish here), but the
 // current wiring does NOT re-invoke it on a live schema reload — see
-// [Store.Reconcile]'s note on boot-only reconciliation. Passing nil clears it
+// the note on boot-only reconciliation at [derivedSchema.Reconcile]. Passing nil clears it
 // (a violation then degrades to a property-less UniquePropertyError).
-func (s *Store) SetUniqueSpecProvider(specs []store.DerivedObjectSpec) {
+func (s derivedSchema) SetUniqueSpecProvider(specs []store.DerivedObjectSpec) {
+	s.uniqueSpecs.set(specs)
+}
+
+// uniqueSpecs holds the current metamodel's (type, property) unique pairs.
+// The write path uses it to map a derived-unique-index violation (SQLSTATE
+// 23505 on a rela_derived_uniq__* index) back to the property name.
+//
+// The zero value holds none: violations then degrade to a property-less
+// UniquePropertyError (still a conflict), never a panic. The atomic pointer
+// lets a metamodel reload swap the pairs without a lock, and the concurrent
+// write path never sees a torn value.
+type uniqueSpecs struct {
+	published atomic.Pointer[[]store.DerivedObjectSpec]
+}
+
+func (u *uniqueSpecs) set(specs []store.DerivedObjectSpec) {
 	if specs == nil {
-		s.uniqueSpecs.Store(nil)
+		u.published.Store(nil)
 		return
 	}
 	cp := append([]store.DerivedObjectSpec(nil), specs...)
-	s.uniqueSpecs.Store(&cp)
+	u.published.Store(&cp)
 }
 
-// currentUniqueSpecs returns the last-published unique pairs (nil if none).
-func (s *Store) currentUniqueSpecs() []store.DerivedObjectSpec {
-	if p := s.uniqueSpecs.Load(); p != nil {
+// current returns the last-published unique pairs (nil if none).
+func (u *uniqueSpecs) current() []store.DerivedObjectSpec {
+	if p := u.published.Load(); p != nil {
 		return *p
 	}
 	return nil
@@ -780,12 +797,12 @@ func (s *Store) currentUniqueSpecs() []store.DerivedObjectSpec {
 // property-less UniquePropertyError (still a conflict), never a 500 or a
 // misattributed property (RR-B5Y6DZ). The raw pgErr.Detail — which echoes the
 // colliding VALUE — is never propagated (enumeration-oracle, RR-3NB0P9).
-func (s *Store) mapConflict(err error) error {
+func (u *uniqueSpecs) mapConflict(err error) error {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
 		return err
 	}
-	return mapUniqueViolation(pgErr.ConstraintName, s.currentUniqueSpecs())
+	return mapUniqueViolation(pgErr.ConstraintName, u.current())
 }
 
 // mapUniqueViolation classifies a 23505's constraint name. See mapConflict.

@@ -103,10 +103,12 @@ func newRelationRuleManager(t *testing.T, st store.Store, a acl.ACL) *entitymana
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{},
 		ACL: a, Transitions: transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		FieldGate: entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -312,7 +312,7 @@ func relationPlanner(t *testing.T, svc *appbuild.Services) *entitymanager.Change
 		Store: svc.Store(), Meta: svc.Meta(), Templater: svc.Templater(), Audit: audit.Nop{}, ACL: svc.ACL(),
 		FieldGate: gate, Transitions: machines,
 		AnchorGuard: entitymanager.NopAnchorGuard{}, ReservedIDs: noReservedIDs{},
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: visible,
+		Copies: entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: visible},
 	})
 	if err != nil {
 		t.Fatal(err)

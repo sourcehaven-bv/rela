@@ -64,7 +64,7 @@ func TestHandleAnalyzeCardinality_CountErrorFailsTheToolCall(t *testing.T) {
 
 	deps := newTestDeps(t, meta, st)
 	countErr := errors.New("backend down")
-	deps.Store = newFailingCountReader(t, deps.Store, countErr)
+	deps.Reads.Store = newFailingCountReader(t, deps.Reads.Store, countErr)
 
 	srv := &Server{logger: slog.New(slog.DiscardHandler)}
 	setDeps(srv, deps)
@@ -108,7 +108,7 @@ func TestHandleAnalyzeCardinality_TruncatedScanFails(t *testing.T) {
 	}
 
 	deps := newTestDeps(t, meta, st)
-	deps.Store = newFailingListReader(t, deps.Store, errors.New("scan interrupted"))
+	deps.Reads.Store = newFailingListReader(t, deps.Reads.Store, errors.New("scan interrupted"))
 
 	srv := &Server{logger: slog.New(slog.DiscardHandler)}
 	setDeps(srv, deps)

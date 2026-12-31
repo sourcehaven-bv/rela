@@ -395,7 +395,7 @@ func (c *scopeClears) prepass(ctx context.Context, m *Manager, adds, removes []e
 	for i, r := range clears {
 		keys[i] = r.Identity()
 	}
-	ids, err := lineageIDs(ctx, m.deps.RelationVersionRecorder, keys)
+	ids, err := lineageIDs(ctx, m.deps.Observers.RelationVersions, keys)
 	if err != nil {
 		return err
 	}

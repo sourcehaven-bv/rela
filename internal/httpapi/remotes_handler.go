@@ -139,8 +139,7 @@ type remotesHandler struct {
 }
 
 // SetRemotes installs the remote-sync service. Call it before
-// [App.NewRouter]. It is a package function because App is at its plimsoll
-// method cap.
+// [App.NewRouter]. It is a package function to keep App small.
 //
 // Nil: rejected for a and svc; a nil is a wiring bug.
 func SetRemotes(a *App, svc RemoteService) error {

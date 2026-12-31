@@ -30,7 +30,7 @@ import (
 // watch, the watch replays each target as the caller and compares a digest of
 // the gated result. It is unrelated to the file watcher in [Deps.Watcher].
 //
-// Hidden writes cannot end a wait: every replay reads through [Deps.Store],
+// Hidden writes cannot end a wait: every replay reads through [ReadDeps.Store],
 // so a hidden entity reads as not found before and after its writes. That is
 // also why search_entities is not watchable — its ranking uses index-wide
 // term statistics, so a hidden write can reorder visible hits. Replays run

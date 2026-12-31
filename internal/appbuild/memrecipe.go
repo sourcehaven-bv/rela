@@ -44,7 +44,7 @@ import (
 // Search ranking is therefore LinearSearch's, which differs from bleve and
 // the database backends.
 //
-// [Services.FS] returns the MemFS, not the project directory. Code that needs
+// Services.FS returns the MemFS, not the project directory. Code that needs
 // the operator files reads them through the config loader instead.
 //
 // Every call runs a full [prepare] and [assemble], so each world gets its own

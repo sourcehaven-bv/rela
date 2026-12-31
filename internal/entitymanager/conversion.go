@@ -230,7 +230,7 @@ func (c *Converter) Convert(ctx context.Context, req ConversionRequest) (*Conver
 	if checkErr := pre.requireCommittable(req); checkErr != nil {
 		return nil, checkErr
 	}
-	lineage, err := lineageIDs(ctx, m.deps.RelationVersionRecorder, pre.removedKeys())
+	lineage, err := lineageIDs(ctx, m.deps.Observers.RelationVersions, pre.removedKeys())
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +312,7 @@ func conversionRequiredFields(
 	}
 	var required []string
 	for key, property := range target.Properties {
-		if !property.Required || property.Computed != "" {
+		if !property.Required || property.IsDerived() {
 			continue
 		}
 		for _, source := range family {

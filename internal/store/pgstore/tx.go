@@ -20,7 +20,7 @@ import (
 // methods run unchanged, their per-write Begin/Commit becoming
 // savepoints, and their pg_notify calls deferring to the outer commit
 // natively. In-process observer/subscriber notifications are buffered
-// on the view (see Store.txPending) and replayed against the parent
+// on the view (see session.txPending) and replayed against the parent
 // store only after the outer commit — a subscriber must never observe
 // a write that later rolls back. An error from fn rolls the whole
 // transaction back: no rows, no NOTIFYs, no events.
@@ -48,18 +48,35 @@ const writeAdvisoryLockKey int64 = 0x52_45_4c_57
 // be shared across goroutines — see the store.Transactor contract), so
 // it needs no locking.
 type txPending struct {
-	notes []func(*Store)
+	notes []func(*hub)
 }
 
-func (p *txPending) add(n func(*Store)) {
+func (p *txPending) add(n func(*hub)) {
 	p.notes = append(p.notes, n)
 }
 
 // Tx implements store.Transactor. See the notes above for the pgstore
 // mechanics; the behavioral contract is on store.Transactor.
 func (s *Store) Tx(ctx context.Context, fn func(store.Store) error) error {
-	if s.txPending != nil {
-		return fn(s) // nested Tx on the view joins the open transaction
+	return s.inTx(ctx, func(_ context.Context, view *session) error {
+		if view == s.session {
+			return fn(s)
+		}
+		return fn(newStore(view))
+	})
+}
+
+// inTx runs fn on a session bound to one transaction, joining the open one
+// when s is already inside it. The notes above describe the mechanics.
+//
+// fn gets a ctx marked with [store.ContextInTx], so a version tag write made
+// from it is refused rather than run outside the transaction.
+//
+// The view gets an empty hub and no unique specs. Its notifications are
+// replayed on the hub of s, so the view itself never delivers one.
+func (s *session) inTx(ctx context.Context, fn func(context.Context, *session) error) error {
+	if s.inTransaction() {
+		return fn(store.ContextInTx(ctx), s) // nested Tx on the view joins the open transaction
 	}
 
 	tx, err := s.db.Begin(ctx)
@@ -75,23 +92,23 @@ func (s *Store) Tx(ctx context.Context, fn func(store.Store) error) error {
 	}
 
 	pending := &txPending{}
-	view := &Store{
-		db:       tx,
-		originID: s.originID,
-		schema:   s.schema,
-		// observers are deliberately NOT carried — see txPending.
-		subscribers: make(map[int]chan store.Event),
+	view := &session{
+		db:          tx,
+		originID:    s.originID,
+		schema:      s.schema,
+		hub:         newHub(),
+		uniqueSpecs: &uniqueSpecs{},
 		txPending:   pending,
 		blobs:       s.blobs,
 	}
-	if err := fn(view); err != nil {
+	if err := fn(store.ContextInTx(ctx), view); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	for _, n := range pending.notes {
-		n(s)
+		n(s.hub)
 	}
 	return nil
 }

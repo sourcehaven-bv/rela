@@ -363,7 +363,7 @@ func (c *TaskItemConverter) visibleTaskItemSource(
 // copy reader, or one that bypasses the ACL, sees the stored row.
 func (c *TaskItemConverter) seenTaskItemSource(ctx context.Context, source *entity.Entity) (*entity.Entity, error) {
 	m := c.m
-	reader := m.deps.CopyVisibility
+	reader := m.deps.Copies.Visibility
 	if reader == nil || m.bypassACL || m.cascadeWrite {
 		return source, nil
 	}
@@ -613,7 +613,7 @@ func (c *TaskItemConverter) requiredFields(
 	target, _ := m.deps.Meta.GetEntityDef(d.To)
 	var required []string
 	for key, property := range target.Properties {
-		if !property.Required || property.Computed != "" {
+		if !property.Required || property.IsDerived() {
 			continue
 		}
 		if value, ok := candidate.Properties[key]; !ok || metamodel.IsEmptyValue(value) {

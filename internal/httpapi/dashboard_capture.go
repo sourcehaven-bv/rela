@@ -22,8 +22,7 @@ var errCardNotCapturable = errors.New("card cannot be captured")
 type CardFigureSource struct{ app *App }
 
 // CardFigures returns the card figure source over a. It is a package
-// function rather than an App method because App is at its plimsoll load
-// line.
+// function rather than an App method to keep App small.
 //
 // Nil: rejected, since a source without an App could compute nothing.
 func CardFigures(a *App) (CardFigureSource, error) {

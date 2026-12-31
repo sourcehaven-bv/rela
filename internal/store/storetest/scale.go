@@ -39,7 +39,7 @@ const (
 // returns the large cost so the caller can pin it.
 //
 // measure builds the fixture with n padding rows, runs the operation once
-// and returns its cost plus a detail string ([Counting.String] fits) for the
+// and returns its cost plus a detail string ([Counting] prints one) for the
 // failure message. The operation's output must not depend on n.
 //
 // [Counting] sees the rows the store returns, not the rows a backend scans

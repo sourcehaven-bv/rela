@@ -27,7 +27,7 @@ func newCopyFieldGateManager(t *testing.T, gate entitymanager.FieldWriteGate) (*
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(), FieldGate: gate,
-		CopyGuard: allowGuard{allow: true}, CopyReadGate: entitymanager.AllowAllCopyReadGate{},
+		Copies:      entitymanager.CopyDeps{Guard: allowGuard{allow: true}, ReadGate: entitymanager.AllowAllCopyReadGate{}},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

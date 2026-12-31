@@ -14,9 +14,12 @@ import (
 // ConfigCmd shows how the project's configuration is built from its steps
 // (FEAT-39K5JBN). Every subcommand only reads.
 type ConfigCmd struct {
-	Steps ConfigStepsCmd `cmd:"" help:"List the steps that build the configuration, with what each changed."`
-	Diff  ConfigDiffCmd  `cmd:"" help:"List the changes one step made, classified editable, locked or protective."`
-	Blame ConfigBlameCmd `cmd:"" help:"List the steps that wrote a path, in order. Path: <file>:<path> or a bare path."`
+	References ConfigReferencesCmd `cmd:"" help:"Trace direct configuration references to a property."`
+	Impact     ConfigImpactCmd     `cmd:"" help:"Show configuration dependencies for each property of a type."`
+	Unused     ConfigUnusedCmd     `cmd:"" help:"List properties with no known references in the inspected configuration."`
+	Steps      ConfigStepsCmd      `cmd:"" help:"List the steps that build the configuration, with what each changed."`
+	Diff       ConfigDiffCmd       `cmd:"" help:"List the changes one step made, classified editable, locked or protective."`
+	Blame      ConfigBlameCmd      `cmd:"" help:"List the steps that wrote a path, in order. Path: <file>:<path> or a bare path."`
 }
 
 // ConfigStepsCmd is `rela config steps`.

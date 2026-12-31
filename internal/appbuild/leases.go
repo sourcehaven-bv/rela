@@ -185,7 +185,7 @@ func WatchLeases(ctx context.Context, s *Services) <-chan struct{} {
 }
 
 // Leases returns the advisory lease service of s. It is a package function
-// rather than a method because [Services] is at its plimsoll cap.
+// rather than a method to keep Services small.
 //
 // Nil: returned only for a Services built by [NewFromCollaborators]; every
 // assembled build has a backend.

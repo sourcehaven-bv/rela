@@ -182,8 +182,8 @@ func newConversionFixture(t *testing.T, opts conversionOptions) conversionFixtur
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: managed, Meta: meta, Templater: nopTemplater{}, Audit: auditor, ACL: gate,
 		Transitions: transitions, FieldGate: fields,
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: visibility,
-		AliasRewriter: hooks, VersionRecorder: hooks, RelationVersionRecorder: hooks,
+		Copies:      entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: visibility},
+		Observers:   entitymanager.WriteObservers{Aliases: hooks, Versions: hooks, RelationVersions: hooks},
 		AnchorGuard: guard, TxHooks: entitymanager.TxHooks{RenameGuard: opts.renameGuard},
 	})
 	if err != nil {

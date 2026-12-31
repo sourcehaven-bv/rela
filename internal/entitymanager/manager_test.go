@@ -203,8 +203,8 @@ func newManager(t *testing.T, automations []triggers.Rule) (*entitymanager.Manag
 		if rerr != nil {
 			t.Fatalf("autocascade.New: %v", rerr)
 		}
-		deps.Automations = engine
-		deps.Cascade = runner
+		deps.Automation.Engine = engine
+		deps.Automation.Cascade = runner
 	}
 	mgr, err := entitymanager.New(deps)
 	if err != nil {
@@ -284,8 +284,8 @@ func TestNew_RejectsInvalidDeps(t *testing.T) {
 		{"RejectsNilTransitions", func(d *entitymanager.Deps) { d.Transitions = nil }, "Transitions"},
 		{
 			name:    "RejectsAutomationsWithoutCascade",
-			mutate:  func(d *entitymanager.Deps) { d.Automations = triggers.NewEngine(nil) },
-			wantErr: "Automations and Cascade",
+			mutate:  func(d *entitymanager.Deps) { d.Automation.Engine = triggers.NewEngine(nil) },
+			wantErr: "Automation.Engine and Automation.Cascade",
 		},
 	}
 	for _, tc := range tests {
@@ -636,17 +636,19 @@ func TestCreate_PassesManagerAsMutator(t *testing.T) {
 		t.Fatalf("autocascade.New: %v", err)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:        cs,
-		Meta:         parseMeta(t),
-		Templater:    nopTemplater{},
-		Audit:        audit.Nop{},
-		ACL:          acl.NopACL{},
-		Transitions:  transitions.NoTransitions(),
-		FieldGate:    entitymanager.AllowAllFieldGate{},
-		Automations:  engine,
-		Cascade:      runner,
-		ScriptRunner: scripts,
-		AnchorGuard:  entitymanager.NopAnchorGuard{},
+		Store:       cs,
+		Meta:        parseMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Automation: entitymanager.AutomationDeps{
+			Engine:  engine,
+			Cascade: runner,
+			Scripts: scripts,
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

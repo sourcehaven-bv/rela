@@ -7,6 +7,7 @@ package websocket
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 
 	"github.com/Sourcehaven-BV/rela/third_party/ygows/internal/relaylane"
@@ -33,6 +34,7 @@ type clusterRelay interface {
 type relayRoomLane struct {
 	lane *relaylane.Lane
 	done chan struct{}
+	log  func() *slog.Logger // Server.log (rela fork)
 }
 
 // relayOriginSentinel is the concrete type of the origin value AttachRelay
@@ -62,7 +64,7 @@ type relayOriginSentinel struct{ _ byte }
 
 // relayState is the whole attach handshake, published as one value.
 //
-// These four fields are read without a lock from every relay path — room
+// These fields are read without a lock from every relay path — room
 // creation, the lane workers, teardown, Inject — so they cannot live as
 // separate fields: AttachRelay's writes would race those reads, and a reader
 // could see a half-built attach (a committed relay with a nil sentinel). One
@@ -74,6 +76,7 @@ type relayState struct {
 	sentinel *relayOriginSentinel
 	ctx      context.Context
 	cancel   context.CancelFunc
+	log      func() *slog.Logger // Server.log (rela fork)
 
 	// attached is closed when Start returns, however it returned. The state
 	// is published before Start is called, so a room created in that window
@@ -256,6 +259,7 @@ func (s *Server) AttachRelay(r cluster.Relay) error {
 		sentinel: &relayOriginSentinel{},
 		ctx:      ctx,
 		cancel:   cancel,
+		log:      s.log,
 		attached: make(chan struct{}),
 	}
 	s.relayAttach.Store(st)
@@ -318,7 +322,7 @@ func (s *Server) AttachRelay(r cluster.Relay) error {
 // nothing to unsubscribe it. It is not left to this function: the registrar
 // re-reads the attach after storing and undoes itself, so the two orderings
 // meet in detachRelayRoom, which is idempotent.
-func (s *Server) detachRelayRooms() {
+func (s *roomRegistry) detachRelayRooms() {
 	s.rmu.RLock()
 	rooms := make([]*room, 0, len(s.rooms))
 	for _, r := range s.rooms {
@@ -392,7 +396,7 @@ func detachRelayRoom(r *room) {
 // runs first "wins" the delete/replace and is the one that closes that
 // lane's done; the other observes the map entry no longer matches and skips
 // closing (avoiding a double-close panic).
-func (s *Server) ensureRelayLane(st *relayState, room string) *relayRoomLane {
+func (s *relayOutbound) ensureRelayLane(st *relayState, room string) *relayRoomLane {
 	s.relayLanesMu.Lock()
 	// Checked under this lock, against the caller's own attach: a lane for
 	// an attach that has since been rolled back (or replaced by a retry)
@@ -404,7 +408,7 @@ func (s *Server) ensureRelayLane(st *relayState, room string) *relayRoomLane {
 		return nil // no relay attached, or not this one any more
 	}
 	prev, hadPrev := s.relayLanes[room]
-	l := &relayRoomLane{lane: relaylane.New(0), done: make(chan struct{})}
+	l := &relayRoomLane{lane: relaylane.New(0), done: make(chan struct{}), log: st.log}
 	s.relayLanes[room] = l
 	// Register the worker on relayWG INSIDE the locked section: Shutdown's
 	// retireRelayLanes sets s.relayLanes to nil under this same mutex before
@@ -460,7 +464,7 @@ func (s *Server) ensureRelayLane(st *relayState, room string) *relayRoomLane {
 // cluster/redis's Relay (see its `retired` field doc) and is not solvable
 // without either blocking this lookup against teardown or keeping every
 // retired lane around forever.
-func (s *Server) relayLaneFor(room string) *relayRoomLane {
+func (s *relayOutbound) relayLaneFor(room string) *relayRoomLane {
 	s.relayLanesMu.RLock()
 	defer s.relayLanesMu.RUnlock()
 	return s.relayLanes[room]
@@ -484,7 +488,7 @@ func (s *Server) relayLaneFor(room string) *relayRoomLane {
 // successor lane's worker CAN call relay.Publish for the same room name at
 // the same time — that is a different, deliberately accepted overlap between
 // two distinct lanes, not a violation of this one.
-func (s *Server) relayLaneWorker(ctx context.Context, room string, l *relayRoomLane) {
+func (s *relayOutbound) relayLaneWorker(ctx context.Context, room string, l *relayRoomLane) {
 	defer s.relayWG.Done()
 	for {
 		select {
@@ -510,7 +514,7 @@ func (s *Server) relayLaneWorker(ctx context.Context, room string, l *relayRoomL
 // discardRelayLane empties l without publishing, counting every abandoned
 // payload in relayDropped so the loss is visible in RelayStats(). Only called
 // once the relay context is cancelled — publishing is no longer possible.
-func (s *Server) discardRelayLane(room string, l *relayRoomLane) {
+func (s *relayOutbound) discardRelayLane(room string, l *relayRoomLane) {
 	n := 0
 	for {
 		if _, ok := l.lane.TakeSync(); ok {
@@ -525,7 +529,7 @@ func (s *Server) discardRelayLane(room string, l *relayRoomLane) {
 	}
 	if n > 0 {
 		s.relayDropped.Add(uint64(n))
-		s.log().Warn("relay outbound: shutdown discarded undeliverable backlog",
+		l.log().Warn("relay outbound: shutdown discarded undeliverable backlog",
 			"room", room, "payloads", n)
 	}
 }
@@ -551,7 +555,7 @@ func (s *Server) discardRelayLane(room string, l *relayRoomLane) {
 // installed against an attach that is going away (see ensureRelayLane).
 // Shutdown passes false: the relay stays attached, its context is what stops
 // delivery.
-func (s *Server) retireRelayLanes(detach bool) {
+func (s *relayOutbound) retireRelayLanes(detach bool) {
 	s.relayLanesMu.Lock()
 	if detach {
 		s.relayAttach.Store(nil)
@@ -570,7 +574,7 @@ func (s *Server) retireRelayLanes(detach bool) {
 	}
 }
 
-func (s *Server) drainRelayLane(ctx context.Context, room string, l *relayRoomLane) {
+func (s *relayOutbound) drainRelayLane(ctx context.Context, room string, l *relayRoomLane) {
 	for {
 		if data, ok := l.lane.TakeSync(); ok {
 			s.publishRelay(ctx, room, cluster.KindSync, data)
@@ -584,7 +588,7 @@ func (s *Server) drainRelayLane(ctx context.Context, room string, l *relayRoomLa
 	}
 }
 
-func (s *Server) publishRelay(ctx context.Context, room string, kind cluster.Kind, data []byte) {
+func (s *relayOutbound) publishRelay(ctx context.Context, room string, kind cluster.Kind, data []byte) {
 	st := s.relayAttach.Load()
 	if st == nil {
 		// The attach was undone (a failed Start) while this lane still held
@@ -618,7 +622,7 @@ func (s *Server) publishRelay(ctx context.Context, room string, kind cluster.Kin
 		// room never performs, so "logged but uncounted" would be exactly
 		// the silent divergence RelayStats.Dropped exists to surface.
 		s.relayDropped.Add(1)
-		s.log().Warn("relay publish failed", "room", room, "kind", kind, "err", err)
+		st.log().Warn("relay publish failed", "room", room, "kind", kind, "err", err)
 	}
 }
 
@@ -658,7 +662,7 @@ func (s *Server) publishRelay(ctx context.Context, room string, kind cluster.Kin
 // totals go backwards. Mirrors cluster/redis's stopWorker (see its own doc
 // for the identical reasoning and the one narrow, accepted race this leaves —
 // RelayStats' doc in cluster.go has the outbound-side restatement).
-func (s *Server) stopRelayLane(room string, l *relayRoomLane) {
+func (s *relayOutbound) stopRelayLane(room string, l *relayRoomLane) {
 	if l == nil {
 		return // no relay was attached for this room instance
 	}
@@ -947,7 +951,7 @@ type RelayStats struct {
 // that nests INSIDE another lock anymore except relayLanesMu wrapping a
 // non-blocking atomic read — no cycle, hence no deadlock, and no more
 // cross-room stall either.
-func (s *Server) RelayStats() RelayStats {
+func (s *relayOutbound) RelayStats() RelayStats {
 	s.relayLanesMu.RLock()
 	defer s.relayLanesMu.RUnlock()
 
@@ -1020,20 +1024,12 @@ func (s *Server) teardownRelayRoom(r *room, name string) {
 	}
 }
 
-// Inject applies a remote change delivered by the relay. It satisfies
-// cluster.Sink. KindSync updates are applied to the room's doc with the relay
-// sentinel origin (so the local doc.OnUpdate observer does NOT re-publish them)
-// and rebroadcast to local peers via BroadcastUpdate, unless the room already
-// held all of the update. KindAwareness updates are merged into the room's
-// awareness with the sentinel origin; the awareness fan-out to peers is driven
-// by the awareness OnUpdate path the server already runs for local peers — but
-// inbound merges fire OnUpdate with the sentinel origin, which the relay
-// observer drops, so we additionally fan the awareness update out to local
-// peers here.
-//
-// Inject auto-creates the room if it is not yet resident, so a node that has no
-// local peers for a room still materialises the converged state (matching how a
-// fresh peer would receive it via sync step-2 once it connects).
+// Inject applies a remote change for cluster.Sink, creating the room if needed.
+// The relay sentinel keeps observers from publishing the change back to the relay.
+// KindSync broadcasts a new update to local peers. On partial failure it sends
+// only what the room kept, even if that exceeds MaxUpdateBytes.
+// KindAwareness merges remote awareness and explicitly fans it out to local
+// peers because the relay observer ignores the sentinel.
 func (s *Server) Inject(ctx context.Context, in cluster.Inbound) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1060,9 +1056,15 @@ func (s *Server) Inject(ctx context.Context, in cluster.Inbound) error {
 		rm.clearIdle() // #183: relay activity mutates immediately; no registration delay.
 		// see markIdleIfEmpty
 		defer s.markIdleIfEmpty(rm)
-		held, err := rm.applyRelayed(in.Data)
-		if err != nil || held {
+		landed, held, err := rm.applyRelayed(in.Data)
+		if err != nil {
+			if landed != nil {
+				rm.writeUpdate(landed)
+			}
 			return err
+		}
+		if held {
+			return nil
 		}
 		// Rebroadcast to locally-connected peers. broadcastUpdate re-validates
 		// and frames; it does not re-apply to the doc (already applied above).
@@ -1122,7 +1124,8 @@ type relayedApply struct {
 	deletes *crdt.IDSet
 }
 
-// applyRelayed applies an update the relay delivered, with the relay's origin.
+// applyRelayed applies an update the relay delivered, with the relay's origin,
+// returning what landed when it fails partway.
 // Under Server.PersistLocalOnly it first records what the update delivers, for
 // onlyRelayed. An update whose content IDs do not decode is recorded as
 // nothing, so its commit is stored, as is one applied without a relay sentinel
@@ -1132,7 +1135,7 @@ type relayedApply struct {
 // one of those can reach Inject for this room again, which a lock held here
 // would deadlock. A concurrent or nested apply may therefore replace the
 // record; onlyRelayed says why that is safe.
-func (r *room) applyRelayed(data []byte) (held bool, err error) {
+func (r *room) applyRelayed(data []byte) (landed []byte, held bool, err error) {
 	origin := roomRelaySentinel(r)
 	if r.persistLocalOnly && origin != nil {
 		if ids, idErr := crdt.ContentIDsFromUpdateV1(data); idErr == nil {
@@ -1147,8 +1150,7 @@ func (r *room) applyRelayed(data []byte) (held bool, err error) {
 			defer r.relayed.CompareAndSwap(rec, nil)
 		}
 	}
-	_, held, err = crdt.ApplyUpdateV1Held(r.doc, data, origin)
-	return held, err
+	return crdt.ApplyUpdateV1Held(r.doc, data, origin)
 }
 
 // onlyRelayed reports whether a commit, the update the persistence observer

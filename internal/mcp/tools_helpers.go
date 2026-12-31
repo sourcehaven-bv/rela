@@ -183,7 +183,7 @@ func (r typeResolver) validatePropertyNames(entityType string, properties map[st
 			unknown = append(unknown, propName)
 			continue
 		}
-		if def.Computed != "" || def.Rollup != nil {
+		if def.IsDerived() {
 			computed = append(computed, propName)
 			continue
 		}

@@ -129,9 +129,8 @@ func TestRunScheduledTemplate_RedactsPerRecipientACL(t *testing.T) {
 	sender := mail.NewMemorySender(4)
 	svc := &Services{
 		store: st, meta: meta,
-		aclDeclarative: d,
-		fieldReads:     redact,
-		cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
+		accessPolicy: accessPolicy{aclDeclarative: d, fieldReads: redact},
+		projectIO: projectIO{cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
   digest:
     subject: Daily digest
     address_property: email
@@ -143,7 +142,7 @@ func TestRunScheduledTemplate_RedactsPerRecipientACL(t *testing.T) {
     template: digest
     every: day
     for_each: {entity_type: person}
-`)},
+`)}},
 		mail: &mailRuntime{config: &mail.Config{BaseURL: "https://rela.example"}, sender: sender},
 	}
 
@@ -233,9 +232,8 @@ assignments:
 	sender := mail.NewMemorySender(4)
 	svc := &Services{
 		store: st, meta: meta,
-		aclDeclarative: d,
-		fieldReads:     redact,
-		cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
+		accessPolicy: accessPolicy{aclDeclarative: d, fieldReads: redact},
+		projectIO: projectIO{cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
   digest:
     subject: Daily digest
     address_property: email
@@ -247,7 +245,7 @@ assignments:
     template: digest
     every: day
     for_each: {entity_type: person}
-`)},
+`)}},
 		mail: &mailRuntime{config: &mail.Config{BaseURL: "https://rela.example"}, sender: sender},
 	}
 
@@ -317,14 +315,13 @@ func TestRunScheduledTemplate_RequireVisibleContent(t *testing.T) {
 		sender := mail.NewMemorySender(4)
 		return &Services{
 			store: st, meta: meta,
-			aclDeclarative: d,
-			fieldReads:     redact,
-			cfgLoader: staticConfig{"mail-templates.yaml": []byte(templates), "schedules.yaml": []byte(`tasks:
+			accessPolicy: accessPolicy{aclDeclarative: d, fieldReads: redact},
+			projectIO: projectIO{cfgLoader: staticConfig{"mail-templates.yaml": []byte(templates), "schedules.yaml": []byte(`tasks:
   - name: digest
     template: digest
     every: day
     for_each: {entity_type: person}
-`)},
+`)}},
 			mail: &mailRuntime{config: &mail.Config{BaseURL: "https://rela.example"}, sender: sender},
 		}, sender
 	}
@@ -426,9 +423,8 @@ assignments:
 	sender := mail.NewMemorySender(4)
 	svc := &Services{
 		store: st, meta: meta,
-		aclDeclarative: d,
-		fieldReads:     redact,
-		cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
+		accessPolicy: accessPolicy{aclDeclarative: d, fieldReads: redact},
+		projectIO: projectIO{cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
   digest:
     subject: Daily digest
     address_property: email
@@ -443,7 +439,7 @@ assignments:
     template: digest
     every: day
     for_each: {entity_type: person}
-`)},
+`)}},
 		mail: &mailRuntime{config: &mail.Config{BaseURL: "https://rela.example"}, sender: sender},
 	}
 
@@ -485,9 +481,8 @@ func TestRunScheduledTemplate_SuppressionLogDoesNotDiscloseHiddenContent(t *test
 	sender := mail.NewMemorySender(4)
 	svc := &Services{
 		store: st, meta: meta,
-		aclDeclarative: d,
-		fieldReads:     redact,
-		cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
+		accessPolicy: accessPolicy{aclDeclarative: d, fieldReads: redact},
+		projectIO: projectIO{cfgLoader: staticConfig{"mail-templates.yaml": []byte(`mail_templates:
   digest:
     subject: Daily digest
     address_property: email
@@ -500,7 +495,7 @@ func TestRunScheduledTemplate_SuppressionLogDoesNotDiscloseHiddenContent(t *test
     template: digest
     every: day
     for_each: {entity_type: person}
-`)},
+`)}},
 		mail: &mailRuntime{config: &mail.Config{BaseURL: "https://rela.example"}, sender: sender},
 	}
 

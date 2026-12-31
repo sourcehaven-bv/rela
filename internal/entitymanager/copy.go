@@ -239,6 +239,30 @@ func (ce *copyEngine) copyState(ctx context.Context, req CopyRequest) (*CopyResu
 	return result, nil
 }
 
+// applyNumberedCopy gives a created target its sequence numbers and applies
+// the plan. The write rules see the numbers, so they are checked here.
+func (ce *copyEngine) applyNumberedCopy(
+	ctx context.Context, view store.Store, plan *copyPlan,
+) (*CopyResult, error) {
+	var numbers assignedSequences
+	if plan.created {
+		var err error
+		if numbers, _, err = assignSequences(ctx, ce.m.deps, view, plan.entity); err != nil {
+			return nil, err
+		}
+	}
+	if len(numbers) > 0 {
+		if err := checkWriteRules(ctx, ce.m.deps, plan.entity); err != nil {
+			return nil, err
+		}
+	}
+	res, err := applyCopy(ctx, ce.m.deps.Meta, ce.m.deps.scopes, view, plan)
+	if err != nil {
+		return nil, err
+	}
+	return res, numbers.advance(ctx, view)
+}
+
 // writeCopy is the write half of [copyEngine.copyState]: it plans the copy,
 // folds the automations' properties into it, and writes, audits and sweeps
 // it under the target's attachment lock. It returns the automation result
@@ -301,7 +325,7 @@ func (ce *copyEngine) writeCopy(
 				return refused
 			}
 		}
-		res, cerr := applyCopy(txCtx, ce.m.deps.Meta, ce.m.deps.scopes, view, plan)
+		res, cerr := ce.applyNumberedCopy(txCtx, view, plan)
 		if cerr != nil {
 			return cerr
 		}
@@ -316,7 +340,7 @@ func (ce *copyEngine) writeCopy(
 	}
 
 	if result.Created && result.Entity != nil {
-		notifyAliasesOfCreate(ctx, ce.m.deps.AliasRewriter, result.Entity.ID, result.Entity.Face)
+		ce.m.deps.Observers.created(ctx, result.Entity.ID, result.Entity.Face)
 	}
 
 	// Still under the lock taken above: names the target face no longer
@@ -543,14 +567,14 @@ func (ce *copyEngine) readCopySource(
 	// Cross-entity: through the caller's gate. A nil gate means no ACL is
 	// wired, which is the CLI/no-policy case — the raw read is then what
 	// every other read on that deployment already does.
-	if ce.m.deps.CopyVisibility == nil {
+	if ce.m.deps.Copies.Visibility == nil {
 		e, gerr := ce.m.deps.Store.GetEntity(ctx, entity.Ref{ID: plan.sourceID, Face: ptr})
 		if gerr != nil {
 			return nil, false, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
 		}
 		return e, true, nil
 	}
-	e, ok, err := ce.m.deps.CopyVisibility.Get(ctx, plan.from.Type, plan.sourceID, ptr)
+	e, ok, err := ce.m.deps.Copies.Visibility.Get(ctx, plan.from.Type, plan.sourceID, ptr)
 	if err != nil {
 		return nil, false, err
 	}
@@ -567,10 +591,10 @@ func (ce *copyEngine) readCopySource(
 // tells a hidden source apart from an absent one. authorizeCopy repeats this
 // check; it stays as the guard of record.
 func (ce *copyEngine) requireReadableSource(ctx context.Context, plan *copyPlan) error {
-	if ce.m.deps.CopyReadGate == nil {
+	if ce.m.deps.Copies.ReadGate == nil {
 		return nil
 	}
-	permitted, err := ce.m.deps.CopyReadGate.PermitsReadFace(ctx, plan.from.Type, plan.sourceID, plan.sourceTail)
+	permitted, err := ce.m.deps.Copies.ReadGate.PermitsReadFace(ctx, plan.from.Type, plan.sourceID, plan.sourceTail)
 	if err != nil {
 		return err
 	}
@@ -637,7 +661,7 @@ func (ce *copyEngine) requireReadableSource(ctx context.Context, plan *copyPlan)
 //
 // ELEVATION is not a supported copy path, and the exemption assumes so. A
 // bypassACL Manager would neuter only (3) — (1) and (2) go through
-// CopyReadGate and CopyGuard, which never consult it — so an elevated copy
+// Copies.ReadGate and Copies.Guard, which never consult it — so an elevated copy
 // would be authorized in a way nobody designed. No elevated handle carries
 // CopyState today: Manager.Elevated returns an autocascade.Mutator, which is
 // six write methods without it. Before widening that, decide what elevation
@@ -656,8 +680,8 @@ func (ce *copyEngine) authorizeCopy(ctx context.Context, plan *copyPlan) error {
 	// afterwards, which is about hidden FIELDS traveling with the entity — it
 	// is not a license to read an entity, or a face of it, the principal has
 	// no access to.
-	if ce.m.deps.CopyReadGate != nil {
-		permitted, err := ce.m.deps.CopyReadGate.PermitsReadFace(
+	if ce.m.deps.Copies.ReadGate != nil {
+		permitted, err := ce.m.deps.Copies.ReadGate.PermitsReadFace(
 			ctx, plan.from.Type, plan.sourceID, plan.sourceTail)
 		if err != nil {
 			return err
@@ -686,7 +710,7 @@ func (ce *copyEngine) authorizeCopy(ctx context.Context, plan *copyPlan) error {
 	perm := plan.def.Guard.Permission
 	guarded := perm != ""
 	if guarded {
-		if ce.m.deps.CopyGuard == nil {
+		if ce.m.deps.Copies.Guard == nil {
 			// A guarded copy with no guard implementation fails CLOSED,
 			// matching the transition enforcer's nil-guard rule: a guarded edge with
 			// no guard is denied, never waved through.
@@ -697,7 +721,7 @@ func (ce *copyEngine) authorizeCopy(ctx context.Context, plan *copyPlan) error {
 					plan.name, perm),
 			}}
 		}
-		if !ce.m.deps.CopyGuard.HoldsPermission(ctx, plan.sourceID, perm) {
+		if !ce.m.deps.Copies.Guard.HoldsPermission(ctx, plan.sourceID, perm) {
 			return &acl.ForbiddenError{Decision: acl.Decision{
 				RuleKind: "copy-guard", RuleID: perm,
 				Reason: fmt.Sprintf(
@@ -771,6 +795,7 @@ func (ce *copyEngine) buildCopyTarget(
 		return err
 	}
 	keepTargetExternalRefs(ce.m.deps.Meta, plan, target)
+	keepTargetValues(plan, target, metamodel.SequencePropertyNames(ce.m.deps.Meta, target.Type))
 	if err := ce.checkCopyFieldWrites(ctx, plan, target); err != nil {
 		return err
 	}
@@ -782,7 +807,7 @@ func (ce *copyEngine) buildCopyTarget(
 	}
 	// A write-enforced rule reads only the target. When an automation
 	// changes the target, applyCopyAutomations checks again.
-	if err := checkWriteRules(ctx, ce.m.deps, target); err != nil {
+	if err := checkPlannedWriteRules(ctx, ce.m.deps, plan, target); err != nil {
 		return err
 	}
 	// Checked again inside the copy's transaction (applyCopy); this early

@@ -202,7 +202,7 @@ func readState(d *disk, k channels.Key, r readerRow, lastSeq int64) (channels.Re
 // takes the lock, re-reads the last seq from the log, and writes
 // reads.json; it writes no meta.yaml and no rev. The lock is the
 // project-wide one every mutation takes.
-func (s *Store) SetRead(
+func (s *readStore) SetRead(
 	ctx context.Context, k channels.Key, rd channels.Reader, seq int64, at time.Time,
 ) (channels.ReadState, bool, error) {
 	if err := channels.CheckSetRead(k, rd, seq); err != nil {
@@ -244,7 +244,7 @@ func (s *Store) SetRead(
 
 // setReadNoop answers a SetRead that would not move the marker, without
 // the lock. ok is false when the marker is missing or would rise.
-func setReadNoop(s *Store, k channels.Key, rd channels.Reader, seq int64) (channels.ReadState, bool, error) {
+func setReadNoop(s *readStore, k channels.Key, rd channels.Reader, seq int64) (channels.ReadState, bool, error) {
 	if _, err := s.readMeta(k); err != nil {
 		return channels.ReadState{}, false, err
 	}
@@ -270,7 +270,7 @@ func setReadNoop(s *Store, k channels.Key, rd channels.Reader, seq int64) (chann
 // Reads implements [channels.Store]. It takes no lock, as ListSessionsDue:
 // per key it reads reads.json, then the log tail, and counts only when
 // the last seq is above the marker.
-func (s *Store) Reads(
+func (s *readStore) Reads(
 	_ context.Context, rd channels.Reader, keys []channels.Key,
 ) (map[channels.Key]channels.ReadState, error) {
 	if err := channels.CheckReads(rd, keys); err != nil {
@@ -304,7 +304,7 @@ func (s *Store) Reads(
 // reads.json, and for a directory that holds the reader the meta.yaml and
 // the log tail. It sorts and cuts in Go (see [channels.SortReadWindow]).
 // The ~detached and ~trash trees are outside the walk.
-func (s *Store) ListReads(_ context.Context, rd channels.Reader, limit int) ([]channels.ReadMarker, error) {
+func (s *readStore) ListReads(_ context.Context, rd channels.Reader, limit int) ([]channels.ReadMarker, error) {
 	if err := channels.CheckListReads(rd, limit); err != nil {
 		return nil, err
 	}

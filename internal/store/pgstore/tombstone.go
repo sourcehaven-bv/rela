@@ -15,7 +15,7 @@ import (
 // serialization ("PAGE-1" or "PAGE-1@draft", TKT-DOFYR1) — tombstones
 // are a wire/manifest boundary, so the codec form is the contract;
 // readers parse it back through entity.ParseStateRef.
-func (s *Store) writeEntityTombstone(
+func writeEntityTombstone(
 	ctx context.Context, q DBTX, id string, p entity.Face, entityType string,
 ) error {
 	const ins = `INSERT INTO deletions (kind, id_a, typ) VALUES ('e', $1, $2)`
@@ -28,7 +28,7 @@ func (s *Store) writeEntityTombstone(
 // empty; the from/rel_type/to triple lands in id_a/id_b/id_c.
 // The id_a (from) slot carries the tail-state reference via the codec,
 // like the entity tombstone above.
-func (s *Store) writeRelationTombstone(
+func writeRelationTombstone(
 	ctx context.Context, q DBTX, from string, fp entity.Face, relType, to string,
 ) error {
 	const ins = `INSERT INTO deletions (kind, id_a, id_b, id_c) VALUES ('r', $1, $2, $3)`
@@ -39,16 +39,16 @@ func (s *Store) writeRelationTombstone(
 // writeTombstonesForEvents records a tombstone for each delete event in evs,
 // within the supplied transaction. Non-delete events are ignored. This keeps
 // the tombstone set in lock-step with the events the delete path already builds.
-func (s *Store) writeTombstonesForEvents(ctx context.Context, q DBTX, evs []store.Event) error {
+func writeTombstonesForEvents(ctx context.Context, q DBTX, evs []store.Event) error {
 	for _, ev := range evs {
 		//exhaustive:ignore // only delete events produce tombstones; create/update are intentionally skipped.
 		switch ev.Op {
 		case store.EventEntityDeleted:
-			if err := s.writeEntityTombstone(ctx, q, ev.EntityID, ev.Face, ev.EntityType); err != nil {
+			if err := writeEntityTombstone(ctx, q, ev.EntityID, ev.Face, ev.EntityType); err != nil {
 				return err
 			}
 		case store.EventRelationDeleted:
-			if err := s.writeRelationTombstone(ctx, q, ev.From, ev.Face, ev.RelationType, ev.To); err != nil {
+			if err := writeRelationTombstone(ctx, q, ev.From, ev.Face, ev.RelationType, ev.To); err != nil {
 				return err
 			}
 		}

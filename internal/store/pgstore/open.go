@@ -109,7 +109,7 @@ func Open(ctx context.Context, db DBTX, dsn string, opts ...Option) (store.Store
 	// Backfill and heal the mention index in the background (TKT-Q6AKUN): a
 	// first pass over a large table must not delay startup, and until a row is
 	// indexed it is merely not listed as a backlink.
-	st.mentionReindex = startMentionReindexer(ctx, st)
+	st.mentionReindex = startMentionReindexer(ctx, st.session)
 	// Likewise search_title: until a row is healed it still matches, and ranks
 	// as if untitled.
 	st.searchTitleHeal = startSearchTitleHealer(ctx, unwrapDB(st.db))

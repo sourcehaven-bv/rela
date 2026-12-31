@@ -127,8 +127,8 @@ func faultMCPSession(t *testing.T, svc *appbuild.Services) *mcpgo.ClientSession 
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)
 	}
-	deps.EntityManager = mgr
-	deps.Searcher = faultSearcher{}
+	deps.Writes.EntityManager = mgr
+	deps.Reads.Searcher = faultSearcher{}
 	srv, err := relamcp.NewServer(deps, "test", relamcp.WithPrincipal(principal.Principal{
 		User: principal.SystemUser(), Tool: principal.ToolMCP,
 	}))

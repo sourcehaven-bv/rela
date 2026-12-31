@@ -18,7 +18,7 @@ import (
 // checkUnknownKeys. This asserts every top-level yaml tag on Config is
 // whitelisted, so such a field fails this test before it can reach a user.
 func TestValidTopLevelKeysMatchConfigStruct(t *testing.T) {
-	for field := range reflect.TypeFor[Config]().Fields() {
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[Config]()) {
 		tag := field.Tag.Get("yaml")
 		if tag == "" || tag == "-" {
 			continue // computed / non-YAML field

@@ -99,6 +99,65 @@ func CheckEndpointShape(q store.GraphQuery) error {
 	return nil
 }
 
+// CheckRollupShape shape-checks every query q carries: the gates and the
+// conditions, as [store.RollupGeneric] would run them. A backend that renders
+// a rollup in its own statement calls it, so it refuses what the reference
+// refuses instead of cutting a depth to the cap.
+func CheckRollupShape(q store.RollupQuery) error {
+	switch {
+	case q.Siblings != nil:
+		if err := checkAlongNodes(q.Siblings.Parents); err != nil {
+			return err
+		}
+		return checkAlongNodes(q.Siblings.Siblings)
+	case q.Along != nil:
+		for _, seg := range q.Along.Segments {
+			if err := checkAlongNodes(seg.Through); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := CheckEndpointShape(q.Related); err != nil {
+		return err
+	}
+	for _, step := range q.Path {
+		if err := CheckEndpointShape(step.Through); err != nil {
+			return err
+		}
+	}
+	return checkRowConditions(slices.Concat(q.Require, q.PickRequire))
+}
+
+func checkAlongNodes(nodes map[string]store.AlongNode) error {
+	for _, node := range nodes {
+		gate := node.Gate
+		gate.Where = store.AndWhere(gate.Where, node.Counts)
+		if err := CheckEndpointShape(gate); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRowConditions checks each condition at every face, as
+// [store.HoldingRows] runs it.
+func checkRowConditions(conds []store.RowCondition) error {
+	for _, c := range conds {
+		for _, when := range c.Any {
+			if when == nil {
+				continue
+			}
+			q := *when
+			q.Faces = store.AllFaces()
+			if err := CheckEndpointShape(q); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func checkEndpointShape(p *store.RelationPredicate, nesting int) error {
 	if p == nil {
 		return nil
@@ -296,11 +355,10 @@ func Count(ctx context.Context, r Reader, q store.GraphQuery) (matched, total in
 	if shapeErr := CheckEndpointShape(q); shapeErr != nil {
 		return 0, 0, shapeErr
 	}
-	candidates, err := collectByType(ctx, r, q, nil)
+	candidates, total, err := countCandidates(ctx, r, q)
 	if err != nil {
 		return 0, 0, err
 	}
-	total = len(candidates)
 	ctx, candidates, rest, err := withRollupAnswers(ctx, r, q, candidates)
 	if err != nil {
 		return 0, 0, err
@@ -315,6 +373,21 @@ func Count(ctx context.Context, r Reader, q store.GraphQuery) (matched, total in
 		}
 	}
 	return matched, total, nil
+}
+
+// countCandidates computes the denominator before Any trims the faces
+// available for ranking. Both counts see the same rows in one scan.
+func countCandidates(ctx context.Context, r Reader, q store.GraphQuery) ([]*entity.Entity, int, error) {
+	if w, ok := q.Faces.World(); ok && len(q.Any) > 0 && !w.IsTrivial() {
+		var all []store.WorldCandidate
+		rows, err := collectBranchPrimes(ctx, r, q, w, nil, 0, &all)
+		if err != nil {
+			return nil, 0, err
+		}
+		return rows, len(store.ResolveWorldPrimes(w, all)), nil
+	}
+	rows, err := collectByType(ctx, r, q, nil)
+	return rows, len(rows), err
 }
 
 // MatchingFaces returns, per input id, the faces of its selected rows that
@@ -390,7 +463,7 @@ func collectByTypeAt(
 	ctx context.Context, r Reader, q store.GraphQuery, ids []string, nesting int,
 ) ([]*entity.Entity, error) {
 	if w, ok := q.Faces.World(); ok && len(q.Any) > 0 && !w.IsTrivial() {
-		return collectBranchPrimes(ctx, r, q, w, ids, nesting)
+		return collectBranchPrimes(ctx, r, q, w, ids, nesting, nil)
 	}
 	var out []*entity.Entity
 	for e, err := range r.ListEntities(ctx, store.EntityQuery{
@@ -420,22 +493,13 @@ func skipUnreadable(q store.GraphQuery, err error) bool {
 	return true
 }
 
-// collectBranchPrimes is collectByType for a world-scoped query carrying
-// [store.GraphQuery.Any]: every stored state of the type is a candidate,
-// each branch's face set is applied to the CANDIDATES (the same
-// before-the-rank position FaceIn takes, so a face a branch withholds falls
-// through to the next chain coordinate rather than vanishing), and the
-// survivors resolve through [store.ResolveWorldPrimes]. The relation half of
-// a branch is a property of the entity, not of a face, so it is evaluated
-// once per id. Under a read instant it also asks whether the id is still the
-// row's, which can differ per face, so each row is evaluated.
-//
-// Ranking in the store's ListEntities cannot be used here because a branch
-// filter is per (entity, face) and must run BEFORE that ranking — the SQL
-// backends put it in the same WHERE clause the world's DISTINCT ON ranks
-// over, and this is the in-Go equivalent.
+// collectBranchPrimes filters faces by Any before the world ranks them.
+// Each relation check applies to a whole family unless a historical read
+// can resolve a different identity per face. When all is supplied, record
+// every candidate before branch filtering for GraphCount's denominator.
 func collectBranchPrimes(
 	ctx context.Context, r Reader, q store.GraphQuery, w store.WorldScope, ids []string, nesting int,
+	all *[]store.WorldCandidate,
 ) ([]*entity.Entity, error) {
 	rows := map[string]*entity.Entity{}
 	var cands []store.WorldCandidate
@@ -449,6 +513,10 @@ func collectBranchPrimes(
 		}
 		if err != nil {
 			return nil, err
+		}
+		candidate := store.WorldCandidate{ID: e.ID, Type: e.Type, Face: e.Face}
+		if all != nil {
+			*all = append(*all, candidate)
 		}
 		holds, seen := branchHolds[e.ID]
 		seen = seen && !past
@@ -467,7 +535,7 @@ func collectBranchPrimes(
 			continue
 		}
 		rows[e.ID+entity.StateRefSeparator+e.Face.String()] = e
-		cands = append(cands, store.WorldCandidate{ID: e.ID, Type: e.Type, Face: e.Face})
+		cands = append(cands, candidate)
 	}
 	primes := store.ResolveWorldPrimes(w, cands)
 	out := make([]*entity.Entity, 0, len(primes))

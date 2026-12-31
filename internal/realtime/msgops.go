@@ -139,7 +139,7 @@ func (c *call) editAvailable() error {
 }
 
 // editCheck decides whether the caller may edit m now. m is a stored
-// message that was not removed. [Service.Edit] and [call.messageActions]
+// message that was not removed. Service.Edit and [call.messageActions]
 // both ask it, so the affordance and the operation agree; the rate limit
 // and the validation of the new properties are left to Edit.
 func (c *call) editCheck(m channels.Message) error {

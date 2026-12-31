@@ -13,9 +13,8 @@ import (
 // It exists so those handlers hang off a focused type rather than accreting on
 // App. They need almost nothing from it — the alias service to decide whether
 // to register at all, and App itself only as the backend's collaborator — so
-// keeping them as App methods grew the god-object load line (`just plimsoll`)
-// for no gain in cohesion. The wiring site constructs one and calls it; see
-// App.registerCalDAVRoutes.
+// keeping them as App methods made App larger for no gain in cohesion. The
+// wiring site constructs one and calls it; see App.registerCalDAVRoutes.
 type caldavRoutes struct {
 	app *App
 }

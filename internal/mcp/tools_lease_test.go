@@ -193,20 +193,24 @@ func newLeaseEnv(t *testing.T) *leaseEnv {
 	clock := &leaseClock{now: time.Now()}
 	leases := newTestLeases(t, reads.Reader, svc.ACL(), clock)
 	deps := Deps{
-		Store:         reads.Reader,
-		Related:       RelatedReads{Conditions: reads.Conditions},
-		Meta:          meta,
-		Tracer:        reads.Tracer,
-		Searcher:      reads.Searcher,
-		Validator:     reads.Validator,
-		EntityManager: svc.EntityManager(),
-		Config:        svc.Config(),
-		Watcher:       nopWatcher{},
-		Watch:         WatchDeps{Changes: st, Rebind: reads.Rebind},
-		Attachments:   testAttachmentDeps(t, svc, meta),
-		World:         store.TrivialScope(),
-		Families:      store.TrivialScope(),
-		Leases:        leases,
+		Reads: ReadDeps{
+			Store:     reads.Reader,
+			Related:   RelatedReads{Conditions: reads.Conditions},
+			Tracer:    reads.Tracer,
+			Searcher:  reads.Searcher,
+			Validator: reads.Validator,
+			World:     store.TrivialScope(),
+			Families:  store.TrivialScope(),
+		},
+		Meta: meta,
+		Writes: WriteDeps{
+			EntityManager: svc.EntityManager(),
+		},
+		Config:      svc.Config(),
+		Watcher:     nopWatcher{},
+		Watch:       WatchDeps{Changes: st, Rebind: reads.Rebind},
+		Attachments: testAttachmentDeps(t, svc, meta),
+		Leases:      leases,
 	}
 	return &leaseEnv{st: st, leases: leases, clock: clock, deps: deps, d: d}
 }

@@ -61,18 +61,22 @@ type Deps struct {
 	Files FileChecker
 }
 
-// Service is the channel service.
-//
-// 40 -> 42 (TKT-2B2AIA): MarkRead and SubscribeLive (named SubscribeReads
-// until TKT-9YRRM5), the read marker entry points the transports call. Their helpers are free functions.
-// Ratchet target: TKT-N0IKN9. 42 -> 47 (TKT-GR1MXL5): PostBatch, a
-// transport entry point like Post, and checkLogPost, checkLogProps,
-// appendLog and postEphemeral, the steps Post and PostBatch share; 20 -> 21
-// exported.
-//
-//plimsoll:max-methods=47
-//plimsoll:max-exported-methods=21
+// Service is the channel service. Its own methods work on channels and
+// on the caller's inbox, markers and subscriptions. The embedded parts hold
+// the operations on messages, over the same opener.
 type Service struct {
+	*opener
+	messageWriter
+	actionRunner
+	holders HolderFinder
+	// bounds are the inbox ceilings; a test lowers them on its own service.
+	bounds inboxBounds
+}
+
+// opener holds the collaborators that the parts of a [Service] share. It
+// opens each operation: it resolves the caller, the anchor and the channel
+// through the read check, and reads and renders messages for that caller.
+type opener struct {
 	store    channels.Store
 	cfg      ConfigSource
 	access   AccessSource
@@ -82,12 +86,17 @@ type Service struct {
 	clock    Clock
 	promoter Promoter
 	dueWake  *DueWake
-	outputs  outputEngine
-	holders  HolderFinder
-	files    FileChecker
-	// bounds are the inbox ceilings; a test lowers them on its own service.
-	bounds inboxBounds
 }
+
+// messageWriter posts, edits and deletes messages.
+type messageWriter struct {
+	*opener
+	outputs outputEngine
+	files   FileChecker
+}
+
+// actionRunner runs and releases message actions, promotes included.
+type actionRunner struct{ *opener }
 
 // New returns the service over d.
 //
@@ -121,12 +130,17 @@ func New(d Deps) (*Service, error) {
 		slog.Warn("realtime: realtime.yaml declares promoting actions, but this process cannot promote; " +
 			"they are not offered")
 	}
-	return &Service{
+	o := &opener{
 		store: d.Store, cfg: d.Config, access: d.Access, anchors: d.Anchors, refs: d.Refs,
-		local: d.Local, clock: d.Local.clock, promoter: d.Promoter, dueWake: d.DueWake, holders: d.Holders,
-		files:   d.Files,
-		bounds:  defaultInboxBounds(),
-		outputs: outputEngine{store: d.Store, cfg: d.Config, writer: d.Outputs, local: d.Local, clock: d.Local.clock},
+		local: d.Local, clock: d.Local.clock, promoter: d.Promoter, dueWake: d.DueWake,
+	}
+	out := outputEngine{store: d.Store, cfg: d.Config, writer: d.Outputs, local: d.Local, clock: d.Local.clock}
+	return &Service{
+		opener:        o,
+		messageWriter: messageWriter{opener: o, outputs: out, files: d.Files},
+		actionRunner:  actionRunner{o},
+		holders:       d.Holders,
+		bounds:        defaultInboxBounds(),
 	}, nil
 }
 
@@ -334,7 +348,7 @@ func (c *call) postable() map[string]bool {
 // renderer builds the renderer for c, resolving every ref of msgs and sigs
 // in one batch. A property the store recorded as a ref renders as one
 // whatever the configuration now says (see Local.storedRefs).
-func (s *Service) renderer(c *call, msgs []channels.Message, sigs []signal) (*renderer, error) {
+func (s *opener) renderer(c *call, msgs []channels.Message, sigs []signal) (*renderer, error) {
 	r := &renderer{ct: c.ct, moderator: c.moderator(), call: c, userType: c.snap.Config.MentionUserType()}
 	if len(msgs) == 0 && len(sigs) == 0 {
 		return r, nil
@@ -405,7 +419,7 @@ type PostResult struct {
 // is. The store checks the session state and
 // generation again under its lock (see [admitPost]); a refusal there,
 // after a concurrent move, has spent a token like any failed append.
-func (s *Service) Post(ctx context.Context, addr RawAddress, in PostInput) (PostResult, error) {
+func (s *messageWriter) Post(ctx context.Context, addr RawAddress, in PostInput) (PostResult, error) {
 	c, openErr := s.open(ctx, addr)
 	if openErr != nil {
 		return PostResult{}, openErr
@@ -459,7 +473,7 @@ func (s *Service) Post(ctx context.Context, addr RawAddress, in PostInput) (Post
 // postEphemeral charges the caller a token for a signal of mt, checks its
 // properties and keeps it in memory. A signal is never stored, so it
 // addresses no one.
-func (s *Service) postEphemeral(c *call, mt *realtimecfg.MessageType, in PostInput) (PostResult, error) {
+func (s *messageWriter) postEphemeral(c *call, mt *realtimecfg.MessageType, in PostInput) (PostResult, error) {
 	if err := takePostTokens(s.local.limiter, c, mt, len(in.Files) > 0); err != nil {
 		return PostResult{}, err
 	}
@@ -578,7 +592,7 @@ func (l *Local) notePosted(c *call, m channels.Message) {
 
 // runInline runs the mark the post's move wrote, as the poster, and
 // renders it. A failure to read the mark leaves it to the runner.
-func (s *Service) runInline(c *call, notice int64, plan *outputPlan) *OutputsView {
+func (s *messageWriter) runInline(c *call, notice int64, plan *outputPlan) *OutputsView {
 	unlock := s.outputs.local.lockOutputs(c.key)
 	defer unlock()
 	r, ok, err := s.outputs.load(c.ctx, c.key, notice)
@@ -606,7 +620,7 @@ func (s *Service) runInline(c *call, notice int64, plan *outputPlan) *OutputsVie
 // have closed the channel: the head is read again only then. When handoff
 // is set, a set changed a named role's property, so the anchor is read
 // again too and the session shows the new holders.
-func (s *Service) sessionAfterOutputs(c *call, before *SessionView, handoff bool) *SessionView {
+func (s *messageWriter) sessionAfterOutputs(c *call, before *SessionView, handoff bool) *SessionView {
 	h, err := s.store.Head(c.ctx, c.key)
 	if err != nil {
 		return before
@@ -652,12 +666,12 @@ func (c *call) requireOpen() error {
 // property allows; any other ref is the same 422. A user candidate that
 // does not resolve is no error: it is just not a target. An edit passes
 // the stored refs it keeps in kept (property name to id; see
-// [Service.Edit]): a kept ref skips the readability check, since the
+// Service.Edit): a kept ref skips the readability check, since the
 // caller did not choose it. counts are the message's files per property,
 // for `when:`.
 //
 // Nil: counts, kept and plan are accepted and mean none.
-func (s *Service) checkMessageKeeping(
+func (s *messageWriter) checkMessageKeeping(
 	c *call, mt *realtimecfg.MessageType, props map[string]any, counts map[string]int, maxBytes int,
 	kept map[string]string, plan *mentionPlan,
 ) (validProps, map[string]RefView, error) {
@@ -701,7 +715,7 @@ func (s *Service) checkMessageKeeping(
 }
 
 // postSignal keeps an ephemeral message in memory.
-func (s *Service) postSignal(
+func (s *messageWriter) postSignal(
 	c *call, mt *realtimecfg.MessageType, vp validProps, replyTo int64,
 ) (PostResult, error) {
 	if replyTo != 0 {
@@ -735,7 +749,7 @@ func (s *Service) postSignal(
 // refusing here keeps a write from landing under a shape the live config
 // no longer has. It compares shapes, not config generations, so a reload
 // that leaves this type's shape alone refuses nothing.
-func (s *Service) record(c *call) error {
+func (s *messageWriter) record(c *call) error {
 	return recordType(c.ctx, s.store, s.local, s.cfg, c.snap, c.ct)
 }
 

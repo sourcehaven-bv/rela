@@ -1057,6 +1057,8 @@ func validateForms(cfg *Config, meta *metamodel.Metamodel) []string {
 			}
 		}
 
+		errs = append(errs, checkRelationDefaults(formID, form, meta)...)
+
 		// Side-panel sections carry ViewSectionField, the same struct used by
 		// views — so they carry `span` too, and executeSidePanel renders them
 		// through the same buildSections path. Nothing else in this file
@@ -2089,6 +2091,9 @@ func validateViews(cfg *Config, meta *metamodel.Metamodel) []string {
 			// Editable columns and totals (TKT-4Q2EIVZ) need at most the
 			// entry type, which is known whatever the source resolves to.
 			errs = append(errs, validateSectionColumnRender(viewID, i, s)...)
+			if sourceType == "" {
+				errs = append(errs, checkMixedTablePaths(meta, viewID, view, i, s)...)
+			}
 			errs = append(errs, validateSectionInputColumnTypes(viewID, i, s, view, meta)...)
 			errs = append(errs, validateSectionTotals(viewID, i, s, view.Entry.Type, meta)...)
 
@@ -2125,7 +2130,11 @@ func validateViews(cfg *Config, meta *metamodel.Metamodel) []string {
 					// parent_columns/child_columns instead; see
 					// validateNestedSection.
 					for j, c := range s.Columns {
-						if c.Property != "" && c.Property != "title" && c.Property != "id" {
+						if strings.Contains(c.Property, ".") {
+							if err := checkTablePath(meta, sourceType, s, c); err != nil {
+								errs = append(errs, fmt.Sprintf("view %q: section[%d] column[%d]: %v", viewID, i, j, err))
+							}
+						} else if c.Property != "" && c.Property != "title" && c.Property != "id" {
 							if _, ok := sourceDef.Properties[c.Property]; !ok {
 								errs = append(errs, fmt.Sprintf(
 									"view %q: section[%d] column[%d] property %q not in entity %q",
@@ -3383,7 +3392,7 @@ func elevatedTypeErrors(id, key string, props []string, meta *metamodel.Metamode
 		case !declared:
 			errs = append(errs, fmt.Sprintf(
 				"actions: %q elevated_updates property %q is not declared on entity type %q", id, p, typ))
-		case pd.Computed != "" || pd.Rollup != nil ||
+		case pd.IsDerived() ||
 			pd.Type == metamodel.PropertyTypeFile || pd.Type == metamodel.PropertyTypeExternalRef:
 			errs = append(errs, fmt.Sprintf(
 				"actions: %q elevated_updates property %q of %q cannot be written by an update", id, p, typ))

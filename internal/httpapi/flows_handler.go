@@ -64,7 +64,7 @@ type flowsHandler struct {
 }
 
 // SetFlows installs the flow service. Call it before [App.NewRouter]. It
-// is a package function because App is at its plimsoll method cap.
+// is a package function to keep App small.
 //
 // Nil: rejected — a project without flows never calls this, so a nil here
 // is a wiring bug.

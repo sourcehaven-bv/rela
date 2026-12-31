@@ -19,7 +19,7 @@ import (
 
 // --- EntityReader ---
 
-func (s *FSStore) GetEntity(_ context.Context, ref entity.Ref) (*entity.Entity, error) {
+func (s entityReads) GetEntity(_ context.Context, ref entity.Ref) (*entity.Entity, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, store.ErrNotFound
 	}
@@ -34,7 +34,7 @@ func (s *FSStore) GetEntity(_ context.Context, ref entity.Ref) (*entity.Entity, 
 	return s.loadEntityMeta(meta)
 }
 
-func (s *FSStore) ListEntities(_ context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
+func (s entityReads) ListEntities(_ context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error] {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return func(yield func(*entity.Entity, error) bool) { yield(nil, err) }
 	}
@@ -69,7 +69,7 @@ func (s *FSStore) ListEntities(_ context.Context, q store.EntityQuery) iter.Seq2
 	}
 }
 
-func (s *FSStore) ListEntitiesPage(_ context.Context, q store.EntityQuery) (store.Page[*entity.Entity], error) {
+func (s entityReads) ListEntitiesPage(_ context.Context, q store.EntityQuery) (store.Page[*entity.Entity], error) {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return store.Page[*entity.Entity]{}, err
 	}
@@ -142,7 +142,7 @@ func matchEntityQuery(m entityMeta, q store.EntityQuery, idSet map[string]bool) 
 	return storeutil.MatchEntityQuery(m.Type, m.ID, m.Face, q, idSet)
 }
 
-func (s *FSStore) CountEntities(_ context.Context, q store.EntityQuery) (int, error) {
+func (s entityReads) CountEntities(_ context.Context, q store.EntityQuery) (int, error) {
 	if err := storeutil.ValidateEntityQuery(q); err != nil {
 		return 0, err
 	}
@@ -197,14 +197,14 @@ func keepPrimes(w store.WorldScope, metas []entityMeta) []entityMeta {
 
 // IDTakenFolded implements store.FoldedIDReader with the same scans create
 // and rename use (idTaken, markedTaken). It scans the in-memory index.
-func (s *FSStore) IDTakenFolded(_ context.Context, id, except string) (bool, error) {
+func (s entityReads) IDTakenFolded(_ context.Context, id, except string) (bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return idTaken(s.entities, id, except) || markedTaken(s, id, except), nil
+	return idTaken(s.entities, id, except) || s.markedTaken(id, except), nil
 }
 
 // StoredSpellings implements store.FoldedIDReader. It scans the in-memory index.
-func (s *FSStore) StoredSpellings(_ context.Context, ids []string) (map[string]string, error) {
+func (s entityReads) StoredSpellings(_ context.Context, ids []string) (map[string]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return storeutil.Spellings(ids, func(yield func(string) bool) {
@@ -221,7 +221,7 @@ func (s *FSStore) StoredSpellings(_ context.Context, ids []string) (map[string]s
 	}), nil
 }
 
-func (s *FSStore) HighestID(_ context.Context, prefix string) (int, error) {
+func (s entityReads) HighestID(_ context.Context, prefix string) (int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -256,8 +256,6 @@ func (s *FSStore) HighestID(_ context.Context, prefix string) (int, error) {
 // parallel index would silently drift at whichever one a future change
 // forgets to update. Runs only on create and rename, never on a read path.
 //
-// A free function rather than a method — FSStore is at its plimsoll
-// max-methods line, and this needs no receiver state beyond the index.
 // Callers must hold s.mu.
 // idTaken folds on the BARE entity id (meta.ID): any state of an
 // entity claims the whole identity, so a new id collides with an
@@ -297,7 +295,7 @@ func idTaken(index map[string]entityMeta, id, except string) bool {
 	return false
 }
 
-func (s *FSStore) createEntity(_ context.Context, e *entity.Entity) error {
+func (s writer) CreateEntity(_ context.Context, e *entity.Entity) error {
 	if err := storeutil.ValidateID(e.ID); err != nil {
 		return err
 	}
@@ -315,7 +313,7 @@ func (s *FSStore) createEntity(_ context.Context, e *entity.Entity) error {
 
 	key := stateKey(e.ID, e.Face)
 	// A soft-deleted id stays held until it is purged, for every face.
-	if markedTaken(s, e.ID, "") {
+	if s.markedTaken(e.ID, "") {
 		return store.ErrConflict
 	}
 	if e.Face.IsImplicit() {
@@ -361,12 +359,12 @@ func (s *FSStore) createEntity(_ context.Context, e *entity.Entity) error {
 	return nil
 }
 
-func (s *FSStore) updateEntity(ctx context.Context, e *entity.Entity) error {
-	_, err := s.updateEntityIf(ctx, e, store.UpdateCondition{})
+func (s writer) UpdateEntity(ctx context.Context, e *entity.Entity) error {
+	_, err := s.UpdateEntityIf(ctx, e, store.UpdateCondition{})
 	return err
 }
 
-// updateEntityIf is the single update core: the version compare and the file
+// UpdateEntityIf is the single update core: the version compare and the file
 // write happen under ONE acquisition of s.mu, which is what makes this a
 // compare-and-swap rather than a check-then-write.
 //
@@ -376,7 +374,7 @@ func (s *FSStore) updateEntity(ctx context.Context, e *entity.Entity) error {
 // edit or a `git pull` changes the file without any store write, and a token
 // derived from the actual bytes catches that where a per-write counter would
 // not.
-func (s *FSStore) updateEntityIf(
+func (s writer) UpdateEntityIf(
 	_ context.Context, e *entity.Entity, cond store.UpdateCondition,
 ) (store.EntityVersion, error) {
 	if err := storeutil.ValidateProperties(e.Properties); err != nil {
@@ -453,10 +451,8 @@ func (s *FSStore) updateEntityIf(
 // in-memory view does not keep asserting the existence of files the caller is
 // about to record as deleted (TKT-A23L87).
 //
-// A package function rather than a method on FSStore: the store sits on the
-// plimsoll method load line, and this needs only the two index fields.
 // Caller must hold s.mu.
-func forgetRelations(s *FSStore, metas []relationMeta) {
+func (s *state) forgetRelations(metas []relationMeta) {
 	for _, rm := range metas {
 		key := rm.key()
 		delete(s.relations, key)
@@ -469,7 +465,7 @@ func forgetRelations(s *FSStore, metas []relationMeta) {
 // cascade delete the caller records these as deleted, so the index must stop
 // listing them (TKT-A23L87).
 // Caller must hold s.mu.
-func (s *FSStore) forgetStates(metas []entityMeta) {
+func (s writer) forgetStates(metas []entityMeta) {
 	for _, meta := range metas {
 		key := stateKey(meta.ID, meta.Face)
 		delete(s.entities, key)
@@ -483,7 +479,7 @@ func (s *FSStore) forgetStates(metas []entityMeta) {
 // either endpoint. Defensive family scan (works for a headless family
 // tolerated from disk, design doc §6); the bare From/To match sweeps
 // every tail face. Callers must hold s.mu.
-func (s *FSStore) stateFamily(id string) (family []entityMeta, related []relationMeta) {
+func (s *state) stateFamily(id string) (family []entityMeta, related []relationMeta) {
 	for _, meta := range s.entities {
 		if meta.ID == id {
 			family = append(family, meta)
@@ -510,7 +506,7 @@ func (s *FSStore) stateFamily(id string) (family []entityMeta, related []relatio
 	return family, related
 }
 
-func (s *FSStore) deleteEntity(_ context.Context, id string, cascade bool) (*store.DeleteResult, error) {
+func (s writer) DeleteFamily(_ context.Context, id string, cascade bool) (*store.DeleteResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -525,7 +521,7 @@ func (s *FSStore) deleteEntity(_ context.Context, id string, cascade bool) (*sto
 		return nil, fmt.Errorf("%w: entity %s has %d relation(s)", store.ErrHasRelations, id, len(related))
 	}
 	// First, so a failure aborts before anything observable changes.
-	if err := dropMarkedEdges(s, id); err != nil {
+	if err := s.dropMarkedEdges(id); err != nil {
 		return nil, err
 	}
 
@@ -587,7 +583,7 @@ func (s *FSStore) deleteEntity(_ context.Context, id string, cascade bool) (*sto
 				// the log says are gone — a live contradiction that outlives
 				// the failed call (TKT-A23L87). The entity index is untouched:
 				// the entity files are still there.
-				forgetRelations(s, removedMeta)
+				s.forgetRelations(removedMeta)
 				return &store.DeleteResult{DeletedRelations: removed},
 					fmt.Errorf("delete relation file %s: %w", rm.key(), err)
 			}
@@ -612,7 +608,7 @@ func (s *FSStore) deleteEntity(_ context.Context, id string, cascade bool) (*sto
 	for i, meta := range family {
 		key := s.layout.entityFileKey(meta.Type, stateKey(meta.ID, meta.Face))
 		if err := s.rooted.Remove(key); err != nil && !errors.Is(err, os.ErrNotExist) {
-			forgetRelations(s, removedMeta)
+			s.forgetRelations(removedMeta)
 			s.forgetStates(removedFamily)
 			return &store.DeleteResult{
 				DeletedEntities:  removedStates,
@@ -635,9 +631,9 @@ func (s *FSStore) deleteEntity(_ context.Context, id string, cascade bool) (*sto
 	// layer down. An orphaned attachment directory is the lesser evil, and
 	// `analyze` already reports orphaned attachment dirs.
 	//
-	// Note removeAttachmentDir prunes the in-memory attachment index BEFORE
+	// Note removeDir prunes the in-memory attachment index BEFORE
 	// any I/O that can fail, so the index is consistent either way.
-	if err := s.removeAttachmentDir(id); err != nil {
+	if err := s.attach.removeDir(id); err != nil {
 		slog.Warn("fsstore: entity deleted but its attachment directory could not be removed",
 			"entity", id, "error", err)
 	}
@@ -666,8 +662,8 @@ func (s *FSStore) deleteEntity(_ context.Context, id string, cascade bool) (*sto
 	return result, nil
 }
 
-// deleteFace removes ONE face and only the edges belonging to it
-// (TKT-C1XUA8). Contrast deleteEntity above, which sweeps the whole family
+// DeleteFace removes ONE face and only the edges belonging to it
+// (TKT-C1XUA8). Contrast DeleteFamily above, which sweeps the whole family
 // and every incident edge on both sides. The last face is the exception:
 // with no entity left, every incident edge goes too (RR-2466U1, see
 // store.EntityWriter.DeleteFace).
@@ -675,7 +671,7 @@ func (s *FSStore) deleteEntity(_ context.Context, id string, cascade bool) (*sto
 // Keeps that function's fail-secure file ordering: relation files first,
 // then the entity file, with a real removal error aborting before the
 // in-memory index is touched.
-func (s *FSStore) deleteFace(_ context.Context, ref entity.Ref) (*store.DeleteResult, error) {
+func (s writer) DeleteFace(_ context.Context, ref entity.Ref) (*store.DeleteResult, error) {
 	if !storeutil.Addressable(ref) {
 		return nil, store.ErrNotFound
 	}
@@ -722,7 +718,7 @@ func (s *FSStore) deleteFace(_ context.Context, ref entity.Ref) (*store.DeleteRe
 	}
 
 	// A failure part-way reports the relation files that did come off disk
-	// and drops them from the index, as deleteEntity does (TKT-A23L87): the
+	// and drops them from the index, as DeleteFamily does (TKT-A23L87): the
 	// caller records those deletions, so the index must not keep listing
 	// them. The last face can take many edges, so this is not hypothetical.
 	removed := make([]*entity.Relation, 0, len(owned))
@@ -730,7 +726,7 @@ func (s *FSStore) deleteFace(_ context.Context, ref entity.Ref) (*store.DeleteRe
 	for i, rm := range owned {
 		fileKey := s.layout.relationFileKeyMeta(rm)
 		if rerr := s.rooted.Remove(fileKey); rerr != nil && !os.IsNotExist(rerr) {
-			forgetRelations(s, removedMeta)
+			s.forgetRelations(removedMeta)
 			return &store.DeleteResult{DeletedRelations: removed},
 				fmt.Errorf("delete relation file %s: %w", rm.key(), rerr)
 		}
@@ -740,7 +736,7 @@ func (s *FSStore) deleteFace(_ context.Context, ref entity.Ref) (*store.DeleteRe
 	}
 	entKey := s.layout.entityFileKey(meta.Type, key)
 	if rerr := s.rooted.Remove(entKey); rerr != nil && !os.IsNotExist(rerr) {
-		forgetRelations(s, removedMeta)
+		s.forgetRelations(removedMeta)
 		return &store.DeleteResult{DeletedRelations: removed}, rerr
 	}
 	s.echoes.Forget(s.layout.absPath(entKey))
@@ -749,11 +745,11 @@ func (s *FSStore) deleteFace(_ context.Context, ref entity.Ref) (*store.DeleteRe
 	// it only goes when the last face does — a discarded draft must not
 	// destroy attachments the surviving faces serve.
 	//
-	// A failure is non-fatal for the reason deleteEntity gives: the face and
+	// A failure is non-fatal for the reason DeleteFamily gives: the face and
 	// its edges are already off disk, so the delete has happened, and
-	// removeAttachmentDir prunes the attachment index before any I/O.
+	// removeDir prunes the attachment index before any I/O.
 	if lastFace {
-		if aerr := s.removeAttachmentDir(id); aerr != nil {
+		if aerr := s.attach.removeDir(id); aerr != nil {
 			slog.Warn("fsstore: last face deleted but its attachment directory could not be removed",
 				"entity", id, "error", aerr)
 		}
@@ -785,7 +781,7 @@ func (s *FSStore) deleteFace(_ context.Context, ref entity.Ref) (*store.DeleteRe
 
 // familySize counts the indexed state rows of a bare id. Callers must hold
 // s.mu.
-func (s *FSStore) familySize(id string) int {
+func (s *state) familySize(id string) int {
 	n := 0
 	for _, meta := range s.entities {
 		if meta.ID == id {
@@ -799,7 +795,7 @@ func (s *FSStore) familySize(id string) int {
 // relation-deleted events for a cascaded family delete. Each event
 // carries its own state's type — the load path tolerates a mistyped
 // state on disk, so famType-for-all would misreport it.
-func (s *FSStore) emitFamilyDeleted(family []entityMeta, related []relationMeta) {
+func (s *state) emitFamilyDeleted(family []entityMeta, related []relationMeta) {
 	for _, meta := range family {
 		s.emit(store.Event{
 			Op:         store.EventEntityDeleted,
@@ -822,7 +818,7 @@ func (s *FSStore) emitFamilyDeleted(family []entityMeta, related []relationMeta)
 // rewriteRelationFiles rewrites every relation file in metas, moving
 // endpoints from oldID to newID; the tail face rides along
 // unchanged. Each file is moved by rewriteAs.
-func (s *FSStore) rewriteRelationFiles(metas []relationMeta, oldID, newID string) error {
+func (s writer) rewriteRelationFiles(metas []relationMeta, oldID, newID string) error {
 	for _, rm := range metas {
 		r, loadErr := s.loadRelationMeta(rm)
 		if loadErr != nil {
@@ -837,7 +833,7 @@ func (s *FSStore) rewriteRelationFiles(metas []relationMeta, oldID, newID string
 		}
 		oldKey := s.layout.relationFileKeyMeta(rm)
 		newKey := s.layout.relationFileKeyMeta(relationMeta{From: r.From, Type: r.Type, To: r.To, FromFace: r.FromFace})
-		removeOld, err := rewriteAs(s, oldKey, newKey, func() error { return s.writeRelation(r) })
+		removeOld, err := s.rewriteAs(oldKey, newKey, func() error { return s.writeRelation(r) })
 		if err != nil {
 			return err
 		}
@@ -857,7 +853,7 @@ func (s *FSStore) rewriteRelationFiles(metas []relationMeta, oldID, newID string
 // copy. Such a file is renamed to newKey first and then rewritten in place.
 // The rename works on both kinds of disk, the file is never missing, and a
 // failed write renames it back so the disk still matches the index.
-func rewriteAs(s *FSStore, oldKey, newKey string, write func() error) (removeOld bool, err error) {
+func (s writer) rewriteAs(oldKey, newKey string, write func() error) (removeOld bool, err error) {
 	if !strings.EqualFold(oldKey, newKey) {
 		return true, write()
 	}
@@ -880,7 +876,7 @@ func rewriteAs(s *FSStore, oldKey, newKey string, write func() error) (removeOld
 
 // rekeyEntityIndex moves every state of family onto newID in the entity
 // index. The caller holds s.mu.
-func rekeyEntityIndex(s *FSStore, family []entityMeta, newID string) {
+func (s writer) rekeyEntityIndex(family []entityMeta, newID string) {
 	for _, meta := range family {
 		oldKey := stateKey(meta.ID, meta.Face)
 		delete(s.entities, oldKey)
@@ -894,7 +890,7 @@ func rekeyEntityIndex(s *FSStore, family []entityMeta, newID string) {
 // writeRenamedStates loads every state of family, re-ids it to newID and
 // writes it. It returns the written states and the old keys the caller
 // must remove once the relations are rewritten (see rewriteAs).
-func writeRenamedStates(s *FSStore, family []entityMeta, newID string) ([]*entity.Entity, []string, error) {
+func (s writer) writeRenamedStates(family []entityMeta, newID string) ([]*entity.Entity, []string, error) {
 	renamedStates := make([]*entity.Entity, 0, len(family))
 	staleKeys := make([]string, 0, len(family))
 	for _, meta := range family {
@@ -907,7 +903,7 @@ func writeRenamedStates(s *FSStore, family []entityMeta, newID string) ([]*entit
 		renamed.UpdatedAt = time.Now()
 		oldKey := s.layout.entityFileKey(meta.Type, stateKey(meta.ID, meta.Face))
 		newKey := s.layout.entityFileKey(meta.Type, stateKey(newID, meta.Face))
-		removeOld, err := rewriteAs(s, oldKey, newKey, func() error { return s.writeEntity(renamed) })
+		removeOld, err := s.rewriteAs(oldKey, newKey, func() error { return s.writeEntity(renamed) })
 		if err != nil {
 			return nil, nil, err
 		}
@@ -919,12 +915,12 @@ func writeRenamedStates(s *FSStore, family []entityMeta, newID string) ([]*entit
 	return renamedStates, staleKeys, nil
 }
 
-func (s *FSStore) renameEntity(_ context.Context, oldID, newID string) (*store.RenameResult, error) {
+func (s writer) RenameFamily(_ context.Context, oldID, newID string) (*store.RenameResult, error) {
 	if err := storeutil.ValidateID(newID); err != nil {
 		return nil, err
 	}
 	// rewriteMentions reads the index, and building it takes s.mu itself.
-	buildMentionIndex(s)
+	s.buildMentionIndex()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -940,14 +936,14 @@ func (s *FSStore) renameEntity(_ context.Context, oldID, newID string) (*store.R
 	// except=oldID: an entity may change its own casing (abc -> ABC).
 	// idTaken folds on the bare id, so ANY state of another entity under
 	// the new id is a conflict.
-	if idTaken(s.entities, newID, oldID) || markedTaken(s, newID, oldID) {
+	if idTaken(s.entities, newID, oldID) || s.markedTaken(newID, oldID) {
 		return nil, store.ErrConflict
 	}
-	if err := dropMarkedEdges(s, oldID); err != nil {
+	if err := s.dropMarkedEdges(oldID); err != nil {
 		return nil, err
 	}
 
-	renamedStates, staleKeys, err := writeRenamedStates(s, family, newID)
+	renamedStates, staleKeys, err := s.writeRenamedStates(family, newID)
 	if err != nil {
 		return nil, err
 	}
@@ -968,11 +964,11 @@ func (s *FSStore) renameEntity(_ context.Context, oldID, newID string) (*store.R
 	}
 
 	// Move the attachment directory (if any) onto the new ID.
-	if err := s.renameAttachmentDir(oldID, newID); err != nil {
+	if err := s.attach.renameDir(oldID, newID); err != nil {
 		return nil, err
 	}
 
-	rekeyEntityIndex(s, family, newID)
+	s.rekeyEntityIndex(family, newID)
 	// EVERY face is renamed (TKT-9KZGJO). Indexes key documents per face, so
 	// each one needs its own re-key; announcing only the default face would
 	// strand every sibling under an id that no longer exists.
@@ -1026,17 +1022,17 @@ func (s *FSStore) renameEntity(_ context.Context, oldID, newID string) (*store.R
 			Face:       renamed.Face,
 		})
 	}
-	rewritten := rewriteMentions(s, oldID, newID)
+	rewritten := s.rewriteMentions(oldID, newID)
 
 	return &store.RenameResult{RelationsUpdated: len(toUpdate), MentionsRewritten: rewritten}, nil
 }
 
 // writeEntity writes an entity to disk using temp-file + rename.
 // Caller must hold s.mu.
-func (s *FSStore) writeEntity(e *entity.Entity) error {
+func (s writer) writeEntity(e *entity.Entity) error {
 	if err := s.codec.writeEntityFile(e); err != nil {
 		return err
 	}
-	noteMentions(s, e)
+	s.noteMentions(e)
 	return nil
 }

@@ -96,11 +96,13 @@ func newRowGrantFixture(t *testing.T, b concBackend) *rowGrantFixture {
 	fx.mgr, err = entitymanager.New(entitymanager.Deps{
 		Store: interferingStore{Store: counting, fx: fx}, Meta: meta, Templater: nopTemplater{}, Audit: fx.aud,
 		ACL: d, Transitions: transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
-		ReservedIDs:    reservedIDs{},
+		FieldGate: entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
+		ReservedIDs: reservedIDs{},
 	})
 	require.NoError(t, err)
 	fx.ctx = acltest.Bind(principal.With(t.Context(),

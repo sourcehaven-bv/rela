@@ -193,7 +193,7 @@ func (d ScopeDescriptor) toQuery() url.Values {
 // principal's compiled read query, so Total, Prev and Next describe visible
 // rows only, and an id outside them is the same not_in_scope 404.
 //
-// A function, not a method: App is at its method load line.
+// A function, not a method, to keep App small.
 func storePosition(
 	a *App, w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, id string,
 ) (*v1.Position, bool) {

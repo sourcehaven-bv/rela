@@ -1,7 +1,7 @@
 # ygows
 
 A fork of the WebSocket relay in
-[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.63.0, with
+[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.65.0, with
 the internal packages it needs (`relaylane`, `roomname`, `updatecheck`). The
 upstream `crdt`, `sync`, `awareness`, `encoding`, `persistence` and `cluster`
 packages are still imported from `github.com/reearth/ygo`. The code is under
@@ -22,7 +22,12 @@ applied:
 - **1** when the room fully applied the update.
 - **0** when it did not. An update that overflows `MaxPendingItems` is refused
   before it changes the room. An update that fails to decode partway still sends
-  the part that integrated to the other peers.
+  the changes the room kept, including newly parked entries, to the other
+  peers. A partial cluster update also reaches local peers, even when the
+  retained part exceeds `MaxUpdateBytes`. If an optional
+  `MaxIntegrateScan` limit stops an update after partial integration, the
+  server broadcasts what landed and requests the rest via SyncStep1.
+  The default is unlimited.
 - **Read-only connection:** an Update gets 0, and a SyncStep2 gets 1 only when the room already holds everything in it.
 - **A sync frame that does not decode** gets no SyncStatus: the server closes
   the connection with 1002 (protocol error) and handles no later frame from it.
@@ -31,6 +36,13 @@ applied:
 
 - The embedded `roomRegistry` groups the room maps, their lock and retirement
   methods so the server stays within rela’s existing lint limits.
+- For the same reason, `Server` embeds its options in groups: `Hooks`,
+  `MessageLimits`, `WriteQueueOptions`, `IdleOptions`, `PersistenceOptions`
+  and `AwarenessLimits`. The embedded `relayOutbound` holds the attached relay
+  and the outbound lanes. Fields and methods keep their upstream names, so
+  `srv.OnInject` still works, but a composite literal must name the group.
+  A new upstream option goes into the group that fits. A new upstream method
+  that needs only one group gets that group as its receiver.
 
 - `ConnectionConfig.StampAwareness` rewrites every non-null awareness state
   a connection sends, before the room applies or forwards it

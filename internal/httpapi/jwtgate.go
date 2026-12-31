@@ -20,7 +20,7 @@ import (
 const denialLogInterval = 10 * time.Second
 
 // JWTGateConfig configures fail-closed verified-JWT identity. Install it with
-// [App.SetJWTGate]; when set, [App.NewRouter] wraps the API surface in
+// App.SetJWTGate; when set, [App.NewRouter] wraps the API surface in
 // [requireVerifiedJWT] and the principal-resolver chain is bypassed entirely for
 // those requests.
 type JWTGateConfig struct {

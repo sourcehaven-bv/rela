@@ -135,7 +135,7 @@ assignments:
 		require.NoError(t, bindErr)
 		return ctx
 	}
-	created, err := deps.EntityManager.CreateEntity(as("alice"),
+	created, err := deps.Writes.EntityManager.CreateEntity(as("alice"),
 		&entity.Entity{Type: "item", Properties: map[string]any{"title": "one"}}, entity.CreateOptions{})
 	require.NoError(t, err, "entity writes stay open on stdio")
 
@@ -200,7 +200,7 @@ func callText(t *testing.T, cs *mcpgo.ClientSession, tool string, args map[strin
 // seedItem creates an item through the stdio entity path and returns its id.
 func seedItem(t *testing.T, svc *mcpServices) string {
 	t.Helper()
-	created, err := svc.Deps().EntityManager.CreateEntity(context.Background(),
+	created, err := svc.Deps().Writes.EntityManager.CreateEntity(context.Background(),
 		&entity.Entity{Type: "item", Properties: map[string]any{"title": "one"}}, entity.CreateOptions{})
 	require.NoError(t, err)
 	return created.Entity.ID

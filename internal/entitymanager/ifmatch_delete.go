@@ -94,7 +94,7 @@ func (e deleteExpect) check(ctx context.Context, tx store.Store) error {
 func deleteRelationIfVersion(
 	ctx context.Context, m *Manager, key entity.RelationKey, expect store.EntityVersion,
 ) error {
-	ids, err := lineageIDs(ctx, m.deps.RelationVersionRecorder, []entity.RelationKey{key})
+	ids, err := lineageIDs(ctx, m.deps.Observers.RelationVersions, []entity.RelationKey{key})
 	if err != nil {
 		return err
 	}

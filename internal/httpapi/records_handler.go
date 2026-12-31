@@ -345,8 +345,7 @@ func writeRecordsError(w http.ResponseWriter, r *http.Request, err error) {
 
 // registerRecordsRoutes mounts /api/v1/_records. The handler is read at
 // request time because [SetRecords] runs after the routes are registered. It
-// is a function rather than an [App] method to keep App under its plimsoll
-// method line.
+// is a function rather than an [App] method to keep App small.
 func registerRecordsRoutes(mux *http.ServeMux, a *App) {
 	serve := func(w http.ResponseWriter, r *http.Request) { a.records.handleV1Records(w, r) }
 	mux.HandleFunc(recordsPath, serve)

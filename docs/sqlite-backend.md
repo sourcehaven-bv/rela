@@ -82,6 +82,27 @@ A `rela.db` that carries config carries code: Lua scripts, external
 the way you trust a project repository you clone. When a database comes from
 someone else, `rela db dump` it and read the config before you open it.
 
+## Back up and restore
+
+Use the SQLite build with two explicit file paths. Create the destination
+directories first on a trusted local filesystem that supports hard links.
+
+```bash
+rela-sqlite db backup .rela/rela.db /safe/snapshot.db
+rela-sqlite db restore /safe/snapshot.db /recovery/.rela/rela.db
+```
+
+Backup uses SQLite's online backup API to include committed changes in the
+write-ahead log. Both commands check the standalone copy with SQLite's integrity
+check, the schema version and core columns before creating a new file. They
+refuse to overwrite a file and do not migrate the database.
+
+Use trusted sources only. A copy includes embedded configuration and data for
+all users. Protect it like the original. Back up files outside the database
+separately, including local configuration and secrets. Restore into a fresh
+project directory, supply those files and check representative rows and
+attachments before switching over. Keep the original until then.
+
 ## Single process, enforced
 
 Opening the project takes an exclusive lock. A second process gets a clear
@@ -163,6 +184,9 @@ entity present and every remark on them left behind.
 - **Real transactions.** A failed write is rolled back completely, and nothing
   observes a change that did not commit — the same guarantee the PostgreSQL
   build makes, which the filesystem build cannot.
+- **Numbers that do not return.** The database remembers the last number of each
+  [sequence property](schema.md#sequence-properties), also after its entity is
+  deleted.
 - **One file to back up.** Copy `.rela/rela.db` while rela is not running.
 - **Search inside the database.** Full-text search uses SQLite's FTS5, in
   `rela.db` itself, so there is no index folder to build at startup. It

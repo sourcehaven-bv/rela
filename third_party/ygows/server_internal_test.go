@@ -59,7 +59,7 @@ func TestServer_MaxMessageBytes_ConfigurableDefault(t *testing.T) {
 	assert.Equal(t, int64(64<<20), s.maxMessageBytes(), "default is 64 MiB")
 
 	// Configured: positive value overrides default.
-	s2 := &Server{MaxMessageBytes: 1 << 20}
+	s2 := &Server{MessageLimits: MessageLimits{MaxMessageBytes: 1 << 20}}
 	assert.Equal(t, int64(1<<20), s2.maxMessageBytes(), "configured value used")
 }
 
@@ -79,7 +79,7 @@ func TestServer_PeerWriteQueueSize_ConfigurableDefault(t *testing.T) {
 	assert.Equal(t, 512, s.peerWriteQueueSize(), "default bumped from 256 to 512")
 
 	// Configured: positive value overrides default.
-	s2 := &Server{PeerWriteQueueSize: 16}
+	s2 := &Server{WriteQueueOptions: WriteQueueOptions{PeerWriteQueueSize: 16}}
 	assert.Equal(t, 16, s2.peerWriteQueueSize(), "configured value used")
 }
 
@@ -96,7 +96,7 @@ func TestPeer_Broadcast_ResyncPolicy_FlagsSlowPeerWithoutClosing(t *testing.T) {
 	// overflow branch directly by pre-filling writeCh with no runWriter draining
 	// it, so no fake conn is needed (the resync branch never touches conn).
 	var buf bytes.Buffer
-	srv := &Server{SlowPeerPolicy: SlowPeerResync, Logger: captureDebugLogger(&buf)}
+	srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerResync}, Logger: captureDebugLogger(&buf)}
 	rm := &room{peers: map[*peer]struct{}{}}
 
 	target := &peer{server: srv, roomName: "r", writeCh: make(chan []byte, 1)}
@@ -167,7 +167,7 @@ func TestPeer_Broadcast_DisconnectsSlowPeer(t *testing.T) {
 	// Under SlowPeerDisconnect a full write queue closes the peer, and the read
 	// loop must drop what the peer already sent.
 	var buf bytes.Buffer
-	srv := &Server{SlowPeerPolicy: SlowPeerDisconnect, Logger: captureDebugLogger(&buf)}
+	srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerDisconnect}, Logger: captureDebugLogger(&buf)}
 	rm := &room{peers: map[*peer]struct{}{}}
 	target := &peer{server: srv, roomName: "r", conn: serverConn(t), writeCh: make(chan []byte, 1)}
 	target.writeCh <- []byte{0x00} // fill to capacity
@@ -217,7 +217,7 @@ func TestUnit_Peer_QueueCloseWarnsOnce(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			srv := &Server{SlowPeerPolicy: SlowPeerDisconnect, Logger: captureDebugLogger(&buf)}
+			srv := &Server{WriteQueueOptions: WriteQueueOptions{SlowPeerPolicy: SlowPeerDisconnect}, Logger: captureDebugLogger(&buf)}
 			target := &peer{server: srv, roomName: "r", conn: serverConn(t),
 				writeCh: make(chan []byte, tt.capacity), writeBudget: tt.budget}
 			target.room = &room{peers: map[*peer]struct{}{target: {}}}

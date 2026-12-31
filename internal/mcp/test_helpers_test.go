@@ -33,16 +33,22 @@ func newTestDeps(t *testing.T, meta *metamodel.Metamodel, st store.Store, opts .
 	t.Cleanup(func() { _ = svc.Close() })
 
 	deps := Deps{
-		Store: svc.GatedReads().Reader,
-		Related: RelatedReads{
-			Conditions: svc.GatedReads().Conditions,
+		Reads: ReadDeps{
+			Store: svc.GatedReads().Reader,
+			Related: RelatedReads{
+				Conditions: svc.GatedReads().Conditions,
+			},
+			Tracer:    svc.Tracer(),
+			Searcher:  svc.Searcher(),
+			Validator: svc.Validator(),
+			World:     store.TrivialScope(),
+			Families:  store.TrivialScope(),
 		},
-		Meta:          meta,
-		Tracer:        svc.Tracer(),
-		Searcher:      svc.Searcher(),
-		Validator:     svc.Validator(),
-		EntityManager: svc.EntityManager(),
-		Config:        svc.Config(),
+		Meta: meta,
+		Writes: WriteDeps{
+			EntityManager: svc.EntityManager(),
+		},
+		Config: svc.Config(),
 		// Note: Lua.ProjectRoot, the real empty dir lua_run walks, is
 		// intentionally distinct from Lua.WriteDeps' ProjectRoot, which
 		// points at the fixture's in-memory /project. No current test
@@ -52,8 +58,6 @@ func newTestDeps(t *testing.T, meta *metamodel.Metamodel, st store.Store, opts .
 		Watcher:     nopWatcher{},
 		Watch:       WatchDeps{Changes: st, Rebind: svc.GatedReads().Rebind},
 		Attachments: testAttachmentDeps(t, svc, meta),
-		World:       store.TrivialScope(),
-		Families:    store.TrivialScope(),
 		// Read only, as stdio `rela mcp` wires it: list_comments without the
 		// write tools.
 		Comments: CommentDeps{Reader: &fakeComments{}},
@@ -61,7 +65,7 @@ func newTestDeps(t *testing.T, meta *metamodel.Metamodel, st store.Store, opts .
 	}
 	// As the wiring does: a nil reader stays a nil interface.
 	if r := svc.GatedReads().Rollups; r != nil {
-		deps.Related.Rollups = r
+		deps.Reads.Related.Rollups = r
 	}
 	return deps
 }

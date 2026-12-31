@@ -47,7 +47,7 @@ func CheckFlowsData(data, dataEntry []byte, meta *metamodel.Metamodel, policy *a
 	if meta == nil {
 		return errors.New("flows: CheckFlowsData requires a metamodel")
 	}
-	m, err := withFlowRuns(data, meta)
+	m, err := WithFlowRuns(data, meta)
 	if err != nil {
 		return fmt.Errorf("%s: %w", flowcfg.FileName, err)
 	}

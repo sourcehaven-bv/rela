@@ -289,7 +289,7 @@ func (o *FileOpener) OpenFile(ctx context.Context, addr RawAddress, seq int64, i
 // CheckUpload answers whether the caller may post a message of msgType
 // with files to addr, before the files are read: the channel's read
 // check, the type's post roles, an open channel, and a type with a `file`
-// property. [Service.Post] checks all of it again, and the rest.
+// property. Service.Post checks all of it again, and the rest.
 func (o *FileOpener) CheckUpload(ctx context.Context, addr RawAddress, msgType string) error {
 	c, err := o.s.open(ctx, addr)
 	if err != nil {

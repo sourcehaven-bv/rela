@@ -6,14 +6,14 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/mermaid"
 )
 
-// MermaidAt renders f as a Mermaid state diagram: an entry arrow to the
+// MermaidAt renders the flow as a Mermaid state diagram: an entry arrow to the
 // initial state and one edge per branch and timer, labeled with what moves
 // the run. The labels are flattened by package mermaid, so a guard cannot
 // break the diagram. Each state in current is marked; an empty or unknown
 // current marks nothing. A forked run passes the state of every live branch.
-func (f *Flow) MermaidAt(current ...string) string {
+func (g *stateGraph) MermaidAt(current ...string) string {
 	var ts []mermaid.Transition
-	for _, st := range f.states {
+	for _, st := range g.states {
 		for _, ev := range Events {
 			for _, b := range st.on[ev] {
 				for _, to := range b.Targets() {
@@ -25,7 +25,7 @@ func (f *Flow) MermaidAt(current ...string) string {
 			ts = append(ts, mermaid.Transition{From: st.Name, To: t.To, Label: "after " + t.Period.String()})
 		}
 	}
-	return mermaid.StateDiagramAt(f.initial, ts, current...)
+	return mermaid.StateDiagramAt(g.initial, ts, current...)
 }
 
 func branchLabel(ev Event, b Branch) string {

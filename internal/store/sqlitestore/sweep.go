@@ -84,7 +84,7 @@ func NewVersionSweep(st *Store, provider store.ProjectionProvider, cfg store.Swe
 	if provider == nil {
 		return nil, errors.New("sqlitestore: version sweep needs a projection provider")
 	}
-	if st.parent != nil {
+	if st.inTransaction() {
 		return nil, errors.New("sqlitestore: version sweep needs the root store, not a transaction view")
 	}
 	return newVersionSweep(&sweep{store: st, provider: provider, cfg: sweepDefaults(cfg)})
@@ -182,7 +182,7 @@ func (s *sweep) tick(ctx context.Context) error {
 	// The element heal is not version capture and needs no projection. It
 	// runs before versionMu, in its own transaction, so it never holds the
 	// write lock and versionMu together. Its errors never stop the capture.
-	if more, err := healElements(ctx, s.store, s.cfg.Batch); err != nil {
+	if more, err := healElements(ctx, s.store.session, s.cfg.Batch); err != nil {
 		slog.WarnContext(ctx, "sqlitestore: element heal failed", "error", err)
 	} else if more {
 		s.more = true

@@ -44,6 +44,7 @@ var excludedFromChanges = map[string]string{
 	audit.OpTokenSet:       "credentials, no entity",
 	audit.OpTokenDelete:    "credentials, no entity",
 	audit.OpIDPRolesSet:    "identity provider state, no entity content",
+	audit.OpCloseProposal:  "review decision on a proposal, no entity content changed",
 	audit.OpEraseProposals: "the copies in proposals; the delete or purge has its own record",
 	audit.OpAuditPrune:     "audit maintenance",
 	audit.OpAuditImport:    "audit maintenance",

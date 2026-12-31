@@ -153,7 +153,7 @@ func (s *Store) ExplainAlongLevelForTest(ctx context.Context, q store.RollupQuer
 	if !ok {
 		return "", errors.New("along level does not render")
 	}
-	seen, err := openAlongSeen(ctx, s)
+	seen, err := openAlongSeen(ctx, s.session)
 	if err != nil {
 		return "", err
 	}

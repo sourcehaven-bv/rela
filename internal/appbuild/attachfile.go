@@ -37,7 +37,7 @@ func (h *attachFileHolder) AttachFile(ctx context.Context, req lua.AttachFileReq
 
 // SetAttachFiler installs the filer behind rela.attach_file for the scripts
 // s runs. The data-entry host calls it once its app is built. A package
-// function because Services is at its plimsoll cap.
+// function to keep Services small.
 //
 // Nil: rejected, because it would make the binding fail at first use rather
 // than at wiring.

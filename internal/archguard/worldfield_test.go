@@ -10,7 +10,7 @@ import (
 
 // worldFieldGuard is the vocabulary of the worldfield rule.
 var worldFieldGuard = guard{
-	what: "lua.ReadDeps or mcp.Deps literal without World",
+	what: "lua.ReadDeps or mcp.ReadDeps literal without World",
 	list: "worldFieldAllowlist",
 	advice: "set World to the schema's default world (worlds.Compiled.DefaultWorld). An unset world " +
 		"fails closed at construction, and a world left out of a literal is the RR-HKVULG defect: " +
@@ -21,20 +21,21 @@ var worldFieldGuard = guard{
 // keyed by the package that declares them and then by type name.
 var worldFieldTypes = map[string]string{
 	"lua": "ReadDeps",
-	"mcp": "Deps",
+	"mcp": "ReadDeps",
 }
 
-// worldFieldLiterals returns the position of every lua.ReadDeps or mcp.Deps
+// worldFieldLiterals returns the position of every lua.ReadDeps or mcp.ReadDeps
 // composite literal that has elements but no `World:` key.
 //
 // The empty literal is skipped: it is the zero value returned beside an
 // error, and the constructors refuse it (mcp.NewServer and lua's runtime
-// both reject an unset world), so it cannot reach a read.
+// both reject an unset world), so it cannot reach a read. An mcp.Deps literal
+// that leaves out Reads is likewise not found here; mcp.NewServer refuses it.
 //
 // The type is matched by name. Outside the declaring package that is the
 // selector `<import>.ReadDeps`, whatever the import is called; inside it is
 // the bare identifier. An import alias does not hide a literal, and an
-// unrelated package's `Deps` type is not matched by the selector rule unless
+// unrelated package's `ReadDeps` type is not matched by the selector rule unless
 // its import name happens to be lua or mcp, which the scan tolerates as a
 // false positive.
 func worldFieldLiterals(fset *token.FileSet, file *ast.File) []token.Position {
@@ -88,7 +89,7 @@ func isWorldFieldType(expr ast.Expr, pkg string, imports map[string]string) bool
 	return false
 }
 
-// TestNoWorldlessDeps pins every World-less lua.ReadDeps and mcp.Deps
+// TestNoWorldlessDeps pins every World-less lua.ReadDeps and mcp.ReadDeps
 // literal to worldFieldAllowlist, exactly.
 func TestNoWorldlessDeps(t *testing.T) {
 	t.Parallel()
@@ -117,9 +118,9 @@ func TestWorldFieldLiterals(t *testing.T) {
 	}{
 		{"ReadDeps without World", "p", `_ = lua.ReadDeps{Meta: m}`, 1},
 		{"ReadDeps with World", "p", `_ = lua.ReadDeps{Meta: m, World: w}`, 0},
-		{"aliased mcp Deps without World", "p", `_ = relamcp.Deps{Store: s}`, 1},
-		{"aliased mcp Deps with World", "p", `_ = relamcp.Deps{Store: s, World: w}`, 0},
-		{"empty literal is the zero value beside an error", "p", `_ = relamcp.Deps{}`, 0},
+		{"aliased mcp ReadDeps without World", "p", `_ = relamcp.ReadDeps{Store: s}`, 1},
+		{"aliased mcp ReadDeps with World", "p", `_ = relamcp.ReadDeps{Store: s, World: w}`, 0},
+		{"empty literal is the zero value beside an error", "p", `_ = relamcp.ReadDeps{}`, 0},
 		{"nested in WriteDeps", "p", `_ = lua.WriteDeps{ReadDeps: lua.ReadDeps{Meta: m}}`, 1},
 		{"pointer literal", "p", `_ = &lua.ReadDeps{Meta: m}`, 1},
 		{"bare name inside package lua", "lua", `_ = ReadDeps{Meta: m}`, 1},

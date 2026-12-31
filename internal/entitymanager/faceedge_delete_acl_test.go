@@ -118,11 +118,15 @@ func newFaceEdgeFixtureWith(t *testing.T, b concBackend, guard entitymanager.Anc
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: aud,
 		ACL: d, Transitions: transitions.NoTransitions(),
-		FieldGate:       entitymanager.AllowAllFieldGate{},
-		CopyReadGate:    entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility:  allowAllCopyVisibility(t, st),
-		VersionRecorder: &fakeRecorder{},
-		AnchorGuard:     guard,
+		FieldGate: entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		Observers: entitymanager.WriteObservers{
+			Versions: &fakeRecorder{},
+		},
+		AnchorGuard: guard,
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

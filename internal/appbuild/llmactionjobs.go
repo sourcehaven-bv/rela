@@ -59,7 +59,7 @@ func (h *llmActionHolder) run(ctx context.Context, action, address, world string
 
 // SetLLMActionRunner installs the runner behind background llm actions and
 // flow steps that run one. The data-entry host calls it once its app is
-// built. A package function because Services is at its plimsoll cap.
+// built. A package function to keep Services small.
 //
 // Nil: rejected, because it would make every run fail at first use rather
 // than at wiring.

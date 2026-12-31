@@ -25,10 +25,10 @@ const getRelationSQL = `SELECT from_id, from_face, rel_type, to_id, properties, 
 
 // GetRelation returns the relation at k, tail included, or
 // store.ErrNotFound.
-func (s *Store) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
+func (s relationReader) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.Relation, error) {
 	r, err := scanRelation(s.db.QueryRow(ctx, getRelationSQL, k.From, k.Type, k.To, string(k.FromFace)))
 	if errors.Is(err, pgx.ErrNoRows) {
-		r, err = revealedRelation(ctx, s, k)
+		r, err = revealedRelation(ctx, s.session, k)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrNotFound
@@ -43,7 +43,7 @@ func (s *Store) GetRelation(ctx context.Context, k entity.RelationKey) (*entity.
 // keyset page at a time (see defaultIteratorPageSize), then the revealed
 // soft-deleted ones. Cursor and Limit are ignored (per the RelationReader
 // contract).
-func (s *Store) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
+func (s relationReader) ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error] {
 	plan := idBatchPage(max(len(q.EntityIDs), len(q.PeerIDs)), len(q.EntityIDs)+len(q.PeerIDs))
 	live := pagedSeq(func(after *relationKey) ([]*entity.Relation, *relationKey, error) {
 		sql, args := buildRelationListSQL(q, after)
@@ -55,7 +55,7 @@ func (s *Store) ListRelations(ctx context.Context, q store.RelationQuery) iter.S
 				return
 			}
 		}
-		revealed, revealErr := revealedRelations(ctx, s, q)
+		revealed, revealErr := revealedRelations(ctx, s.session, q)
 		if revealErr != nil {
 			yield(nil, revealErr)
 			return
@@ -70,7 +70,9 @@ func (s *Store) ListRelations(ctx context.Context, q store.RelationQuery) iter.S
 
 // ListRelationsPage returns a page of relations using a keyset cursor over the
 // composite key rendered as "from--type--to".
-func (s *Store) ListRelationsPage(ctx context.Context, q store.RelationQuery) (store.Page[*entity.Relation], error) {
+func (s relationReader) ListRelationsPage(
+	ctx context.Context, q store.RelationQuery,
+) (store.Page[*entity.Relation], error) {
 	cursorKey, err := storeutil.DecodeCursor(q.Cursor)
 	if err != nil {
 		return store.Page[*entity.Relation]{}, err
@@ -113,7 +115,7 @@ func (s *Store) ListRelationsPage(ctx context.Context, q store.RelationQuery) (s
 }
 
 // CountRelations counts relations matching q.
-func (s *Store) CountRelations(ctx context.Context, q store.RelationQuery) (int, error) {
+func (s relationReader) CountRelations(ctx context.Context, q store.RelationQuery) (int, error) {
 	where, args := relationWhere(q, nil)
 	sql := "SELECT count(*) FROM relations" + where
 	var n int
@@ -129,7 +131,7 @@ func (s *Store) CountRelations(ctx context.Context, q store.RelationQuery) (int,
 // the key, tail included, already exists.
 //
 //archplan:sink=write
-func (s *Store) CreateRelation(
+func (s relationWriter) CreateRelation(
 	ctx context.Context, k entity.RelationKey, data *store.RelationData,
 ) (*entity.Relation, error) {
 	for _, id := range []string{k.From, k.To} {
@@ -193,7 +195,7 @@ func (s *Store) CreateRelation(
 // data.Properties clears the property set.
 //
 //archplan:sink=write
-func (s *Store) UpdateRelation(
+func (s relationWriter) UpdateRelation(
 	ctx context.Context, k entity.RelationKey, data store.RelationData,
 ) (*entity.Relation, error) {
 	rawProps, err := marshalProps(data.Properties)
@@ -253,7 +255,7 @@ func (s *Store) UpdateRelation(
 // Returns store.ErrNotFound if absent.
 //
 //archplan:sink=write
-func (s *Store) DeleteRelation(ctx context.Context, k entity.RelationKey) error {
+func (s relationWriter) DeleteRelation(ctx context.Context, k entity.RelationKey) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -272,7 +274,7 @@ func (s *Store) DeleteRelation(ctx context.Context, k entity.RelationKey) error 
 
 	// Record a tombstone in the same tx so the change-feed catch-up can report
 	// the removal after the live row is gone.
-	if err := s.writeRelationTombstone(ctx, tx, k.From, k.FromFace, k.Type, k.To); err != nil {
+	if err := writeRelationTombstone(ctx, tx, k.From, k.FromFace, k.Type, k.To); err != nil {
 		return err
 	}
 

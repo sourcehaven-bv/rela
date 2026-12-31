@@ -263,7 +263,7 @@ func TestCopyWithoutAutomationsIsUnchanged(t *testing.T) {
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		CopyGuard: allowGuard{allow: true}, AnchorGuard: entitymanager.NopAnchorGuard{},
+		Copies: entitymanager.CopyDeps{Guard: allowGuard{allow: true}}, AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)
@@ -325,10 +325,14 @@ func newCopyAutomationManagerWith(
 		ACL:         acl.NopACL{},
 		Transitions: machines,
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		CopyGuard:   guard,
+		Copies: entitymanager.CopyDeps{
+			Guard: guard,
+		},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
-		Automations: engine,
-		Cascade:     runner,
+		Automation: entitymanager.AutomationDeps{
+			Engine:  engine,
+			Cascade: runner,
+		},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

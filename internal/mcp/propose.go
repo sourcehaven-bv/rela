@@ -19,7 +19,7 @@ import (
 )
 
 // ProposalWriter opens, submits and lists the changesets of the caller, whose
-// writes [Deps.EntityManager] then proposes. [proposer.Writer] implements it.
+// writes [WriteDeps.EntityManager] then proposes. [proposer.Writer] implements it.
 type ProposalWriter interface {
 	OpenChangeset(ctx context.Context, source, id string) (*proposer.Session, error)
 	Submit(ctx context.Context, source, id string) (proposer.Summary, error)
@@ -41,7 +41,7 @@ const (
 )
 
 // proposingTools are the tools whose write a client in proposal mode may
-// propose, when [Deps.Proposals] is set. They go through [proposeCall].
+// propose, when [WriteDeps.Proposals] is set. They go through [proposeCall].
 var proposingTools = map[string]bool{
 	"create_entity": true, "update_entity": true, "delete_entity": true,
 	"create_relation": true, "delete_relation": true,
@@ -182,16 +182,16 @@ func proposeCall(
 	ctx context.Context, s *Server, id string, req *mcpgo.CallToolRequest, handler mcpgo.ToolHandler,
 ) (*mcpgo.CallToolResult, error) {
 	snap := snapshotFor(ctx, s)
-	session, err := openSession(ctx, s, snap.deps.Proposals, id)
+	session, err := openSession(ctx, s, snap.deps.Writes.Proposals, id)
 	if err != nil {
 		return toolErrorResult(ctx, err), nil
 	}
-	rows, err := visibility.WithCreatedRows(snap.deps.Store, session)
+	rows, err := visibility.WithCreatedRows(snap.deps.Reads.Store, session)
 	if err != nil { // coverage-ignore: both arguments are set
 		return toolErrorResult(ctx, err), nil
 	}
 	deps := snap.deps
-	deps.Store = proposalReader{GraphReader: deps.Store, rows: rows}
+	deps.Reads.Store = proposalReader{GraphReader: deps.Reads.Store, rows: rows}
 	callCtx, call := proposer.WithSession(withSnapshot(ctx, newSnapshot(deps)), session)
 
 	res, handlerErr := handler(callCtx, req)

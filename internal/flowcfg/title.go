@@ -36,7 +36,7 @@ func (l *loader) title(key, src string, f *Flow) runTitle {
 		l.add(key, fmt.Sprintf("is %d characters; at most %d", n, MaxTitleLen))
 		return runTitle{}
 	}
-	tpl, reason := l.compileTemplate("title", src, metamodel.PropertyDef{Type: metamodel.PropertyTypeString},
+	tpl, reason := l.templates().compile("title", src, metamodel.PropertyDef{Type: metamodel.PropertyTypeString},
 		f.subject)
 	if reason != "" {
 		l.add(key, reason)

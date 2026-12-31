@@ -71,7 +71,7 @@ func newWorldServer(t *testing.T, worlds WorldSelector, meta func(*metamodel.Met
 		t.Fatal(err)
 	}
 	deps := newTestDeps(t, meta(m), st)
-	deps.Worlds = worlds
+	deps.Reads.Worlds = worlds
 	srv, err := NewServer(deps, "test",
 		WithPrincipal(principal.Principal{User: "tester", Tool: principal.ToolMCP}))
 	if err != nil {

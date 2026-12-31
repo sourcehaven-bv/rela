@@ -261,7 +261,7 @@ func (h *nextActionHandler) handleV1NextActionGet(w http.ResponseWriter, r *http
 // reading "search failed". (An unidentified caller on a per-user source is not
 // an error at all: the engine skips that source, see
 // nextaction.ErrIdentityRequired.) Everything else is the shared list-pipeline
-// mapping. A free function: App is at its plimsoll method cap.
+// mapping. A free function, to keep App small.
 func writeNextActionError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, nextaction.ErrIdentityConflict) {
 		slog.Warn("dataentry: next-action request carries disagreeing identities",

@@ -56,7 +56,7 @@ func (v *VersionStore) withVersionWrite(ctx context.Context, fn func(q querier) 
 	committed := false
 	defer func() {
 		// Without the rollback a failed or panicking fn would return the
-		// connection to the pool with the transaction open; see Store.Tx.
+		// connection to the pool with the transaction open; see session.inTx.
 		if !committed {
 			_, _ = conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
 		}

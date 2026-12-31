@@ -62,7 +62,8 @@ What to do with each row:
 - **The result is not LIVED or NOT COVERED:** the tests gave no verdict, for
   example because they timed out. Run the sweep again before you act on it.
 - **The code itself is wrong** and that weakens security: do not discuss it here.
-  Contact the maintainers privately.
+  Contact the maintainers privately, as "Reporting vulnerabilities" in
+  %[1]sdocs/server-security.md%[1]s describes.
 
 Reproduce with %[1]sjust mutation-sweep %[2]s%[1]s. A later sweep updates this issue,
 and closes it when nothing is left.

@@ -252,6 +252,8 @@ func changedKeys(st Step) []string {
 		return []string{c.Entity + "." + c.Property}
 	case *recomputeComputedStep:
 		return []string{c.Entity + ".*"}
+	case *assignSequenceStep:
+		return []string{c.Entity + ".*"}
 	case *luaStep:
 		return []string{c.Entity + ".*"}
 	case *renameEntityTypeStep:
@@ -310,7 +312,7 @@ func (s *renameEntityTypeStep) runSplit(ctx context.Context, x *Exec) (StepResul
 		if s.filtered() {
 			res.Notes = append(res.Notes, "matched no entities")
 		}
-		return res, nil
+		return res, s.copySequences(ctx, x)
 	}
 	res.Notes = append(res.Notes, "selected: "+strings.Join(selected, ", "))
 	if err := s.checkEdges(ctx, x.Store, selected); err != nil {
@@ -331,7 +333,19 @@ func (s *renameEntityTypeStep) runSplit(ctx context.Context, x *Exec) (StepResul
 		}
 		return res, nil
 	}
-	return res, x.writeBatches(ctx, changed)
+	if err := x.writeBatches(ctx, changed); err != nil {
+		return res, err
+	}
+	return res, s.copySequences(ctx, x)
+}
+
+// copySequences gives the new type the counters of the old one. It also runs
+// when no row is left to move: a run that stopped after the rows and before
+// the counters selects nothing the next time.
+func (s *renameEntityTypeStep) copySequences(ctx context.Context, x *Exec) error {
+	return x.moveSequences(ctx, func(ctx context.Context, c store.SequenceCounter) error {
+		return c.RenameType(ctx, s.From, s.To, true)
+	})
 }
 
 // selectIDs returns the ids the step moves, in listing order. The decision

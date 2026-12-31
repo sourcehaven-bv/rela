@@ -15,7 +15,7 @@ import (
 // on the rules of the history reads:
 //
 //   - A live row is kept when the caller may read that face now, exactly as
-//     [ScriptReader.GetAddress] of `ID@face` would serve it.
+//     ScriptReader.GetAddress of `ID@face` would serve it.
 //   - A deleted row has no live row to gate, so it needs the global
 //     acl.PermHistoryRead and the face half of the read grant for its type.
 //     When other faces of the id are still live, they must be of the same

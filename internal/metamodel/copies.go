@@ -302,10 +302,15 @@ func validateCopyFields(m *Metamodel, name string, def CopyDef, to CopyTarget) [
 
 	var errs []string
 	for _, f := range fields {
-		if _, declared := targetDef.Properties[f]; !declared {
+		pd, declared := targetDef.Properties[f]
+		if !declared {
 			errs = append(errs, fmt.Sprintf(
 				"copy %q: fields: entity type %q declares no property %q",
 				name, to.Type, f))
+		}
+		if pd.Sequence != nil {
+			errs = append(errs, fmt.Sprintf(
+				"copy %q: fields: %q is a sequence property, which rela assigns", name, f))
 		}
 	}
 	return errs
@@ -377,7 +382,7 @@ func validateCopySet(m *Metamodel, name string, def CopyDef, to CopyTarget) []st
 		case prop.Type == PropertyTypeExternalRef:
 			errs = append(errs, fmt.Sprintf(
 				"copy %q: set: %q is an external ref, which only a sync connector writes", name, f))
-		case prop.Computed != "" || prop.Rollup != nil:
+		case prop.IsDerived():
 			errs = append(errs, fmt.Sprintf(
 				"copy %q: set: %q is computed by rela and cannot be written", name, f))
 		}

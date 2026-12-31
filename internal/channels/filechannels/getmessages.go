@@ -13,7 +13,7 @@ import (
 // meta.yaml skips the channel, and a damaged record is skipped; both are
 // reported through the store's [channels.DamageWarner]. A read error, or
 // ctx ending, fails the call; ctx is checked before each channel.
-func (s *Store) GetMessages(
+func (s *messageStore) GetMessages(
 	ctx context.Context, refs []channels.MessageRef,
 ) (map[channels.MessageRef]channels.Message, error) {
 	if err := channels.CheckGetMessages(refs); err != nil {

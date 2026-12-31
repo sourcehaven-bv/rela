@@ -63,11 +63,15 @@ func newD4Manager(t *testing.T, b concBackend) (*entitymanager.Manager, store.St
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{},
 		ACL: d, Transitions: transitions.NoTransitions(),
-		FieldGate:       entitymanager.AllowAllFieldGate{},
-		CopyReadGate:    entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility:  allowAllCopyVisibility(t, st),
-		VersionRecorder: &fakeRecorder{},
-		AnchorGuard:     entitymanager.NopAnchorGuard{},
+		FieldGate: entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		Observers: entitymanager.WriteObservers{
+			Versions: &fakeRecorder{},
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

@@ -160,11 +160,13 @@ func newCopyAuthzManagerFull(
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{},
 		Audit: audit.Nop{}, ACL: a,
-		Transitions:  transitions.NoTransitions(),
-		FieldGate:    entitymanager.AllowAllFieldGate{},
-		CopyGuard:    guard,
-		CopyReadGate: gate,
-		AnchorGuard:  entitymanager.NopAnchorGuard{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			Guard:    guard,
+			ReadGate: gate,
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

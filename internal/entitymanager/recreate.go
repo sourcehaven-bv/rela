@@ -46,8 +46,7 @@ import (
 // operator-shell caller opt in.
 //
 // It is a package function rather than a method for the reason given on
-// [CopiesForSource]: Manager's method count is pinned. [Recreator] adapts it
-// for consumers that need a method.
+// [CopiesForSource]. [Recreator] adapts it for consumers that need a method.
 func RecreateEntity(ctx context.Context, m *Manager, e *entity.Entity) (*entity.UpdateResult, error) {
 	return recreateEntity(ctx, m, e, false)
 }
@@ -139,7 +138,7 @@ func recreateEntity(ctx context.Context, m *Manager, e *entity.Entity, allowRefs
 	}
 	// A restore is a create to id-keyed side stores: what they hold under
 	// the id may belong to another entity that used it in between.
-	notifyAliasesOfCreate(ctx, m.deps.AliasRewriter, e.ID, e.Face)
+	m.deps.Observers.created(ctx, e.ID, e.Face)
 
 	return &entity.UpdateResult{Entity: e, Warnings: soft}, nil
 }

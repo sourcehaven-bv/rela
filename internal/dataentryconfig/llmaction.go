@@ -30,7 +30,7 @@ type LLMAction struct {
 	// MaxTokens caps the reply. Zero leaves it to the provider.
 	MaxTokens int `yaml:"max_tokens,omitempty" json:"-"`
 	// Apply is LLMApplyPropose (the default, also spelled empty) or
-	// LLMApplyAuto. With auto, a run is a background job that applies the
+	// LLMApplyQueue for stored proposals or LLMApplyAuto. With auto, a run is a background job that applies the
 	// proposal as the person who started it, with no dialog; it is also what
 	// lets a list run the action over selected rows and a flow run it as a
 	// job step.
@@ -199,6 +199,7 @@ const (
 
 	LLMApplyPropose = "propose"
 	LLMApplyAuto    = "auto"
+	LLMApplyQueue   = "queue"
 )
 
 // ContentChars is the effective body cap.
@@ -310,8 +311,8 @@ func validateLLMAction(id string, action Action, meta *metamodel.Metamodel) []st
 	} else if len(llm.Prompt) > MaxLLMPromptChars {
 		add("prompt is longer than %d characters", MaxLLMPromptChars)
 	}
-	if llm.Apply != "" && llm.Apply != LLMApplyPropose && llm.Apply != LLMApplyAuto {
-		add("apply must be %q (the default) or %q", LLMApplyPropose, LLMApplyAuto)
+	if reason := llmApplyError(llm, meta); reason != "" {
+		add("%s", reason)
 	}
 	if llm.MaxTokens < 0 || llm.MaxTokens > MaxLLMMaxTokens {
 		add("max_tokens must be between 0 and %d", MaxLLMMaxTokens)
@@ -502,6 +503,8 @@ func llmUnsettable(pd metamodel.PropertyDef) string {
 		return "it is computed"
 	case pd.Rollup != nil:
 		return "it is a rollup"
+	case pd.Sequence != nil:
+		return "it is a sequence"
 	case pd.Type == metamodel.PropertyTypeFile:
 		return "it is a file"
 	case pd.Type == metamodel.PropertyTypeExternalRef:
@@ -700,4 +703,19 @@ func validateLLMSet(set []string, subject string, def *metamodel.EntityDef) []st
 		}
 	}
 	return out
+}
+
+func llmApplyError(llm *LLMAction, meta *metamodel.Metamodel) string {
+	switch llm.Apply {
+	case "", LLMApplyPropose, LLMApplyAuto:
+	case LLMApplyQueue:
+		for i, c := range llm.Outputs.Create {
+			if def, ok := meta.GetEntityDef(c.Type); ok && def.IsManualID() {
+				return fmt.Sprintf("outputs.create[%d]: apply: queue requires generated IDs for %q", i, c.Type)
+			}
+		}
+	default:
+		return fmt.Sprintf("apply must be %q (the default), %q or %q", LLMApplyPropose, LLMApplyAuto, LLMApplyQueue)
+	}
+	return ""
 }

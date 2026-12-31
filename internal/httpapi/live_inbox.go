@@ -93,7 +93,7 @@ const (
 // SetInboxGrid sets the tick spacing of inbox replays: [LiveInboxGrid] or
 // [LiveInboxGridScan], chosen by the wiring from the channel store. Call
 // it before [App.StartWatching], like [SetChannels]. A package function
-// because App is at its plimsoll method cap.
+// to keep App small.
 func SetInboxGrid(a *App, ticks int) error {
 	if ticks < 1 || ticks > liveSafetyMax {
 		return fmt.Errorf("dataentry: inbox grid %d is outside 1..%d ticks", ticks, liveSafetyMax)

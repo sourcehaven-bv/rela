@@ -87,7 +87,7 @@ func (h *cascadeHost) CreateEntity(
 		},
 	})
 	if err == nil {
-		notifyAliasesOfCreate(ctx, h.deps.AliasRewriter, e.ID, e.Face)
+		h.deps.Observers.created(ctx, e.ID, e.Face)
 	}
 	return e, err
 }

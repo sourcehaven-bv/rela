@@ -452,6 +452,7 @@ CREATE INDEX IF NOT EXISTS attachments_entity_idx ON attachments(entity_id);
 ` + recordsOwnerDDL + `
 ` + auditLogDDL + `
 ` + auditValuesDDL + `
+` + sequenceCountersDDL + `
 ` + searchKeyDDL
 
 // recordsDDL holds the record store (sqlrecords, TKT-J7Q9C4K): typed rows
@@ -574,6 +575,18 @@ const auditValuesDDL = `
 CREATE TABLE IF NOT EXISTS audit_values (
 	seq INTEGER NOT NULL PRIMARY KEY,
 	doc TEXT NOT NULL
+) STRICT;`
+
+// sequenceCountersDDL holds the last number each sequence property gave out
+// (TKT-YGCBXGR), as pgstore migration 0064 does. Shared between schemaSQL and
+// the v47 to v48 rung.
+const sequenceCountersDDL = `
+CREATE TABLE IF NOT EXISTS sequence_counters (
+	type     TEXT NOT NULL,
+	property TEXT NOT NULL,
+	period   TEXT NOT NULL,
+	last     INTEGER NOT NULL,
+	PRIMARY KEY (type, property, period)
 ) STRICT;`
 
 // auditSubjectStartsDDL indexes the audit subject rows that begin a

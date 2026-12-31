@@ -9,11 +9,37 @@ import (
 	"os"
 	"path"
 
+	"golang.org/x/sync/singleflight"
+
 	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
+
+// attachmentFiles is the attachment subtree and its index. It has no lock
+// of its own: attachments is guarded by the mu of the [state] that owns it.
+type attachmentFiles struct {
+	rooted *rooted.FS
+
+	// attachKey is the root-relative forward-slash key of the subtree.
+	attachKey string
+
+	// streamingSupported caches rooted.SupportsStreaming() to avoid
+	// walking the decorator chain per attachment write.
+	streamingSupported bool
+
+	attachments map[string]attachMeta // "entityID/property/fileName" → meta
+
+	// hashFlight shares one read between lists that hash the same file
+	// version at once (see [attachmentReads.ListFamilyAttachments]).
+	hashFlight singleflight.Group
+}
+
+// attachmentKey is the per-file index key: (entityID, property, fileName).
+func attachmentKey(entityID, property, fileName string) string {
+	return entityID + "/" + property + "/" + fileName
+}
 
 // AttachFamilyFile streams r to `<attachKey>/<entityID>/<property>/<fileName>`.
 //
@@ -25,12 +51,7 @@ import (
 // If an attachment already exists at this (entityID, property) under a
 // different filename, the old file is removed first (1:1 ownership per
 // property).
-// attachmentKey is the per-file index key: (entityID, property, fileName).
-func attachmentKey(entityID, property, fileName string) string {
-	return entityID + "/" + property + "/" + fileName
-}
-
-func (s *FSStore) attachFile(_ context.Context, entityID, property, fileName string, r io.Reader) error {
+func (s writer) AttachFamilyFile(_ context.Context, entityID, property, fileName string, r io.Reader) error {
 	if err := storeutil.ValidateProperty(property); err != nil {
 		return err
 	}
@@ -47,6 +68,11 @@ func (s *FSStore) attachFile(_ context.Context, entityID, property, fileName str
 		return store.ErrNotFound
 	}
 
+	return s.attach.put(entityID, property, fileName, r)
+}
+
+// put stores one attachment file and indexes it. Caller holds mu.
+func (s *attachmentFiles) put(entityID, property, fileName string, r io.Reader) error {
 	dirKey := path.Join(s.attachKey, entityID, property)
 	if err := s.rooted.MkdirAll(dirKey, 0o755); err != nil {
 		return err
@@ -105,7 +131,7 @@ func (s *FSStore) attachFile(_ context.Context, entityID, property, fileName str
 //
 // Parent directory creation is guaranteed by AttachFamilyFile's MkdirAll
 // above.
-func (s *FSStore) writeAttachment(key string, r io.Reader) (int64, error) {
+func (s *attachmentFiles) writeAttachment(key string, r io.Reader) (int64, error) {
 	if s.streamingSupported {
 		if err := s.streamToFile(key, r); err != nil {
 			return 0, err
@@ -128,23 +154,30 @@ func (s *FSStore) writeAttachment(key string, r io.Reader) (int64, error) {
 
 // ReadFamilyAttachment returns a streaming reader over the attachment's
 // bytes. Callers MUST Close the returned reader.
-func (s *FSStore) ReadFamilyAttachment(_ context.Context, entityID, property, fileName string) (io.ReadCloser, error) {
+func (s attachmentReads) ReadFamilyAttachment(
+	_ context.Context, entityID, property, fileName string,
+) (io.ReadCloser, error) {
 	s.mu.RLock()
-	a, ok := s.attachments[attachmentKey(entityID, property, fileName)]
+	a, ok := s.attach.attachments[attachmentKey(entityID, property, fileName)]
 	s.mu.RUnlock()
 
 	if !ok {
 		return nil, store.ErrNotFound
 	}
 
-	fileKey := path.Join(s.attachKey, a.entityID, a.property, a.fileName)
+	fileKey := path.Join(s.attach.attachKey, a.entityID, a.property, a.fileName)
 	return s.rooted.Open(fileKey)
 }
 
-func (s *FSStore) deleteAttachment(_ context.Context, entityID, property, fileName string) error {
+func (s writer) DeleteFamilyAttachment(_ context.Context, entityID, property, fileName string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.attach.remove(entityID, property, fileName)
+}
+
+// remove deletes one attachment file and its index entry. Caller holds mu.
+func (s *attachmentFiles) remove(entityID, property, fileName string) error {
 	key := attachmentKey(entityID, property, fileName)
 	a, ok := s.attachments[key]
 	if !ok {
@@ -168,14 +201,14 @@ func (s *FSStore) deleteAttachment(_ context.Context, entityID, property, fileNa
 //
 // A hash is read once per file version: concurrent lists share one read
 // (singleflight on the file and its stat), and a cancelled ctx stops it.
-func (s *FSStore) ListFamilyAttachments(ctx context.Context, entityID string) ([]store.AttachmentInfo, error) {
+func (s attachmentReads) ListFamilyAttachments(ctx context.Context, entityID string) ([]store.AttachmentInfo, error) {
 	s.mu.RLock()
 	if s.familySize(entityID) == 0 {
 		s.mu.RUnlock()
 		return nil, store.ErrNotFound
 	}
 	var metas []attachMeta
-	for _, a := range s.attachments {
+	for _, a := range s.attach.attachments {
 		if a.entityID == entityID {
 			metas = append(metas, a)
 		}
@@ -204,8 +237,8 @@ func (s *FSStore) ListFamilyAttachments(ctx context.Context, entityID string) ([
 // read happens outside s.mu; the index entry is updated afterwards unless
 // a write replaced it in the meantime. A file that cannot be read keeps
 // its indexed size and reports no hash rather than failing the list.
-func (s *FSStore) refreshAttachmentHash(ctx context.Context, a attachMeta) attachMeta {
-	fileKey := path.Join(s.attachKey, a.entityID, a.property, a.fileName)
+func (s attachmentReads) refreshAttachmentHash(ctx context.Context, a attachMeta) attachMeta {
+	fileKey := path.Join(s.attach.attachKey, a.entityID, a.property, a.fileName)
 	info, err := s.rooted.Stat(fileKey)
 	if err != nil {
 		a.sha256 = ""
@@ -215,7 +248,7 @@ func (s *FSStore) refreshAttachmentHash(ctx context.Context, a attachMeta) attac
 		return a
 	}
 	flightKey := fmt.Sprintf("%s\x00%d\x00%d", fileKey, info.Size(), info.ModTime().UnixNano())
-	v, err, _ := s.hashFlight.Do(flightKey, func() (any, error) {
+	v, err, _ := s.attach.hashFlight.Do(flightKey, func() (any, error) {
 		return hashAttachmentFile(ctx, s.rooted, fileKey)
 	})
 	if err != nil {
@@ -232,8 +265,8 @@ func (s *FSStore) refreshAttachmentHash(ctx context.Context, a attachMeta) attac
 
 	key := attachmentKey(a.entityID, a.property, a.fileName)
 	s.mu.Lock()
-	if cur, ok := s.attachments[key]; ok && cur == a {
-		s.attachments[key] = fresh
+	if cur, ok := s.attach.attachments[key]; ok && cur == a {
+		s.attach.attachments[key] = fresh
 	}
 	s.mu.Unlock()
 	return fresh
@@ -246,8 +279,7 @@ type fileHash struct {
 }
 
 // hashAttachmentFile reads the file at key and hashes it. The read stops
-// when ctx is cancelled. A package function rather than an FSStore method:
-// FSStore is at its plimsoll method cap.
+// when ctx is cancelled.
 func hashAttachmentFile(ctx context.Context, rooted *rooted.FS, key string) (fileHash, error) {
 	f, err := rooted.Open(key)
 	if err != nil {
@@ -275,14 +307,13 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// removeAttachmentDir removes `<attachKey>/<entityID>/` and every
+// removeDir removes `<attachKey>/<entityID>/` and every
 // file underneath. Prunes the in-memory index for the entity
-// regardless of whether the on-disk dir exists. Must be called with
-// s.mu held.
+// regardless of whether the on-disk dir exists. Caller holds mu.
 //
-// Called from DeleteFamily and RenameFamily: under the per-entity
-// layout, attachments are 1:1 owned by the entity.
-func (s *FSStore) removeAttachmentDir(entityID string) error {
+// Under the per-entity layout, attachments are owned by the entity, so
+// its last delete or purge takes them along.
+func (s *attachmentFiles) removeDir(entityID string) error {
 	// Prune in-memory index entries first — runs even when the
 	// on-disk dir is gone (e.g. after a workspace-level move).
 	for key, a := range s.attachments {
@@ -333,10 +364,10 @@ func (s *FSStore) removeAttachmentDir(entityID string) error {
 	return nil
 }
 
-// renameAttachmentDir moves `<attachKey>/<oldID>/` to
+// renameDir moves `<attachKey>/<oldID>/` to
 // `<attachKey>/<newID>/` and updates the in-memory index. No-op if
-// the old dir does not exist. Must be called with s.mu held.
-func (s *FSStore) renameAttachmentDir(oldID, newID string) error {
+// the old dir does not exist. Caller holds mu.
+func (s *attachmentFiles) renameDir(oldID, newID string) error {
 	if s.attachKey == "" {
 		return nil
 	}
@@ -368,7 +399,7 @@ func (s *FSStore) renameAttachmentDir(oldID, newID string) error {
 // streamToFile copies r into the file at key using rooted.FS.OpenForWrite.
 // Returns nil on success. Callers must ensure the underlying FS supports
 // streaming (rooted.FS.SupportsStreaming) before calling.
-func (s *FSStore) streamToFile(key string, r io.Reader) error {
+func (s *attachmentFiles) streamToFile(key string, r io.Reader) error {
 	wc, err := s.rooted.OpenForWrite(key, 0o644)
 	if err != nil {
 		return err

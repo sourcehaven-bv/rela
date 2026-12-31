@@ -127,7 +127,7 @@ func (v visibleElements) Sum(
 
 // SetReconcile installs the element range read and so enables
 // POST /api/v1/_reconcile. Call it before [App.NewRouter]. A package function
-// rather than an App method because App is at its plimsoll method cap.
+// rather than an App method to keep App small.
 //
 // Nil: rejected. A deployment that does not serve reconciliation never
 // calls this; the endpoint then answers 501. The parameter is the concrete

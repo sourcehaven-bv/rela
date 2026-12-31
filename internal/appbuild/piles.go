@@ -359,8 +359,3 @@ func pileOwnerExists(
 		return ok, err
 	}
 }
-
-// Piles returns the per-user piles service.
-//
-// Nil: never returned on an assembled Services; every build has a backend.
-func (s *Services) Piles() *piles.Service { return s.piles }

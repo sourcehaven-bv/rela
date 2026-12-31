@@ -147,17 +147,21 @@ func newCopyModeManager(t *testing.T, mode entitymanager.ValidationMode) (*entit
 	}
 	st := memstore.New()
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:          st,
-		Meta:           meta,
-		Templater:      nopTemplater{},
-		Audit:          audit.Nop{},
-		ACL:            acl.NopACL{},
-		Transitions:    machines,
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyGuard:      allowGuard{allow: true},
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
-		Automations:    engine,
-		Cascade:        runner,
+		Store:       st,
+		Meta:        meta,
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: machines,
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			Guard: allowGuard{allow: true},
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
+		Automation: entitymanager.AutomationDeps{
+			Engine:  engine,
+			Cascade: runner,
+		},
 		ValidationMode: mode,
 	})
 	if err != nil {

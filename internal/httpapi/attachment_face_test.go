@@ -14,6 +14,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -434,6 +435,32 @@ func TestHistoryRestore_KeepsLiveFileValues(t *testing.T) {
 	}
 	if v := got.GetString("screenshot"); v != "attachments/TKT-001/screenshot/new.png" {
 		t.Errorf("screenshot = %q, want the live value kept", v)
+	}
+}
+
+// TestHistoryRestore_DeletedEntityKeepsItsSequenceNumber: rela set the
+// number, so restoring it is not a write of a read-only property.
+func TestHistoryRestore_DeletedEntityKeepsItsSequenceNumber(t *testing.T) {
+	app := newTestAppV1(t)
+	app.Meta().Entities["ticket"].Properties["number"] = metamodel.PropertyDef{
+		Type: "string", Sequence: &metamodel.SequenceDef{Format: "INV-{number:4}"},
+	}
+	app.versions = historyStore{versions: map[string][]store.VersionSnapshot{
+		"TKT-001": {snapshot("ticket", "body", map[string]any{"title": "then", "number": "INV-0007"})},
+	}}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/_history/ticket/TKT-001/1/restore", http.NoBody)
+	rec := httptest.NewRecorder()
+	handleV1History(app, rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restore = %d (%s)", rec.Code, rec.Body)
+	}
+	got, err := app.store.GetEntity(context.Background(), entity.Ref{ID: "TKT-001"})
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+	if v := got.GetString("number"); v != "INV-0007" {
+		t.Errorf("number = %q, want the number from before the delete", v)
 	}
 }
 

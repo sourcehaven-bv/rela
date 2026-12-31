@@ -90,13 +90,9 @@ type worldNeighbors struct {
 // SetWorldNeighbors enables world-scoped LINK resolution (`?world=` on a
 // response's relations and `?include=`).
 //
-// A package-level FUNCTION rather than a method on App, for the reason the
-// world code has taken this shape throughout: App carries a
-// `//plimsoll:max-methods` directive pinning it at its current count, and
-// the project rule is to split the type rather than raise the number. The
-// world feature has added ONE method to App so far (setWorlds) and four
-// package functions (resolveWorld, attachWorld, worldCapablePath, and this),
-// which is the discipline recorded on the App type doc.
+// A package-level function rather than a method on App, like the rest of the
+// world code (resolveWorld, attachWorld, worldCapablePath): App must not
+// collect methods for one feature.
 func SetWorldNeighbors(a *App, s store.Store, classes worldreader.ScopeClassifier) error {
 	if a == nil {
 		return errors.New("dataentry: SetWorldNeighbors: app must be non-nil")

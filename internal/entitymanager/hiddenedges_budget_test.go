@@ -68,16 +68,18 @@ func edgeBudgetFixture(t *testing.T, n int) (*entitymanager.Manager, *storetest.
 		t.Fatalf("NewDeclarative: %v", err)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:          st,
-		Meta:           parseMeta(t),
-		Templater:      nopTemplater{},
-		Audit:          audit.Nop{},
-		ACL:            d,
-		Transitions:    transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		Store:       st,
+		Meta:        parseMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         d,
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

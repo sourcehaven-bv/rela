@@ -94,7 +94,9 @@ func newCopyListManager(
 		Audit: audit.Nop{}, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		CopyGuard:   g,
+		Copies: entitymanager.CopyDeps{
+			Guard: g,
+		},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	}
 	withMeta(copyListMeta)(t, &deps)

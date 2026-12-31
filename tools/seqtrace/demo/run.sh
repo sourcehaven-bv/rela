@@ -161,6 +161,15 @@ commands:
     script: "cat >/dev/null; echo done"
     context: global
     permission: publish-policy
+webhooks:
+  seqtrace-hook:
+    find:
+      type: task
+      match: [title]
+      values: { title: "{{body.title}}" }
+    then:
+      - set: { priority: high }
+    respond: { status: 202 }
 actions:
   seqtrace-touch:
     label: "Touch"
@@ -241,14 +250,26 @@ YAML
     awk -v granted="$granted" '
         /^    permissions: \[manage-roles, publish-policy\]$/ { print "    " granted; next }
         { print }
-        /^roles:$/ { print "  seqtrace-sync:\n    read: [task]\n    permissions: [\"git:sync\"]" }
-        /^assignments:$/ { print "  sync@perf.example: seqtrace-sync" }
+        /^roles:$/ {
+            print "  seqtrace-sync:\n    read: [task]\n    permissions: [\"git:sync\"]"
+            print "  seqtrace-hook:\n    read: [task]\n    update: [task]"
+            print "  seqtrace-owner:\n    read: [\"policy@draft\", team]\n    create: [\"policy@draft\", \"policy@published\"]"
+        }
+        /^assignments:$/ {
+            print "  sync@perf.example: seqtrace-sync"
+            print "  system:webhook:seqtrace-hook: seqtrace-hook"
+            print "  owner@perf.example: seqtrace-owner"
+        }
     ' "$WORK/project/acl.yaml" >"$WORK/acl.yaml" && mv "$WORK/acl.yaml" "$WORK/project/acl.yaml"
     grep -qF "    $granted" "$WORK/project/acl.yaml" || die "could not grant git:sync to the manager"
     grep -q '^  sync@perf.example: seqtrace-sync$' "$WORK/project/acl.yaml" ||
         die "could not assign the seqtrace-sync role"
-    # A nav entry gated on a permission, so the sidebar asks whether the
-    # principal holds it on any entity.
+    grep -q '^  system:webhook:seqtrace-hook: seqtrace-hook$' "$WORK/project/acl.yaml" ||
+        die "could not assign the seqtrace-hook role"
+    grep -q '^  owner@perf.example: seqtrace-owner$' "$WORK/project/acl.yaml" ||
+        die "could not assign the seqtrace-owner role"
+    # A nav entry gated on a permission. Only the sidebar route asks for it,
+    # and only the web UI in rela-deck mounts that route.
     board='  - {label: "Task board", kanban: task_board}'
     grep -qxF "$board" "$WORK/project/app.yaml" || die "could not find the task board nav entry"
     awk -v board="$board" '
@@ -263,9 +284,11 @@ TASK=$(pick "type = 'task' and properties->>'status' = 'todo'")
 RISK=$(pick "type = 'risk'")
 PERSON=$(pick "type = 'person' and properties->>'email' <> 'alice@perf.example'")
 PROJECT=$(pick "type = 'project'")
+TEAM=$(pick "type = 'team'")
+TASK_TITLE=$(psql "select properties->>'title' from $SCHEMA.entities where id = '$TASK'")
 WORD=$(psql "select split_part(properties->>'title', ' ', 1) from $SCHEMA.entities where id = '$TASK'" | tr -cd '[:alnum:]')
-[[ -n "$TASK" && -n "$RISK" && -n "$PERSON" && -n "$PROJECT" ]] ||
-    die "seeded data is missing tasks, risks, people or projects"
+[[ -n "$TASK" && -n "$RISK" && -n "$PERSON" && -n "$PROJECT" && -n "$TEAM" ]] ||
+    die "seeded data is missing tasks, risks, people, projects or teams"
 
 if [[ ${SEQTRACE_SUITE:-} == routes ]]; then
     # Merge conflicts on a task file and a risk file. The conflict routes
@@ -336,6 +359,7 @@ ALICE=alice@perf.example # manager
 BOB=bob@perf.example     # editor
 CAROL=carol@perf.example # reader
 SYNC=sync@perf.example   # git:sync, reads only tasks (routes suite)
+OWNER=owner@perf.example # links policies, reads only their drafts (routes suite)
 
 req "read task as manager" "$ALICE" GET "/api/v1/tasks/$TASK"
 req "read person as editor, salary redacted" "$BOB" GET "/api/v1/persons/$PERSON"
@@ -379,6 +403,7 @@ if [[ ${SEQTRACE_SUITE:-} == routes ]]; then
     EXPECT=404 req "route GET unknown job" "$CAROL" GET "/api/v1/_jobs/unknown"
     EXPECT=404 req "route GET relations on hidden risk" "$CAROL" GET "/api/v1/risks/$RISK/relations"
     EXPECT=200 req "route GET task assignees" "$CAROL" GET "/api/v1/tasks/$TASK/relations/assigned-to"
+    EXPECT=404 req "route GET relations of a risk as reader, hidden" "$CAROL" GET "/api/v1/risks/$RISK/relations/mitigates"
     scope=$(jq -rn --arg q "$WORD" '{source:"search",q:$q} | @uri')
     EXPECT=200 req "route GET search position" "$CAROL" GET "/api/v1/_position?id=$TASK&scope=$scope"
     EXPECT=404 req "route POST list order without list" "$CAROL" POST "/api/v1/_list_order" '{}'
@@ -484,6 +509,27 @@ if [[ ${SEQTRACE_SUITE:-} == routes ]]; then
     EXPECT=400 req "route POST next action, unknown source" "$CAROL" POST "/api/v1/_next_action" \
         '{"source":"nowhere","kind":"snooze","duration":"1d"}'
     REQ_MAX_TIME=1 req "route GET /api/v1/_events as reader" "$CAROL" GET "/api/v1/_events"
+    # A stream takes subscriptions only from the principal that opened it. An
+    # unknown stream gets the same 404 as another principal's.
+    EXPECT=404 req "route PUT subscriptions of a stream not the reader's" "$CAROL" PUT \
+        "/api/v1/_events/unknown/subscriptions" '{"subscriptions":[]}'
+    EXPECT=200 req "route GET own changesets as reader" "$CAROL" GET "/api/v1/_changesets/mine"
+    EXPECT=404 req "route GET changeset not the reader's" "$CAROL" GET "/api/v1/_changesets/mine/unknown"
+    # A policy has faces. Publishing asks whether the caller reads the source
+    # face. An owner belongs to every face: a caller who writes only drafts may
+    # not link one, and for a caller who reads only drafts the gate asks
+    # whether they read every row of the other face.
+    EXPECT=201 req "route POST policy draft as editor" "$BOB" POST "/api/v1/policys" \
+        '{"id":"POL-SEQTRACE","face":"draft","properties":{"title":"Traced policy","status":"to-do"}}'
+    EXPECT=403 req "route POST policy owner as editor, denied" "$BOB" POST "/api/v1/policys/POL-SEQTRACE@draft/relations/owned-by" \
+        "{\"id\":\"$TEAM\"}"
+    EXPECT=201 req "route POST policy owner as owner" "$OWNER" POST "/api/v1/policys/POL-SEQTRACE@draft/relations/owned-by" \
+        "{\"id\":\"$TEAM\"}"
+    EXPECT=403 req "route POST publish policy as editor, denied" "$BOB" POST "/api/v1/_copies/publish" \
+        '{"source_id":"POL-SEQTRACE"}'
+    EXPECT=200 req "route POST publish policy as manager" "$ALICE" POST "/api/v1/_copies/publish" \
+        '{"source_id":"POL-SEQTRACE"}'
+    EXPECT=202 req "route POST webhook delivery" - POST "/hooks/seqtrace-hook" "{\"title\":\"$TASK_TITLE\"}"
     # Project-wide appearance: the reader should be refused.
     req "route PUT /api/v1/_palette as reader, denied" "$CAROL" PUT "/api/v1/_palette" '{}'
     req "route PUT /api/v1/_theme/logo as reader, denied" "$CAROL" PUT "/api/v1/_theme/logo" '{}'
@@ -502,8 +548,8 @@ SERVER_PID=""
 
 step "Drawing diagrams"
 rm -rf "$OUT/diagrams"
-# Draw the declared guards even inside the handler's package, so archplan sees
-# every request that passes one.
+# Draw the declared guards and entry points even inside the handler's package,
+# so archplan sees every request that reaches one.
 keep=$(tools/seqtrace/guards.sh)
 go run ./tools/seqtrace/cmd/seqtrace diagram -in "$WORK/trace.jsonl" -out "$OUT/diagrams" \
     -names "$WORK/names.txt" -min 0 ${keep:+-keep "$keep"}

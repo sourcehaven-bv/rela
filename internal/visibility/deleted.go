@@ -23,7 +23,7 @@ import (
 // must refuse a state whose ref is live again.
 //
 // It serves the `on.deleted` automation job (TKT-Q0AQ840), which runs after
-// the delete and so cannot read the face through [ScriptReader.GetAddress].
+// the delete and so cannot read the face through ScriptReader.GetAddress.
 func GateDeleted(ctx context.Context, reader any, last *entity.Entity) (*entity.Entity, bool) {
 	if last == nil {
 		return nil, false

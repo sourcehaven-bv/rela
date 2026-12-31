@@ -35,7 +35,7 @@ func (s *Server) handleListRelations(
 	q := store.RelationQuery{Type: relType, From: from, To: to}
 
 	all := make([]*entity.Relation, 0)
-	for r, err := range d.Store.ListRelations(ctx, q) {
+	for r, err := range d.Reads.Store.ListRelations(ctx, q) {
 		if err != nil {
 			return toolErrorResult(ctx, err), nil
 		}
@@ -90,11 +90,11 @@ func (s *Server) handleCreateRelation(
 	// Gate both endpoints first: the write path answers differently for a
 	// hidden entity and a missing one, which would confirm it exists.
 	for _, id := range []string{fromID, toID} {
-		if !readable(ctx, snap.deps.Store, id) {
+		if !readable(ctx, snap.deps.Reads.Store, id) {
 			return errorResult("entity not found: " + id), nil
 		}
 	}
-	from, tailErr := relationTail(ctx, snap.deps.Store, snap.deps.Meta, fromID, relType)
+	from, tailErr := relationTail(ctx, snap.deps.Reads.Store, snap.deps.Meta, fromID, relType)
 	if tailErr != nil {
 		return toolErrorResult(ctx, tailErr), nil
 	}
@@ -105,7 +105,7 @@ func (s *Server) handleCreateRelation(
 		Content:    nilIfEmpty(args.GetString("content", "")),
 	}
 
-	if _, createErr := snap.deps.EntityManager.CreateRelation(ctx, key, opts); createErr != nil {
+	if _, createErr := snap.deps.Writes.EntityManager.CreateRelation(ctx, key, opts); createErr != nil {
 		return toolErrorResult(ctx, createErr), nil
 	}
 
@@ -134,16 +134,16 @@ func (s *Server) handleDeleteRelation(
 	}
 	toID = trimID(toID)
 
-	from, tailErr := relationTail(ctx, snap.deps.Store, snap.deps.Meta, fromID, relType)
+	from, tailErr := relationTail(ctx, snap.deps.Reads.Store, snap.deps.Meta, fromID, relType)
 	if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](tailErr); ok {
 		return toolErrorResult(ctx, amb), nil
 	}
-	if tailErr != nil || !edgeVisible(ctx, snap.deps.Store, from, relType, toID) {
+	if tailErr != nil || !edgeVisible(ctx, snap.deps.Reads.Store, from, relType, toID) {
 		return errorResult(
 			fmt.Sprintf("relation not found: %s --%s--> %s", fromID, relType, toID)), nil
 	}
 
-	delErr := snap.deps.EntityManager.DeleteRelation(ctx,
+	delErr := snap.deps.Writes.EntityManager.DeleteRelation(ctx,
 		entity.RelationKey{From: from.ID, FromFace: from.Face, Type: relType, To: toID})
 	if delErr != nil {
 		return toolErrorResult(ctx, delErr), nil

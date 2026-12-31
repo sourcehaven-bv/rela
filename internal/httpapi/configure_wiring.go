@@ -23,8 +23,7 @@ const sseConfigChanged = "config-changed"
 // a known principal holding [acl.PermConfigEdit] under a loaded acl.yaml,
 // and h may assume that.
 //
-// A free function rather than an App method: App's method count is pinned
-// (plimsoll), and this is one-shot wiring.
+// A free function rather than an App method, because this is one-shot wiring.
 func SetConfigure(a *App, h http.Handler) { a.configure = h }
 
 // PauseConfigReload makes the app ignore changes to app.yaml until

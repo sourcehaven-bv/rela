@@ -86,8 +86,10 @@ func newUniqueManagerWithAutomation(t *testing.T, autos []triggers.Rule) *entity
 		ACL:         acl.NopACL{},
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		Automations: engine,
-		Cascade:     runner,
+		Automation: entitymanager.AutomationDeps{
+			Engine:  engine,
+			Cascade: runner,
+		},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

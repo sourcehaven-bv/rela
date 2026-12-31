@@ -38,8 +38,8 @@ type fileLayout struct {
 	schemas *atomic.Pointer[schemaSet]
 
 	// rooted resolves keys to absolute paths for the watcher and the
-	// self-echo LRU. It is used read-only here; all file I/O stays on
-	// FSStore.
+	// self-echo LRU. It is used read-only here; all file I/O goes
+	// through [state].
 	rooted *rooted.FS
 }
 

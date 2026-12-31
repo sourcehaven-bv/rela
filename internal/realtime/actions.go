@@ -39,7 +39,7 @@ type ActionResult struct {
 // removal, then asks the [Promoter] to create the entity from the message
 // as the pending write returned it, then marks the action done with the
 // promoted entity. See [Promoter] for what happens when a step fails.
-func (s *Service) RunAction(ctx context.Context, addr RawAddress, seq int64, name string) (ActionResult, error) {
+func (s *actionRunner) RunAction(ctx context.Context, addr RawAddress, seq int64, name string) (ActionResult, error) {
 	c, err := s.open(ctx, addr)
 	if err != nil {
 		return ActionResult{}, err
@@ -98,7 +98,7 @@ func (s *Service) RunAction(ctx context.Context, addr RawAddress, seq int64, nam
 
 // actionResult renders m after an action. The renderer resolves the
 // promoted entity as the caller sees it.
-func (s *Service) actionResult(c *call, m channels.Message, warnings []entity.Warning) (ActionResult, error) {
+func (s *actionRunner) actionResult(c *call, m channels.Message, warnings []entity.Warning) (ActionResult, error) {
 	r, err := s.renderer(c, []channels.Message{m}, nil)
 	if err != nil {
 		return ActionResult{}, err
@@ -115,7 +115,7 @@ func (s *Service) actionResult(c *call, m channels.Message, warnings []entity.Wa
 // pending for [realtimelimits.PendingRelease], so a promote still running
 // is not released under it. The release writes an audit record with status
 // released. It works in every channel state.
-func (s *Service) ReleaseAction(ctx context.Context, addr RawAddress, seq int64) (MessageView, error) {
+func (s *actionRunner) ReleaseAction(ctx context.Context, addr RawAddress, seq int64) (MessageView, error) {
 	c, err := s.open(ctx, addr)
 	if err != nil {
 		return MessageView{}, err

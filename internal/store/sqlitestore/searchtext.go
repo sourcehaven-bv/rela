@@ -2,12 +2,10 @@ package sqlitestore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/search"
-	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // searchTextReindexBatch is the rows reindexSearchText fills per
@@ -19,7 +17,7 @@ const searchTextReindexBatch = 500
 // the rows written before the v22 rung (BUG-YG126C). Until it runs, such a
 // row is out of the search index. [New] runs it, so a store never serves a
 // search over a half-filled index. Each batch is one write transaction.
-func reindexSearchText(ctx context.Context, s *Store) error {
+func reindexSearchText(ctx context.Context, s *session) error {
 	for {
 		var pending bool
 		err := s.q().QueryRowContext(ctx,
@@ -27,21 +25,15 @@ func reindexSearchText(ctx context.Context, s *Store) error {
 		if err != nil || !pending {
 			return err
 		}
-		err = s.Tx(ctx, func(tx store.Store) error {
-			return reindexSearchTextBatch(store.ContextInTx(ctx), tx)
-		})
+		err = s.inTx(ctx, reindexSearchTextBatch)
 		if err != nil {
 			return err
 		}
 	}
 }
 
-// reindexSearchTextBatch fills one batch inside the transaction view tx.
-func reindexSearchTextBatch(ctx context.Context, tx store.Store) error {
-	view, ok := tx.(*Store)
-	if !ok { // unreachable: Tx always hands back our own view type
-		return errors.New("sqlitestore: unexpected transaction view type")
-	}
+// reindexSearchTextBatch fills one batch inside the transaction view.
+func reindexSearchTextBatch(ctx context.Context, view *session) error {
 	batch, err := pendingSearchText(ctx, view)
 	if err != nil {
 		return err
@@ -58,7 +50,7 @@ func reindexSearchTextBatch(ctx context.Context, tx store.Store) error {
 // pendingSearchText reads one batch of rows that have no search text. The
 // rows are closed before the caller writes, since the view has one
 // connection.
-func pendingSearchText(ctx context.Context, view *Store) ([]*entity.Entity, error) {
+func pendingSearchText(ctx context.Context, view *session) ([]*entity.Entity, error) {
 	rows, err := view.q().QueryContext(ctx,
 		`SELECT id, face, properties, content FROM entities WHERE search_text IS NULL LIMIT ?`,
 		searchTextReindexBatch)

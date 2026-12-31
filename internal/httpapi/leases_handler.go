@@ -68,8 +68,8 @@ type leasesHandler struct {
 // SetLeases installs the advisory lease service. Call it before
 // [App.StartWatching] and [App.NewRouter]: the live worker takes its wake-up
 // source when it starts, and the router binds the lease routes when it is
-// built. It is a package function rather than an App method because App is
-// at its plimsoll method cap.
+// built. It is a package function rather than an App method to keep App
+// small.
 //
 // Nil: rejected — a deployment without leases simply never calls this, so a
 // nil here is a wiring bug. The parameter is the concrete pointer so that a

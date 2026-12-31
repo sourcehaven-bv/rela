@@ -15,7 +15,7 @@ import (
 )
 
 // writeTools are the tools refused in proposal mode, with or without
-// [Deps.Proposals].
+// [WriteDeps.Proposals].
 var writeTools = []string{
 	"accept_comment_suggestion", "add_comment", "add_to_pile", "append_records", "attach_file",
 	"claim_entity", "complete_flow_step", "convert_entity", "create_channel", "delete_attachment",

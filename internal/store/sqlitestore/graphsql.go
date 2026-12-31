@@ -725,7 +725,7 @@ func buildMatchingFacesSQL(q store.GraphQuery, ids []string) (sqlText string, ar
 }
 
 // buildMatchingFacesBatchSQL renders the statement of
-// [Store.MatchingFacesBatch] over the probes with ids, or "" when none
+// [graphReader.MatchingFacesBatch] over the probes with ids, or "" when none
 // renders. Each probe is first rendered alone, because the builder's unsafe
 // mark covers the whole statement; naive lists the probes that did not
 // render.

@@ -17,9 +17,9 @@ const proposalInstruction = " A client in proposal mode writes nothing itself: c
 	"when it is complete. The read tools keep showing the graph without your proposals."
 
 // registerChangesetTools registers the tools over the caller's own proposals.
-// Without [Deps.Proposals] there are none.
+// Without [WriteDeps.Proposals] there are none.
 func registerChangesetTools(s *Server) {
-	if s.deps().Proposals == nil {
+	if s.deps().Writes.Proposals == nil {
 		return
 	}
 	addTool(s, toolShowChangeset(), changesetTool(s, showChangeset))
@@ -30,7 +30,7 @@ func registerChangesetTools(s *Server) {
 // changesetOption declares the `changeset` argument of a tool that can
 // propose, when this server has proposals.
 func changesetOption(s *Server) []toolOption {
-	if s.deps().Proposals == nil {
+	if s.deps().Writes.Proposals == nil {
 		return nil
 	}
 	without := "Leave it out to start a new proposal"
@@ -82,11 +82,12 @@ func changesetTool(
 ) mcpgo.ToolHandler {
 	return func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 		deps := snapshotFor(ctx, s).deps
-		if deps.Proposals == nil {
+		if deps.Writes.Proposals == nil {
 			return errorResult("this server no longer takes proposals"), nil
 		}
 		c := changesetCall{
-			w: deps.Proposals, rows: deps.Store, kept: s.kept, source: changesetSource(s), args: newToolRequest(req),
+			w: deps.Writes.Proposals, rows: deps.Reads.Store, kept: s.kept,
+			source: changesetSource(s), args: newToolRequest(req),
 		}
 		var err error
 		if c.id, err = changesetOf(c.args); err != nil {

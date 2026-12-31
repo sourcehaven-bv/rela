@@ -21,7 +21,7 @@ func (d decorated) Unwrap() store.Store { return d.Store }
 // and state backends rather than falling back to memory.
 func TestHandleFor_ThroughDecorators(t *testing.T) {
 	db := &stubDB{}
-	pg := &Store{db: db}
+	pg := newStore(&session{db: db})
 	wrapped := decorated{decorated{pg}}
 	if got := HandleFor(wrapped); got != DBTX(db) {
 		t.Errorf("HandleFor(decorated pgstore) = %v, want the store's handle", got)

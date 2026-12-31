@@ -221,7 +221,7 @@ func TestPiles_HeaderReadFailureIsToolError(t *testing.T) {
 	meta, st := makeTestFixture(t)
 	f, pf := newFakePiles(t)
 	deps := newTestDeps(t, meta, st)
-	deps.Store = failingHeaderReader{GraphReader: deps.Store}
+	deps.Reads.Store = failingHeaderReader{GraphReader: deps.Reads.Store}
 	srv, err := NewServer(deps, "test",
 		WithPrincipal(principal.Principal{User: "tester", Tool: principal.ToolMCP}), WithPiles(pf, pf))
 	if err != nil {

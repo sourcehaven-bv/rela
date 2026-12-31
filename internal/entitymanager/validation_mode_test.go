@@ -93,7 +93,7 @@ func newModeManager(t *testing.T, mode entitymanager.ValidationMode) modeFixture
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{},
 		ACL: acl.NopACL{}, Transitions: set,
-		Automations: engine, Cascade: runner,
+		Automation:     entitymanager.AutomationDeps{Engine: engine, Cascade: runner},
 		FieldGate:      entitymanager.AllowAllFieldGate{},
 		AnchorGuard:    entitymanager.NopAnchorGuard{},
 		ValidationMode: mode,

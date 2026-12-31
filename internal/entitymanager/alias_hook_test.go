@@ -63,15 +63,17 @@ func aliasHookManager(t *testing.T, rw entitymanager.AliasRewriter) (*entitymana
 	t.Helper()
 	st := memstore.New()
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		FieldGate:     entitymanager.AllowAllFieldGate{},
-		Store:         st,
-		Meta:          aliasHookMeta(t),
-		Templater:     nopTemplater{},
-		Audit:         audit.Nop{},
-		ACL:           acl.NopACL{},
-		Transitions:   transitions.NoTransitions(),
-		AliasRewriter: rw,
-		AnchorGuard:   entitymanager.NopAnchorGuard{},
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Store:       st,
+		Meta:        aliasHookMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: transitions.NoTransitions(),
+		Observers: entitymanager.WriteObservers{
+			Aliases: rw,
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

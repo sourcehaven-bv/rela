@@ -251,7 +251,7 @@ type addressedCandidate struct {
 // meta.yaml. It keeps the target's newest [channels.MaxAddressedScan] rows
 // of that kind before the marker filter, as the database scan does, then sorts and cuts in Go (see
 // [channels.SortAddressed]).
-func (s *Store) ListAddressed(
+func (s *messageStore) ListAddressed(
 	_ context.Context, rd channels.Reader, kind channels.AddressKind, limit int,
 ) ([]channels.Addressed, error) {
 	if err := channels.CheckListAddressed(rd, kind, limit); err != nil {

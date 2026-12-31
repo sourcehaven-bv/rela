@@ -44,10 +44,10 @@ func TestRemoteMCPDeps_UsesGatedHandles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RemoteMCPDeps: %v", err)
 	}
-	if deps.Tracer == svc.Tracer() {
+	if deps.Reads.Tracer == svc.Tracer() {
 		t.Error("Tracer is the raw tracer")
 	}
-	if deps.EntityManager == svc.EntityManager() {
+	if deps.Writes.EntityManager == svc.EntityManager() {
 		t.Error("EntityManager is the default handle; MCP writes must go through the field-gated one (TKT-0XL8MF)")
 	}
 	if deps.Lua.WriteDeps.EntityManager != nil || deps.Lua.WriteDeps.VisibleReader != nil {

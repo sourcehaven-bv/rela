@@ -219,6 +219,31 @@ func WithDeclarative(d *acl.Declarative) Option {
 	}
 }
 
+// elevatedScriptRunner mirrors the production wiring in appbuild.assemble:
+// elevated reads are granted, so an integration test exercises the same
+// capability set a real deployment has (TKT-ACSBSA). Still inert without an
+// allow_acl_bypass action and an ElevatedProvider Mutator.
+func elevatedScriptRunner(
+	engine *script.Engine, reads lua.ReadDeps, st store.Store, world store.WorldScope, sink audit.Audit,
+) *script.LuaScriptRunner {
+	return script.NewLuaScriptRunnerWithElevatedReads(engine, reads, script.ReadElevation{
+		Reader:   visibility.Unrestricted(st).WithWorld(visibility.WorldOf(world)),
+		Recorder: appbuild.NewElevationAuditor(sink),
+	})
+}
+
+// copyDeps takes all three copy deps from the TransitionWiring production uses
+// (TKT-WRLDAPI item 5), so the copy path is gated whenever the ACL is a
+// policy. Leaving them nil here gave a WithACL test a manager whose copy path
+// read its source ungated, which entitymanager.New now refuses (#1437).
+//
+// Guard reuses tw.Guard as production does: entitymanager.CopyGuard and
+// transitions.PermissionGuard are the same shape on purpose, so the two cannot
+// ask different questions.
+func copyDeps(tw appbuild.TransitionWiring) entitymanager.CopyDeps {
+	return entitymanager.CopyDeps{Guard: tw.Guard, ReadGate: tw.ReadGate, Visibility: tw.Visibility}
+}
+
 // mustWriteGates builds the transition wiring and the field write gate from
 // the same ACL production uses, so the fixture's write gates follow its
 // policy (BUG-VUNO11).
@@ -278,17 +303,10 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 
 	tw, fieldGate := mustWriteGates(meta, st, aclImpl)
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:       st,
-		Meta:        meta,
-		Templater:   templater,
-		Audit:       auditSink,
-		ACL:         aclImpl,
-		Automations: autoEngine,
-		Cascade:     cascadeRunner,
 		// NOTE: this Deps literal is a HAND-COPY of buildEntityManager's, not a
 		// call to it, so the two drift silently — a dep added there and not
 		// here leaves every test using this fixture running against a
-		// capability real deployments have. That is how the Copy* deps came to
+		// capability real deployments have. That is how the copy deps came to
 		// be unwired in BOTH places at once (TKT-WRLDAPI item 5). If you add a
 		// dep to buildEntityManager, add it here too.
 		//
@@ -296,37 +314,23 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 		// than merely confusing, so they no longer rely on this note: each is
 		// either required by entitymanager.New or taken from the shared
 		// appbuild.TransitionWiring below.
-		//
-		// Mirrors the production wiring in appbuild.assemble: elevated reads
-		// are granted here so an integration test exercises the same
-		// capability set a real deployment has (TKT-ACSBSA). Still inert
-		// without an allow_acl_bypass action + an ElevatedProvider Mutator.
-		ScriptRunner: script.NewLuaScriptRunnerWithElevatedReads(
-			scriptEngine, readDeps, script.ReadElevation{
-				Reader:   visibility.Unrestricted(st).WithWorld(visibility.WorldOf(world)),
-				Recorder: appbuild.NewElevationAuditor(auditSink),
-			},
-		),
-		Transitions:     tw.Enforcer,
-		FieldGate:       fieldGate,
-		TransitionGuard: tw.Guard,
-		TransitionGraph: tw.Graph,
-		// The copy deps (TKT-WRLDAPI item 5), all three taken from the same
-		// TransitionWiring production uses. CopyGuard reuses tw.Guard for the
-		// reason production does: entitymanager.CopyGuard and
-		// transitions.PermissionGuard are deliberately the same shape, so the two
-		// cannot drift into asking different questions.
-		//
-		// These were previously left nil here on the reasoning that this
-		// fixture's default ACL is NopACL and its other reads are raw too.
-		// That held for the default and broke for WithACL(declarative): a
-		// test could get a policy-backed manager whose copy path still read
-		// its source ungated — the forgotten-wiring state entitymanager.New
-		// now refuses (#1437). Taking all three from tw makes the posture
-		// follow the ACL, exactly as in production.
-		CopyGuard:        tw.Guard,
-		CopyReadGate:     tw.ReadGate,
-		CopyVisibility:   tw.Visibility,
+		Store:     st,
+		Meta:      meta,
+		Templater: templater,
+		Audit:     auditSink,
+		ACL:       aclImpl,
+		Automation: entitymanager.AutomationDeps{
+			Engine:  autoEngine,
+			Cascade: cascadeRunner,
+			Scripts: elevatedScriptRunner(scriptEngine, readDeps, st, world, auditSink),
+		},
+		Transitions: tw.Enforcer,
+		FieldGate:   fieldGate,
+		TransitionChecks: entitymanager.TransitionChecks{
+			Guard: tw.Guard,
+			Graph: tw.Graph,
+		},
+		Copies:           copyDeps(tw),
 		AttachmentLocker: lock.For(st),
 		AnchorGuard:      entitymanager.NopAnchorGuard{},
 		ReservedIDs:      reservedIDs(cfg.proposals),

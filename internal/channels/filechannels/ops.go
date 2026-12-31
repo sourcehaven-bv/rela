@@ -19,7 +19,7 @@ import (
 )
 
 // Append implements [channels.Store] as a batch of one.
-func (s *Store) Append(ctx context.Context, k channels.Key, nm channels.NewMessage) (channels.Message, error) {
+func (s *messageStore) Append(ctx context.Context, k channels.Key, nm channels.NewMessage) (channels.Message, error) {
 	out, err := s.AppendBatch(ctx, k, []channels.NewMessage{nm})
 	if err != nil {
 		return channels.Message{}, err
@@ -34,7 +34,7 @@ func (s *Store) Append(ctx context.Context, k channels.Key, nm channels.NewMessa
 // and before the log leaves a head past the log's end, which the next
 // append repairs (see dropDangling). The files of a batch of one are
 // staged before the lock and placed under it (see files.go).
-func (s *Store) AppendBatch(
+func (s *messageStore) AppendBatch(
 	ctx context.Context, k channels.Key, batch []channels.NewMessage,
 ) ([]channels.Message, error) {
 	if err := k.Validate(); err != nil {
@@ -262,7 +262,7 @@ func moveSession(
 // appendTarget returns the head of the channel an append goes to, or a new
 // head for an implicit channel's first message. created reports the latter.
 // A channel recorded with another incarnation is [channels.ErrStaleAnchor].
-func (s *Store) appendTarget(k channels.Key, nm channels.NewMessage) (m *meta, created bool, err error) {
+func (s *messageStore) appendTarget(k channels.Key, nm channels.NewMessage) (m *meta, created bool, err error) {
 	m, err = s.readMeta(k)
 	if errors.Is(err, channels.ErrNotFound) && k.Name == "" {
 		return &meta{
@@ -281,7 +281,7 @@ func (s *Store) appendTarget(k channels.Key, nm channels.NewMessage) (m *meta, c
 // replyParent returns the message a reply answers and the segment holding
 // it. It refuses a missing, removed or reply parent. A replyTo of zero is
 // not a reply and returns nothing.
-func (s *Store) replyParent(k channels.Key, replyTo int64) (channels.Message, []byte, error) {
+func (s *messageStore) replyParent(k channels.Key, replyTo int64) (channels.Message, []byte, error) {
 	if replyTo == 0 {
 		return channels.Message{}, nil, nil
 	}
@@ -310,7 +310,7 @@ func (s *Store) replyParent(k channels.Key, replyTo int64) (channels.Message, []
 // a pending action are refused.
 //
 // Nil: after accepted; no step runs.
-func (s *Store) mutateThen(
+func (s *messageStore) mutateThen(
 	ctx context.Context, k channels.Key, seq int64,
 	change func(m *meta, msg *channels.Message, idx int64) error, after func(msg channels.Message),
 ) (channels.Message, error) {
@@ -353,7 +353,7 @@ func (s *Store) mutateThen(
 // the log record and the rows of added targets come after it, at the edit
 // time (see mentionsFile). A kept target's row is left as it is: a row the
 // cap evicted stays gone, and the reply row stays, as on the SQL tiers.
-func (s *Store) Edit(
+func (s *messageStore) Edit(
 	ctx context.Context, k channels.Key, seq int64, props map[string]any, mentions []channels.Mention,
 	at time.Time,
 ) (channels.Message, error) {
@@ -390,7 +390,9 @@ func (s *Store) Edit(
 }
 
 // Remove implements [channels.Store].
-func (s *Store) Remove(ctx context.Context, k channels.Key, seq int64, r channels.Removal) (channels.Message, error) {
+func (s *messageStore) Remove(
+	ctx context.Context, k channels.Key, seq int64, r channels.Removal,
+) (channels.Message, error) {
 	if err := k.Validate(); err != nil {
 		return channels.Message{}, err
 	}
@@ -405,7 +407,7 @@ func (s *Store) Remove(ctx context.Context, k channels.Key, seq int64, r channel
 	return msg, nil
 }
 
-func (s *Store) mutateRemove(
+func (s *messageStore) mutateRemove(
 	ctx context.Context, k channels.Key, seq int64, r channels.Removal,
 ) (channels.Message, error) {
 	var out channels.Message
@@ -445,7 +447,7 @@ func (s *Store) mutateRemove(
 }
 
 // SetAction implements [channels.Store].
-func (s *Store) SetAction(
+func (s *messageStore) SetAction(
 	ctx context.Context, k channels.Key, seq int64, name string, expect channels.ActionStatus, next channels.Action,
 ) (channels.Message, error) {
 	if err := k.Validate(); err != nil {
@@ -723,7 +725,7 @@ func (s *Store) Rekey(ctx context.Context, oldID, newID string, at time.Time) er
 // The filing is written before the batch moves (see filingKey), so a
 // crash between the two leaves a filing without a batch,
 // never a batch without its filing.
-func (s *Store) Tombstone(
+func (s *tombstoneStore) Tombstone(
 	ctx context.Context, id string, face entity.Face, at time.Time, file channels.Filer,
 ) (channels.TombstoneHandle, error) {
 	a := channels.Anchor{ID: id, Face: face}
@@ -837,7 +839,7 @@ func detachedAuditKey(h channels.TombstoneHandle) string {
 // channel restored and resumed. No crash restores a channel without its
 // restart anchors, which would fire a timer that came due while it was
 // tombstoned at once.
-func (s *Store) Untombstone(
+func (s *tombstoneStore) Untombstone(
 	ctx context.Context, h channels.TombstoneHandle, at time.Time, resume channels.ScheduleFunc,
 ) error {
 	if h.IsZero() {
@@ -951,7 +953,7 @@ func occupied(d *disk, a channels.Anchor) (bool, error) {
 
 // restoreAudit puts a whole-entity batch's filed audit trail back in front
 // of whatever the live trail recorded since, and appends the restore.
-func (s *Store) restoreAudit(h channels.TombstoneHandle, tombAudit []byte, at time.Time) error {
+func (s *tombstoneStore) restoreAudit(h channels.TombstoneHandle, tombAudit []byte, at time.Time) error {
 	id := h.Anchor().ID
 	rec := channels.AuditRecord{At: channels.NormTime(at), Op: channels.AuditUntombstone, Face: h.Anchor().Face}
 	if tombAudit == nil {
@@ -1005,7 +1007,7 @@ func (s *Store) Head(ctx context.Context, k channels.Key) (channels.Channel, err
 }
 
 // Get implements [channels.Store].
-func (s *Store) Get(_ context.Context, k channels.Key, seq int64) (channels.Message, error) {
+func (s *messageStore) Get(_ context.Context, k channels.Key, seq int64) (channels.Message, error) {
 	if err := k.Validate(); err != nil {
 		return channels.Message{}, err
 	}
@@ -1020,7 +1022,7 @@ func (s *Store) Get(_ context.Context, k channels.Key, seq int64) (channels.Mess
 }
 
 // Messages implements [channels.Store].
-func (s *Store) Messages(_ context.Context, k channels.Key, p channels.Page) ([]channels.Message, error) {
+func (s *messageStore) Messages(_ context.Context, k channels.Key, p channels.Page) ([]channels.Message, error) {
 	if err := k.Validate(); err != nil {
 		return nil, err
 	}
@@ -1047,7 +1049,7 @@ func (s *Store) Messages(_ context.Context, k channels.Key, p channels.Page) ([]
 }
 
 // afterSeq reads up to p.Limit messages after p.AfterSeq, oldest first.
-func (s *Store) afterSeq(k channels.Key, idxs []int64, p channels.Page) ([]channels.Message, error) {
+func (s *messageStore) afterSeq(k channels.Key, idxs []int64, p channels.Page) ([]channels.Message, error) {
 	out := []channels.Message{}
 	for _, idx := range idxs {
 		if len(out) == p.Limit {
@@ -1072,7 +1074,7 @@ func (s *Store) afterSeq(k channels.Key, idxs []int64, p channels.Page) ([]chann
 
 // beforeSeq reads the newest p.Limit messages before p.BeforeSeq, or the
 // newest of all without it, and returns them oldest first.
-func (s *Store) beforeSeq(k channels.Key, idxs []int64, p channels.Page) ([]channels.Message, error) {
+func (s *messageStore) beforeSeq(k channels.Key, idxs []int64, p channels.Page) ([]channels.Message, error) {
 	upper := int64(1<<62 - 1)
 	if p.BeforeSeq > 0 {
 		upper = p.BeforeSeq - 1
@@ -1108,7 +1110,7 @@ func (s *Store) beforeSeq(k channels.Key, idxs []int64, p channels.Page) ([]chan
 // gives an old message a new rev, so it reads every segment whose highest
 // rev is above the cursor. It keeps only the best p.Limit candidates in a
 // heap, so memory and sorting stay bounded by the page, not the channel.
-func (s *Store) byRev(k channels.Key, m *meta, idxs []int64, p channels.Page) ([]channels.Message, error) {
+func (s *messageStore) byRev(k channels.Key, m *meta, idxs []int64, p channels.Page) ([]channels.Message, error) {
 	best := &revHeap{}
 	for _, idx := range idxs {
 		if idx < int64(len(m.SegRev)) && m.SegRev[idx] <= p.AfterRev {
@@ -1371,9 +1373,8 @@ func (s *Store) SetSession(
 
 // repairJob replays the stashed records of k's last job move that the log
 // lacks, drops the pending refs the log does not hold, and clears the stash
-// in meta.yaml. It returns the meta.yaml it wrote. It is a function, not a
-// method, to keep Store under its method load line.
-func repairJob(ctx context.Context, s *Store, k channels.Key) (*meta, error) {
+// in meta.yaml. It returns the meta.yaml it wrote.
+func repairJob(ctx context.Context, s *lockedDisk, k channels.Key) (*meta, error) {
 	unlock, err := s.lock(ctx)
 	if err != nil {
 		return nil, err
@@ -1453,13 +1454,13 @@ func applySessionStep(
 // StalePending implements [channels.Store]. A channel whose meta.yaml
 // still holds the records of a job move is repaired first (see repairJob),
 // so a job mark a crash kept out of the log is listed.
-func (s *Store) StalePending(ctx context.Context, before time.Time) ([]channels.PendingAction, error) {
+func (s *messageStore) StalePending(ctx context.Context, before time.Time) ([]channels.PendingAction, error) {
 	before = channels.NormTime(before)
 	out := []channels.PendingAction{}
 	err := s.visitAll("", func(k channels.Key, m *meta) error {
 		if len(m.JobRecords) > 0 {
 			var err error
-			if m, err = repairJob(ctx, s, k); err != nil {
+			if m, err = repairJob(ctx, s.lockedDisk, k); err != nil {
 				return err
 			}
 		}
@@ -1632,7 +1633,7 @@ func settleBatchFiles(d *disk, k channels.Key, m *meta, seqs []int64, staged str
 // notice after the message that moves the session. after is the channel
 // after that move; zero when none moves.
 func batchRecords(
-	s *Store, k channels.Key, m *meta, batch []channels.NewMessage, plan channels.BatchPlan, created bool,
+	s *messageStore, k channels.Key, m *meta, batch []channels.NewMessage, plan channels.BatchPlan, created bool,
 	in batchInput,
 ) (out []channels.Message, recs []segRecord, after channels.Channel, _ error) {
 	out = make([]channels.Message, len(batch))

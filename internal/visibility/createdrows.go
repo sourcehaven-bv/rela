@@ -58,7 +58,7 @@ func (c CreatedRows) created(ctx context.Context, id string) (fam Family, ok boo
 	return fam, ok, rows, nil
 }
 
-// WriteTarget is [ScriptReader.WriteTarget] over the stored and the new faces:
+// WriteTarget is ScriptReader.WriteTarget over the stored and the new faces:
 // a bare id of an entity with faces is ambiguous here too.
 func (c CreatedRows) WriteTarget(ctx context.Context, addr string) (entity.Ref, error) {
 	address, err := entity.ParseAddress(addr)

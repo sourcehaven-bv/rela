@@ -349,6 +349,7 @@ func validate(m *Metamodel) error {
 	validationErrors = append(validationErrors, validateValidationRelations(m)...)
 	validationErrors = append(validationErrors, validateValidationEnforce(m)...)
 	validationErrors = append(validationErrors, validateExternalRefs(m)...)
+	validationErrors = append(validationErrors, validateSequenceFaces(m)...)
 	validationErrors = append(validationErrors, validateComments(m)...)
 	validationErrors = append(validationErrors, validateProposals(m)...)
 	validationErrors = append(validationErrors, validatePiles(m)...)
@@ -469,7 +470,7 @@ func validateEntitySemantics(m *Metamodel) []string {
 	return append(errs, validateUniquePlurals(m)...)
 }
 
-// MaxNoticeLen is the longest [EntityDef.Notice], in characters. A notice is
+// MaxNoticeLen is the longest [TypeDocs.Notice], in characters. A notice is
 // one sentence or two in a banner, not a text.
 const MaxNoticeLen = 500
 
@@ -1335,6 +1336,7 @@ func validatePropertyDef(
 	}
 	errs = append(errs, validateComputedProperty(schemaName, propName, propDef, allowComputed)...)
 	errs = append(errs, validateRollupShape(schemaName, propName, propDef, allowComputed)...)
+	errs = append(errs, validateSequenceOptions(schemaName, propName, propDef, allowComputed)...)
 	errs = append(errs, validateFilePropertyOptions(schemaName, propName, propDef)...)
 	errs = append(errs, validateRangeOptions(schemaName, propName, propDef)...)
 	errs = append(errs, validateScaleOption(schemaName, propName, propDef)...)

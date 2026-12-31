@@ -121,7 +121,7 @@ func TestNew_WithDeclarative_WiresBothACLAndDeclarative(t *testing.T) {
 
 	// Constructing at all is the assertion for #1437: this is the only
 	// fixture path that reaches entitymanager.New with a POLICY-backed ACL, so
-	// a fixture that left CopyReadGate / CopyVisibility nil panics here rather
+	// a fixture that left the Copies gates nil panics here rather
 	// than quietly handing back a manager whose copy path reads its source
 	// ungated. appbuild's TestBuildTransitionWiring_AlwaysSuppliesCopyGates proves
 	// the bundle offers the gates; this proves the fixture CONSUMES them —

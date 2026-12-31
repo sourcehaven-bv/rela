@@ -395,11 +395,13 @@ func scopedPolicyManager(t *testing.T, aud audit.Audit, policyYAML string) (*ent
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: parseMeta(t), Templater: nopTemplater{}, Audit: aud, ACL: decl,
-		Transitions:    transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

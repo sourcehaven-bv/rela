@@ -131,7 +131,7 @@ type ResolverServices interface {
 // this; they differ only in how they handle the returned error
 // (rela-server exits, rela-desktop surfaces it to the UI), so error
 // handling stays at the call site. ceiling is appbuild.FlowEdits(svc), passed
-// beside svc because Services is at its plimsoll cap.
+// beside svc to keep Services small.
 func ResolverFromServices(svc ResolverServices, ceiling affordances.FlowEditCeiling) (FieldVerdictResolver, error) {
 	return ResolverFromProfile(
 		os.Getenv("RELA_AFFORDANCE_PROFILE"),

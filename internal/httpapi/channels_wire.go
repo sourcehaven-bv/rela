@@ -159,11 +159,14 @@ func wireProps(props map[string]any) map[string]any {
 func wireMessage(m realtime.MessageView) v1.Message {
 	out := v1.Message{
 		Seq: m.Seq, Rev: m.Rev, Type: m.Type, Author: wireChannelAuthor(m.Author), At: channelTime(m.At),
-		Props: wireProps(m.Props), ReplyTo: m.ReplyTo, ReplyCount: m.ReplyCount, Batch: m.Batch,
-		EditedAt:    channelTime(m.EditedAt),
-		LastReplyAt: channelTime(m.LastReplyAt), Inline: m.Inline,
-		TriggeredBy: m.TriggeredBy, Actions: m.Actions,
-		EditUntil: channelTime(m.EditUntil), ReleaseAfter: channelTime(m.ReleaseAfter),
+		Props: wireProps(m.Props), Batch: m.Batch,
+		EditedAt: channelTime(m.EditedAt), TriggeredBy: m.TriggeredBy,
+		MessageThread: v1.MessageThread{
+			ReplyTo: m.ReplyTo, ReplyCount: m.ReplyCount, LastReplyAt: channelTime(m.LastReplyAt), Inline: m.Inline,
+		},
+		MessageOffers: v1.MessageOffers{
+			Actions: m.Actions, EditUntil: channelTime(m.EditUntil), ReleaseAfter: channelTime(m.ReleaseAfter),
+		},
 	}
 	if m.Removed != nil {
 		out.Removed = &v1.MessageRemoval{

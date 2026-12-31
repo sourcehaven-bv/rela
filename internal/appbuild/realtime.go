@@ -100,7 +100,7 @@ func (r *RealtimeConfig) Reload(ctx context.Context) error {
 }
 
 // Realtime returns the realtime configuration holder of svc. A package
-// function because Services is at its plimsoll cap.
+// function to keep Services small.
 //
 // Nil: svc is accepted and returns nil, as does a Services without a holder.
 func Realtime(svc *Services) *RealtimeConfig {

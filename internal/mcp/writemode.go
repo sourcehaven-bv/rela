@@ -34,7 +34,7 @@ func refuseWriteTool(ctx context.Context, s *Server, name string) *mcpgo.CallToo
 		return nil
 	}
 	proposes := proposingTools[name] || changesetTools[name]
-	if proposes && snapshotFor(ctx, s).deps.Proposals != nil {
+	if proposes && snapshotFor(ctx, s).deps.Writes.Proposals != nil {
 		return nil
 	}
 	err := writemode.Refuse(ctx, name)

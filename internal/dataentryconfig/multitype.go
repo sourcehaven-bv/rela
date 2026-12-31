@@ -312,7 +312,7 @@ type namedDef struct {
 
 func samePropertyShape(a, b metamodel.PropertyDef) bool {
 	return a.Type == b.Type && a.List == b.List && a.Format == b.Format && slices.Equal(a.Values, b.Values) &&
-		(a.Rollup == nil) == (b.Rollup == nil)
+		(a.Rollup == nil) == (b.Rollup == nil) && (a.Sequence == nil) == (b.Sequence == nil)
 }
 
 // multiTypeListRefErrors refuses a multi-type list where a setting needs a

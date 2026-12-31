@@ -81,7 +81,7 @@ func makeTestServer(t *testing.T) *Server {
 }
 
 // makeTestServerWithStore additionally returns the backing store, for the few
-// tests that need to seed extra rows. Deps.Store is the narrow read-only
+// tests that need to seed extra rows. ReadDeps.Store is the narrow read-only
 // GraphReader (writes go through EntityManager), so a test cannot reach a
 // writer through the server — by design.
 func makeTestServerWithStore(t *testing.T) (*Server, *memstore.MemStore) {
@@ -243,7 +243,7 @@ func TestHandleListEntities_FilterRefusedWithoutLowerer(t *testing.T) {
 	t.Parallel()
 	meta, st := makeTestFixture(t)
 	deps := newTestDeps(t, meta, st)
-	deps.Related.Conditions = nil
+	deps.Reads.Related.Conditions = nil
 	s := &Server{logger: slog.New(slog.DiscardHandler)}
 	setDeps(s, deps)
 
@@ -489,7 +489,7 @@ func TestHandleUpdateEntity_DeletesPropertyOnNil(t *testing.T) {
 	if isErrorResult(result) {
 		t.Fatalf("expected success, got error: %s", getResultText(t, result))
 	}
-	updated, getErr := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	updated, getErr := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if getErr != nil {
 		t.Fatalf("get entity: %v", getErr)
 	}
@@ -523,7 +523,7 @@ func TestHandleUpdateEntity_DeleteAbsentPropertyIsNoOp(t *testing.T) {
 	t.Parallel()
 	// `priority` is in the metamodel but not set on REQ-001; deleting it should be a no-op.
 	s := makeTestServer(t)
-	before, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	before, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if _, present := before.Properties["priority"]; present {
 		t.Fatalf("test setup: REQ-001 should not have a priority property")
 	}
@@ -539,7 +539,7 @@ func TestHandleUpdateEntity_DeleteAbsentPropertyIsNoOp(t *testing.T) {
 	if isErrorResult(result) {
 		t.Fatalf("expected success on no-op delete, got error: %s", getResultText(t, result))
 	}
-	after, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	after, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if _, present := after.Properties["priority"]; present {
 		t.Errorf("priority should remain absent")
 	}
@@ -553,7 +553,7 @@ func TestHandleUpdateEntity_DeleteRequiredPropertyRejected(t *testing.T) {
 	// `title` is required; attempting to delete it must surface an actionable error
 	// rather than silently producing a now-invalid entity.
 	s := makeTestServer(t)
-	before, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	before, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	beforeTitle := before.GetString("title")
 
 	req := makeToolRequest(map[string]any{
@@ -571,7 +571,7 @@ func TestHandleUpdateEntity_DeleteRequiredPropertyRejected(t *testing.T) {
 		t.Errorf("expected 'required' in error message, got %s", getResultText(t, result))
 	}
 	// Entity must be unchanged.
-	after, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	after, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if after.GetString("title") != beforeTitle {
 		t.Errorf("entity must be unchanged after rejected delete: title was %q, now %q", beforeTitle, after.GetString("title"))
 	}
@@ -592,7 +592,7 @@ func TestHandleUpdateEntity_JSONStringPropertiesNullDeletes(t *testing.T) {
 	if isErrorResult(result) {
 		t.Fatalf("expected success, got error: %s", getResultText(t, result))
 	}
-	updated, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	updated, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if _, present := updated.Properties["status"]; present {
 		t.Errorf("status should be removed when sent as JSON string with null")
 	}
@@ -634,7 +634,7 @@ func TestHandleUpdateEntity_MixedSetAndUnset(t *testing.T) {
 	if isErrorResult(result) {
 		t.Fatalf("expected success, got error: %s", getResultText(t, result))
 	}
-	updated, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	updated, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if _, present := updated.Properties["status"]; present {
 		t.Errorf("status should be removed")
 	}
@@ -664,7 +664,7 @@ func TestHandleUpdateEntity_EmptyStringIsNoOp(t *testing.T) {
 		t.Errorf("expected 'no updates specified', got %s", getResultText(t, result))
 	}
 	// And the existing status is untouched.
-	updated, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	updated, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if got := updated.GetString("status"); got != "accepted" {
 		t.Errorf("status should remain 'accepted', got %q", got)
 	}
@@ -685,7 +685,7 @@ func TestHandleUpdateEntity_SetAndOverwriteStillWorks(t *testing.T) {
 	if isErrorResult(result) {
 		t.Fatalf("expected success, got error: %s", getResultText(t, result))
 	}
-	updated, _ := s.deps().Store.Resolve(context.Background(), "REQ-001")
+	updated, _ := s.deps().Reads.Store.Resolve(context.Background(), "REQ-001")
 	if got := updated.GetString("status"); got != "rejected" {
 		t.Errorf("expected status 'rejected', got %q", got)
 	}

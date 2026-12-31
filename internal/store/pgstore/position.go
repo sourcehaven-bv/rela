@@ -12,8 +12,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-var _ store.PositionQueryer = (*Store)(nil)
-
 // GraphPosition implements store.PositionQueryer in ONE statement
 // (TKT-U9DYW4): the finished graph select — world resolution included — is
 // the inner relation, and window functions over q's ordering number its rows
@@ -23,7 +21,7 @@ var _ store.PositionQueryer = (*Store)(nil)
 //
 // The window orders by exactly what buildGraphQuerySQLSelect pages by, so a
 // list page and the position inside it cannot disagree.
-func (s *Store) GraphPosition(
+func (s graphReader) GraphPosition(
 	ctx context.Context, q store.GraphQuery, id string,
 ) (store.Position, bool, error) {
 	if err := checkGraphQueryScope(q); err != nil {

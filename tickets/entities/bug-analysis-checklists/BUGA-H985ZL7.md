@@ -24,5 +24,5 @@ status: done
 ## Fix Planning
 
 - [x] Fix approach determined (allowlist typed refusals as 422; everything else to writeInternalError)
-- [x] Regression test planned (TestNo422ErrorTextOutsideRefusals and write_fault_test.go)
+- [x] Regression test planned (TestNoErrorTextOutsideClientErrors and write_fault_test.go)
 - [x] Related areas checked for similar issues (relation history restore and comment-suggestion accept had the same leak and are fixed)

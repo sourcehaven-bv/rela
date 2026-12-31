@@ -20,17 +20,17 @@ func (s *FSStore) FormatEntity(ctx context.Context, ref entity.Ref, dryRun bool)
 		return false, fmt.Errorf("get entity: %w", err)
 	}
 
-	s.mu.RLock()
-	order := s.layout.propertyOrder(e.Type)
-	key := s.layout.entityFileKey(e.Type, stateKey(e.ID, e.Face))
-	s.mu.RUnlock()
+	s.writes.mu.RLock()
+	order := s.writes.layout.propertyOrder(e.Type)
+	key := s.writes.layout.entityFileKey(e.Type, stateKey(e.ID, e.Face))
+	s.writes.mu.RUnlock()
 
 	formatted, err := formatEntity(e, order)
 	if err != nil {
 		return false, fmt.Errorf("format entity: %w", err)
 	}
 
-	currentBytes, err := s.rooted.ReadFile(key)
+	currentBytes, err := s.writes.rooted.ReadFile(key)
 	if err != nil {
 		return false, fmt.Errorf("read entity file: %w", err)
 	}
@@ -57,16 +57,16 @@ func (s *FSStore) FormatRelation(ctx context.Context, k entity.RelationKey, dryR
 		return false, fmt.Errorf("get relation: %w", err)
 	}
 
-	s.mu.RLock()
-	key := s.layout.relationFileKeyMeta(relationMeta{From: k.From, Type: k.Type, To: k.To, FromFace: k.FromFace})
-	s.mu.RUnlock()
+	s.writes.mu.RLock()
+	key := s.writes.layout.relationFileKeyMeta(relationMeta{From: k.From, Type: k.Type, To: k.To, FromFace: k.FromFace})
+	s.writes.mu.RUnlock()
 
 	formatted, err := formatRelation(r)
 	if err != nil {
 		return false, fmt.Errorf("format relation: %w", err)
 	}
 
-	currentBytes, err := s.rooted.ReadFile(key)
+	currentBytes, err := s.writes.rooted.ReadFile(key)
 	if err != nil {
 		return false, fmt.Errorf("read relation file: %w", err)
 	}

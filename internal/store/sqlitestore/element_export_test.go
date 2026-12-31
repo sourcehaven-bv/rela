@@ -59,7 +59,7 @@ func SortedAddressesForTest(ctx context.Context, s *Store) ([]string, error) {
 // HealElementsForTest runs one element heal pass of up to batch rows per
 // table.
 func HealElementsForTest(ctx context.Context, s *Store, batch int) (bool, error) {
-	return healElements(ctx, s, batch)
+	return healElements(ctx, s.session, batch)
 }
 
 // ExplainEntityRangeForTest returns the query plan of a range sum over entity

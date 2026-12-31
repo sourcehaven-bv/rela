@@ -200,8 +200,23 @@ func TestValidateActions_LLM(t *testing.T) {
 		{
 			name:    "bad apply",
 			action:  llmAction(func(a *Action) { a.LLM.Apply = "now" }),
-			wantErr: `apply must be "propose" (the default) or "auto"`,
+			wantErr: `apply must be "propose" (the default), "auto" or "queue"`,
 		},
+		{name: "queue", action: llmAction(func(a *Action) { a.LLM.Apply = LLMApplyQueue; a.LLM.Outputs.Relate = nil })},
+		{
+			name: "queue refuses manual creation",
+			meta: func(m *metamodel.Metamodel) {
+				def := m.Entities["concept"]
+				def.IDType = metamodel.IDTypeManual
+				m.Entities["concept"] = def
+			},
+			action: llmAction(func(a *Action) {
+				a.LLM.Apply = LLMApplyQueue
+				a.LLM.Outputs = LLMOutputs{Create: []LLMCreateOutput{{Type: "concept", Relation: "affects", Properties: []string{"title"}}}}
+			}),
+			wantErr: "requires generated IDs",
+		},
+		{name: "queue relations", action: llmAction(func(a *Action) { a.LLM.Apply = LLMApplyQueue })},
 		{name: "auto apply", action: llmAction(func(a *Action) { a.LLM.Apply = LLMApplyAuto })},
 		{
 			name: "create only",

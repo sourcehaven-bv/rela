@@ -63,9 +63,8 @@ func NewStateKV(db DBTX) (*StateKV, error) {
 // st is not a pgstore. The composition root calls this to obtain the service it
 // injects, so the state table is read through the same pool the store queries.
 //
-// A package-level function rather than a method on [Store] on purpose. Store
-// carries a pinned plimsoll load line and an explicit warning against adding
-// capability accessors back onto it — every one re-invites the
+// A package-level function rather than a method on [Store] on purpose: a
+// capability accessor on Store re-invites the
 // type-assert-a-capability-off-the-store pattern that the version refactor
 // removed. Taking store.Store here keeps the wiring identical for the caller
 // while leaving Store's method set untouched.

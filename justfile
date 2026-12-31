@@ -400,9 +400,8 @@ tagged-tests-test:
     @echo "Testing the tagged-build guard..."
     scripts/check-tagged-tests-test.sh
 
-# Check type load lines (god-object linter). Existing offenders are
-# grandfathered with //plimsoll:max-* directives at the declaration site;
-# ratchet those down over time (TKT-N0IKN9).
+# Check type load lines (god-object linter). No type is exempt: split a type
+# that is over a line instead of adding a //plimsoll:max-* directive.
 # The tool module pins x/tools to read Go 1.27 export data.
 plimsoll:
     @echo "Checking type load lines (god-object lint)..."

@@ -15,6 +15,8 @@ import (
 // In the default (filesystem) and `memorybackend` builds they return a clear "not available"
 // error (see runDBMigrate / runDBStatus in the build-tagged db_*.go files).
 type DBCmd struct {
+	Backup    DBCopyCmd      `cmd:"" help:"Back up a SQLite database to a new verified file."`
+	Restore   DBCopyCmd      `cmd:"" help:"Restore a SQLite backup to a new verified database file."`
 	Migrate   DBMigrateCmd   `cmd:"" help:"Apply pending PostgreSQL schema migrations."`
 	Status    DBStatusCmd    `cmd:"" help:"Report the database schema version (read-only; non-zero exit if behind)."`
 	Reconcile DBReconcileCmd `cmd:"" help:"Converge derived-schema objects (unique and query indexes) with the configuration."`
@@ -178,4 +180,18 @@ type DBImportFSCmd struct {
 // Run executes `rela db import-fs`.
 func (c *DBImportFSCmd) Run(ctx context.Context) error {
 	return runDBImportFS(ctx, c.Source, c.Target)
+}
+
+// DBCopyCmd takes two explicit files so a restore needs no existing project.
+type DBCopyCmd struct {
+	Source      string `arg:"" help:"Existing SQLite database or backup file."`
+	Destination string `arg:"" help:"New file in a trusted directory. Existing files are refused."`
+}
+
+func (c *DBCopyCmd) Run(ctx context.Context) error {
+	if err := runDBCopy(ctx, c.Source, c.Destination); err != nil {
+		return err
+	}
+	out.WriteSuccess("Verified SQLite copy written to %s", c.Destination)
+	return nil
 }

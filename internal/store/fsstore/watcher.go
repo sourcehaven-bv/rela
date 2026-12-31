@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/fswatch"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
@@ -17,7 +18,7 @@ import (
 // Subscribe registers a new event subscriber with the given buffer size.
 // Events are delivered on a best-effort basis: if the subscriber's channel
 // is full, events are dropped silently.
-func (s *FSStore) Subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
+func (s lifecycle) Subscribe(bufSize int) (events <-chan store.Event, cancel func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -39,7 +40,7 @@ func (s *FSStore) Subscribe(bufSize int) (events <-chan store.Event, cancel func
 
 // emit sends an event to all subscribers. Non-blocking: drops if full.
 // Must be called under mu.Lock.
-func (s *FSStore) emit(ev store.Event) {
+func (s *state) emit(ev store.Event) {
 	for _, ch := range s.subscribers {
 		select {
 		case ch <- ev:
@@ -51,10 +52,10 @@ func (s *FSStore) emit(ev store.Event) {
 // Close shuts down the store, closes all subscriber channels, and
 // uninstalls the self-echo recorder from the FS so a store that outlives
 // this one on the same FS is the only one fed.
-func (s *FSStore) Close() error {
-	s.StopWatching()
-	if s.unwireEchoes != nil {
-		s.unwireEchoes()
+func (s lifecycle) Close() error {
+	s.watcher.StopWatching()
+	if s.watcher.unwireEchoes != nil {
+		s.watcher.unwireEchoes()
 	}
 
 	s.mu.Lock()
@@ -68,6 +69,30 @@ func (s *FSStore) Close() error {
 }
 
 // --- external-change watcher ---
+
+// externalWatcher reconciles edits made outside the store API into the
+// shared [state], and tells them apart from the store's own writes.
+type externalWatcher struct {
+	*state
+
+	// rawReader is the watcher's window into on-disk bytes for
+	// self-echo hashing. Receives the file watcher's absolute paths, so it
+	// cannot use rooted.FS (which takes keys).
+	rawReader storage.FS
+
+	// extWatcher is nil when not started. Guarded by mu.
+	extWatcher *fswatch.Watcher
+
+	// echoWiringErr is nil when New installed the self-echo recorder
+	// on the FS, else the error StartWatching returns: a watcher
+	// without echo suppression is a bug, not a degraded mode
+	// (BUG-S24X52). Immutable after New — read without mu.
+	echoWiringErr error
+	// unwireEchoes uninstalls the recorder; Close calls it so a
+	// closed store stops feeding its LRU from a shared FS.
+	// Nil: accepted — set only when wiring succeeded.
+	unwireEchoes func()
+}
 
 // ErrWatchNeedsObservableFS is returned by StartWatching when the
 // store's FS offered no post-write observer at New (see Config.FS).
@@ -88,7 +113,7 @@ var ErrWatchNeedsObservableFS = errors.New(
 // Calling StartWatching more than once is a no-op after the first call.
 //
 // coverage-ignore-func: requires real filesystem events via the file watcher
-func (s *FSStore) StartWatching() error {
+func (s *externalWatcher) StartWatching() error {
 	if s.echoWiringErr != nil {
 		return s.echoWiringErr
 	}
@@ -136,7 +161,7 @@ func (s *FSStore) StartWatching() error {
 }
 
 // StopWatching stops the external-change watcher if one is running.
-func (s *FSStore) StopWatching() {
+func (s *externalWatcher) StopWatching() {
 	s.mu.Lock()
 	w := s.extWatcher
 	s.extWatcher = nil
@@ -149,7 +174,7 @@ func (s *FSStore) StopWatching() {
 // handleExternalEvents reconciles a batch of filesystem events against the
 // in-memory index and emits store.Events for anything that isn't a
 // self-echo of our own write.
-func (s *FSStore) handleExternalEvents(events []fswatch.Event) {
+func (s *externalWatcher) handleExternalEvents(events []fswatch.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -160,7 +185,7 @@ func (s *FSStore) handleExternalEvents(events []fswatch.Event) {
 
 // handleExternalEvent dispatches a single event to the entity or relation
 // path. Must be called under mu.Lock.
-func (s *FSStore) handleExternalEvent(ev fswatch.Event) {
+func (s *externalWatcher) handleExternalEvent(ev fswatch.Event) {
 	if !strings.HasSuffix(ev.Path, ".md") {
 		return
 	}
@@ -174,13 +199,13 @@ func (s *FSStore) handleExternalEvent(ev fswatch.Event) {
 
 // isEntityPath reports whether path lives under the entities directory.
 // path is absolute (from the file watcher); converted via absPath(entitiesKey).
-func (s *FSStore) isEntityPath(path string) bool {
+func (s *externalWatcher) isEntityPath(path string) bool {
 	abs := s.layout.absPath(s.layout.entitiesKey)
 	return abs != "" && hasPathPrefix(path, abs)
 }
 
 // isRelationPath reports whether path lives under the relations directory.
-func (s *FSStore) isRelationPath(path string) bool {
+func (s *externalWatcher) isRelationPath(path string) bool {
 	abs := s.layout.absPath(s.layout.relationsKey)
 	return abs != "" && hasPathPrefix(path, abs)
 }
@@ -198,7 +223,7 @@ func hasPathPrefix(path, dir string) bool {
 
 // reconcileEntityPath handles a change event for an entity file. Must be
 // called under mu.Lock.
-func (s *FSStore) reconcileEntityPath(path string) {
+func (s *externalWatcher) reconcileEntityPath(path string) {
 	rawData, readErr := s.rawReader.ReadFile(path)
 	if readErr != nil {
 		s.handleEntityRemoval(path)
@@ -237,7 +262,7 @@ func (s *FSStore) reconcileEntityPath(path string) {
 	meta := entityMeta{ID: e.ID, Type: e.Type, Face: e.Face}
 	// Before any side effect: a same-id file under another type must not
 	// reach the mention index, the soft-deleted family or the index.
-	if other, conflict := idOwnedElsewhere(s, path, meta); conflict {
+	if other, conflict := s.idOwnedElsewhere(path, meta); conflict {
 		slog.Warn("fsstore: skipping entity file whose id belongs to another type",
 			"path", path, "id", stateKey(e.ID, e.Face), "type", e.Type, "owner_type", other)
 		return
@@ -246,8 +271,8 @@ func (s *FSStore) reconcileEntityPath(path string) {
 	s.echoes.Recorded(path, rawData)
 	// Before the marked check: a soft-deleted family's edit must be indexed
 	// too, or an unmark would bring back the targets of the old body.
-	noteMentions(s, e)
-	if watchMarkedEntity(s, meta, false) {
+	s.noteMentions(e)
+	if s.watchMarkedEntity(meta, false) {
 		return // soft-deleted: the edit stays hidden with its family
 	}
 
@@ -268,7 +293,7 @@ func (s *FSStore) reconcileEntityPath(path string) {
 
 // handleEntityRemoval handles the disappearance of an entity file.
 // Must be called under mu.Lock.
-func (s *FSStore) handleEntityRemoval(path string) {
+func (s *externalWatcher) handleEntityRemoval(path string) {
 	s.echoes.Forget(path)
 
 	stem, ok := s.entityStemFromPath(path)
@@ -285,8 +310,8 @@ func (s *FSStore) handleEntityRemoval(path string) {
 			return
 		}
 		removed := entityMeta{ID: id, Type: dirType, Face: face}
-		if _, conflict := idOwnedElsewhere(s, path, removed); !conflict {
-			watchMarkedEntity(s, removed, true)
+		if _, conflict := s.idOwnedElsewhere(path, removed); !conflict {
+			s.watchMarkedEntity(removed, true)
 		}
 		return
 	}
@@ -311,11 +336,11 @@ func (s *FSStore) handleEntityRemoval(path string) {
 // another type: a live entry stored at another path, or a soft-deleted
 // family holding another type. It returns that type. A file at path is
 // then a stray copy and must change nothing. Caller holds mu.
-func idOwnedElsewhere(s *FSStore, path string, meta entityMeta) (string, bool) {
+func (s *externalWatcher) idOwnedElsewhere(path string, meta entityMeta) (string, bool) {
 	if live, ok := s.entities[stateKey(meta.ID, meta.Face)]; ok && !s.ownPath(path, live) {
 		return live.Type, true
 	}
-	if fam, ok := markedFamilyOf(s, meta.ID); ok {
+	if fam, ok := s.markedFamilyOf(meta.ID); ok {
 		for _, m := range fam.entities {
 			if m.Type != meta.Type {
 				return m.Type, true
@@ -326,7 +351,7 @@ func idOwnedElsewhere(s *FSStore, path string, meta entityMeta) (string, bool) {
 }
 
 // ownPath reports whether path is the file meta's entity is stored in.
-func (s *FSStore) ownPath(path string, meta entityMeta) bool {
+func (s *externalWatcher) ownPath(path string, meta entityMeta) bool {
 	own := s.layout.absPath(s.layout.entityFileKey(meta.Type, stateKey(meta.ID, meta.Face)))
 	return own != "" && filepath.Clean(own) == filepath.Clean(path)
 }
@@ -334,7 +359,7 @@ func (s *FSStore) ownPath(path string, meta entityMeta) bool {
 // entityStemFromPath extracts the filename stem — the STATE KEY, "id"
 // or "id@face" — from a file path under the entities directory:
 // entitiesDir/<plural>/<stem>.md.
-func (s *FSStore) entityStemFromPath(path string) (string, bool) {
+func (s *externalWatcher) entityStemFromPath(path string) (string, bool) {
 	base := filepath.Base(path)
 	if !strings.HasSuffix(base, ".md") {
 		return "", false
@@ -348,7 +373,7 @@ func (s *FSStore) entityStemFromPath(path string) (string, bool) {
 // back to the entity type via the configured schemas. Returns ok=false
 // if the path doesn't have the expected shape, the stem doesn't parse
 // as a state reference, or the plural doesn't map to a known type.
-func (s *FSStore) entityIdentityFromPath(path string) (id string, ptr entity.Face, entityType string, ok bool) {
+func (s *externalWatcher) entityIdentityFromPath(path string) (id string, ptr entity.Face, entityType string, ok bool) {
 	stem, ok := s.entityStemFromPath(path)
 	if !ok {
 		return "", "", "", false
@@ -371,7 +396,7 @@ func (s *FSStore) entityIdentityFromPath(path string) (id string, ptr entity.Fac
 
 // reconcileRelationPath handles a change event for a relation file. Must
 // be called under mu.Lock.
-func (s *FSStore) reconcileRelationPath(path string) {
+func (s *externalWatcher) reconcileRelationPath(path string) {
 	base := filepath.Base(path)
 	if !strings.HasSuffix(base, ".md") {
 		return
@@ -406,7 +431,7 @@ func (s *FSStore) reconcileRelationPath(path string) {
 	s.echoes.Recorded(path, data)
 
 	_, known := s.relations[key]
-	if !known && watchMarkedRelation(s, rm, false) {
+	if !known && s.watchMarkedRelation(rm, false) {
 		return // touches a soft-deleted entity: stays hidden with it
 	}
 	if !known {
@@ -423,11 +448,11 @@ func (s *FSStore) reconcileRelationPath(path string) {
 
 // handleRelationRemoval handles the disappearance of a relation file.
 // Must be called under mu.Lock.
-func (s *FSStore) handleRelationRemoval(path, key string, rm relationMeta) {
+func (s *externalWatcher) handleRelationRemoval(path, key string, rm relationMeta) {
 	s.echoes.Forget(path)
 
 	if _, known := s.relations[key]; !known {
-		watchMarkedRelation(s, rm, true)
+		s.watchMarkedRelation(rm, true)
 		return
 	}
 	delete(s.relations, key)
@@ -443,7 +468,7 @@ func (s *FSStore) handleRelationRemoval(path, key string, rm relationMeta) {
 // as inaccessible-entity shells, mirroring the regular read path
 // (readEntityFile) so the watcher does not have to know about
 // git-crypt directly.
-func (s *FSStore) parseEntityFromPath(data []byte, path string) (*entity.Entity, error) {
+func (s *externalWatcher) parseEntityFromPath(data []byte, path string) (*entity.Entity, error) {
 	if isGitCryptEncrypted(data) {
 		id, ptr, entityType, ok := s.entityIdentityFromPath(path)
 		if !ok {
@@ -479,7 +504,7 @@ func (s *FSStore) parseEntityFromPath(data []byte, path string) (*entity.Entity,
 // index it again: a later delete of that ghost would remove the real file.
 // An event for an unknown key scans the whole index for a case variant;
 // the directory is listed only when one is found.
-func staleCaseAlias[V any](s *FSStore, index map[string]V, key, path string) bool {
+func staleCaseAlias[V any](s *externalWatcher, index map[string]V, key, path string) bool {
 	if _, ok := index[key]; ok {
 		return false
 	}

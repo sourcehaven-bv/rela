@@ -13,6 +13,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
@@ -186,6 +187,7 @@ func TestMigrateData_RefusesToGuessWhenUnbaselined(t *testing.T) {
 // With migrations present and nothing recorded, the gate must refuse rather
 // than baseline over files that may still need to run.
 func TestMigrateStatus_RefusesWhenUnbaselined(t *testing.T) {
+	withOutput(t, output.FormatTable)
 	meta := migrateTestMeta()
 	svc, root := migrateTestServices(t, meta)
 	writeMigration(t, root, "20260919143022-backfill-owner.yaml", meta,

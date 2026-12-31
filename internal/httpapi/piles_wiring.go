@@ -18,10 +18,9 @@ import (
 // pilesHandler owns the piles routes (TKT-K3RJLH): a user's private, named
 // collections of entity references.
 //
-// Extracted from App (the commentsHandler pattern) to keep App under its
-// plimsoll method load line. The service is nil until [App.SetPiles] runs,
-// and nil is the "feature absent" signal: the routes 404 and the bootstrap
-// reports piles_available false.
+// Extracted from App (the commentsHandler pattern) to keep App small. The
+// service is nil until [App.SetPiles] runs, and nil is the "feature absent"
+// signal: the routes 404 and the bootstrap reports piles_available false.
 type pilesHandler struct {
 	svc *piles.Service
 	// scripts is rela.piles for action scripts; set with svc.

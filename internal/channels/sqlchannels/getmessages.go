@@ -37,7 +37,7 @@ func GetMessagesSQL(nKeys, nRefs int) (chans, msgs string) {
 // ids of the named live channels by their key columns, then the messages
 // by (channel id, seq) on the primary key. A message whose doc does not
 // decode is skipped with a warning.
-func (s *Store) GetMessages(
+func (s *messageStore) GetMessages(
 	ctx context.Context, refs []channels.MessageRef,
 ) (map[channels.MessageRef]channels.Message, error) {
 	if err := channels.CheckGetMessages(refs); err != nil {

@@ -144,3 +144,18 @@ func propertyPredicateType(meta *metamodel.Metamodel, prop metamodel.PropertyDef
 	}
 	return elem, true
 }
+
+// FieldConditionReads reports static reads of entity in a grant's when
+// expression. A whole-record use leaves additional dependencies unknown.
+// This only describes dependencies and never decides whether access is granted.
+func FieldConditionReads(meta *metamodel.Metamodel, typ, source string) (fields []string, whole bool, err error) {
+	env, err := buildEnv(meta, typ)
+	if err != nil {
+		return nil, false, err
+	}
+	p, err := predicate.Compile(env, source)
+	if err != nil {
+		return nil, false, err
+	}
+	return p.Attributes("entity"), p.UsesWhole("entity"), nil
+}

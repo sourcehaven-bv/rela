@@ -62,15 +62,17 @@ func newTransitionManager(t *testing.T, guard transitions.PermissionGuard) *enti
 		t.Fatalf("Compile: %v", err)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:           memstore.New(),
-		Meta:            meta,
-		Templater:       nopTemplater{},
-		Audit:           audit.Nop{},
-		ACL:             acl.NopACL{},
-		Transitions:     machines,
-		FieldGate:       entitymanager.AllowAllFieldGate{},
-		TransitionGuard: guard,
-		AnchorGuard:     entitymanager.NopAnchorGuard{},
+		Store:       memstore.New(),
+		Meta:        meta,
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: machines,
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		TransitionChecks: entitymanager.TransitionChecks{
+			Guard: guard,
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -179,15 +181,17 @@ func TestTransition_IllegalEntry_DoesNotPersist(t *testing.T) {
 	}
 	st := memstore.New()
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:           st,
-		Meta:            meta,
-		Templater:       nopTemplater{},
-		Audit:           audit.Nop{},
-		ACL:             acl.NopACL{},
-		Transitions:     machines,
-		FieldGate:       entitymanager.AllowAllFieldGate{},
-		TransitionGuard: allowAllGuard{},
-		AnchorGuard:     entitymanager.NopAnchorGuard{},
+		Store:       st,
+		Meta:        meta,
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: machines,
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		TransitionChecks: entitymanager.TransitionChecks{
+			Guard: allowAllGuard{},
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

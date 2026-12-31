@@ -30,10 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/fswatch"
 	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -57,7 +54,7 @@ const recentHashCapacity = 4096
 // capability. Not enforced by the type system (a decorator that swallows
 // OnPostWrite would look identical); the runtime consequence of an FS
 // without the capability is that the store still opens (the CLI never
-// watches) but [FSStore.StartWatching] returns
+// watches) but FSStore.StartWatching returns
 // [ErrWatchNeedsObservableFS] rather than deliver every self-write back
 // as an external edit (BUG-S24X52).
 //
@@ -138,7 +135,7 @@ func (rm relationMeta) key() string {
 // sha256 describes the file as it was when size and modTime were read. A
 // file this store did not write (present at open, or changed on disk
 // since) gets its hash on the first list that finds the stat changed or
-// the hash missing; see [FSStore.ListFamilyAttachments]. Index load stays
+// the hash missing; see [attachmentReads.ListFamilyAttachments]. Index load stays
 // stat-only so opening a store never reads attachment bytes.
 type attachMeta struct {
 	entityID string
@@ -151,153 +148,23 @@ type attachMeta struct {
 
 // FSStore is a filesystem-backed store implementation.
 //
-// TODO(TKT-N0IKN9): FSStore is over the 40-method load line (81 methods).
-// Decompose; ratchet this number down as responsibilities move out.
-// (84 → 95 with the Tx contract, TKT-GXHI8: each write method split into
-// an exported txMu wrapper + unexported core so Tx callbacks can re-enter;
-// 95 → 81 with the fileLayout + mdCodec extractions, TKT-Y683LJ.)
-//
-// The exported surface (33) is mostly the mandated store.Store interface (~28
-// methods incl. Tx) plus the Formatter and watcher side-interfaces; consumers
-// depend on store.Store directly by design (see ./AGENTS.md). Ratchet toward
-// the interface size as the non-interface public methods
-// (FormatEntity/Relation, Start/StopWatching) move to composed helpers.
-//
-// (95 → 102 / 33 → 34 with content states, TKT-DOFYR1: a per-face read
-// (GetEntity on a Ref since TKT-KQXVF7) joined the mandated store.Store
-// interface, and the state-family helpers — loadEntityMeta/loadRelationMeta/relationFileKeyMeta/
-// stateFamily/emitFamilyDeleted/rewriteRelationFiles — serve that
-// contract change. Interface growth, not internal sprawl; keep
-// ratcheting the pre-existing surplus down per TKT-N0IKN9.)
-//
-// (+2 methods / +2 exported with per-face delete, TKT-C1XUA8:
-// DeleteFace and DeleteRelationState joined the mandated store.Store
-// interface. Required-interface exception, not accreted API — the counts
-// ratchet only if store.Store itself narrows.)
-//
-// +1 (TKT-9KZGJO): per-face index notification joined the observer
-// dispatch when indexers stopped skipping non-default faces. One
-// method, on the store that already owns observer fan-out — not
-// accreted API.
-//
-// The fileLayout + mdCodec extractions (TKT-Y683LJ) then moved the
-// key-resolution and markdown-codec groups off FSStore, so the
-// content-states surface above sits on a smaller base.
-//
-// (92 → 92 / 36 → 35, BUG-S24X52: exported RecordWrite deleted — New
-// installs the unexported recordSelfWrite on the FS directly, so no
-// external caller needs an entry point.)
-//
-// (92 → 93, TKT-A23L87: unexported forgetStates added — the entity-side
-// counterpart to forgetRelations, so a partially-failed cascade delete can
-// drop the index entries for states already off disk. It mutates the index
-// (s.entities, s.entityOrder) under s.mu, so it belongs on the
-// receiver rather than beside it.)
-//
-// +1 exported / +2 methods (TKT-34XS2R): UpdateEntityIf joined the mandated
-// store.Store interface, and the conditional core it shares with the
-// unconditional path is the second. Required-interface exception again — the
-// CAS precondition has to be evaluated atomically with the write, so it
-// cannot live anywhere but on the type that owns the write.
-//
-// -2 exported (TKT-KQXVF7): UpdateRelationState and
-// DeleteRelationState folded into UpdateRelation and DeleteRelation, which
-// now take an entity.RelationKey that carries the tail.
-// +1 exported (soft delete): the SoftDelete accessor.
-//
-// +1 exported / +1 method (TKT-Q6AKUN): MentionSources, the optional
-// store.MentionIndex capability. Its helpers are free functions in mentions.go.
-//
-// +1 exported (entity conversion): ReplaceEntityFamily is required by
-// store.FamilyReplacer so a type change can replace all rows of one entity
-// family under the same store transaction.
-//
-// SetSchemas (TKT-C2YVX1) is a needed exported method: a schema reload
-// changes the layout and the index under the store's write locks.
-//
-// +1 exported / +1 method (TKT-GIAGLQ3): IDTakenFolded, required by
-// store.FoldedIDReader in store.Store.
-// +1 exported / +1 method (TKT-K5NDTA8): StoredSpellings, required by the same.
-//
-//plimsoll:max-methods=95
-//plimsoll:max-exported-methods=40
+// It holds no index of its own: reads are promoted from the embedded views
+// over the shared [state], the watcher controls from [externalWatcher], and
+// tx.go declares each write as a wrapper that takes txMu and calls the same
+// write on [writer].
 type FSStore struct {
-	// rooted is the validated-key I/O surface. Every read, write,
-	// directory op, and remove that operates on files under the
-	// project root flows through it — the rooted.FS.resolve() barrier
-	// sits between callers and the underlying FS.
-	rooted *rooted.FS
-
-	// rawReader is the watcher's window into on-disk bytes for
-	// self-echo hashing. Receives the file watcher's absolute paths, so it
-	// cannot use rooted.FS (which takes keys).
-	rawReader storage.FS
-
-	// streamingSupported caches rooted.SupportsStreaming() to avoid
-	// walking the decorator chain per attachment write.
-	streamingSupported bool
-
-	// layout resolves file keys, plural directory names, and property
-	// order from the path/key/schema configuration. Its schemas change
-	// only through SetSchemas.
-	layout fileLayout
-
-	// codec reads and writes entity/relation markdown files (including
-	// git-crypt inaccessible-shell handling).
-	codec mdCodec
-
-	// Keys (root-relative forward-slash) for the non-layout subtrees.
-	attachKey string
-	cacheKey  string
-
 	// txMu serializes an open Tx against ordinary writers: Tx holds it
 	// for the whole callback, every exported write method takes it
 	// briefly before mu (lock order: txMu → mu; see tx.go). Readers
 	// never take it.
 	txMu sync.Mutex
 
-	// in-memory index
-	mu            sync.RWMutex
-	entities      map[string]entityMeta
-	entityOrder   []string
-	relations     map[string]relationMeta // key (from--type--to) → meta
-	relationOrder []string
-	attachments   map[string]attachMeta // "entityID/property" → meta
-	// hashFlight shares one read between lists that hash the same file
-	// version at once (see ListFamilyAttachments).
-	hashFlight singleflight.Group
-	// marked holds the soft-deleted families, out of the index above (see
-	// softdelete.go). Nil until the first mark.
-	marked map[string]*fsMarked
-	// mentions is the backlink index (see mentions.go). Empty until the
-	// first MentionSources call builds it.
-	mentions mentionIndex
+	reads
+	*externalWatcher
 
-	// observers notified synchronously on entity writes
-	observers []store.EntityObserver
-
-	// event subscribers
-	subscribers map[int]chan store.Event
-	nextSubID   int
-
-	// fs watcher (external-change detection). nil when not started.
-	extWatcher *fswatch.Watcher
-
-	// echoes tracks the hash of bytes most recently written by
-	// this store so the external-change watcher can distinguish
-	// its own writes (self-echoes) from genuine external edits.
-	// Fed by the FS's post-write observer (installed in New) with
-	// the bytes that landed on disk.
-	echoes *echoTracker
-	// echoWiringErr is nil when New installed the self-echo recorder
-	// on the FS, else the error StartWatching returns: a watcher
-	// without echo suppression is a bug, not a degraded mode
-	// (BUG-S24X52). Immutable after New — read without mu.
-	echoWiringErr error
-	// unwireEchoes uninstalls the recorder; Close calls it so a
-	// closed store stops feeding its LRU from a shared FS.
-	// Nil: accepted — set only when wiring succeeded.
-	unwireEchoes func()
+	// writes is a named field, not embedded, so that a write without its
+	// txMu wrapper is missing from the store rather than skipping the lock.
+	writes writer
 }
 
 // postWriteObservable is the capability fsstore needs from its FS to
@@ -343,32 +210,28 @@ func New(cfg Config) (*FSStore, error) {
 	}
 	layout.schemas.Store(&schemaSet{declared: schemas})
 
-	s := &FSStore{
-		rooted:             cfg.Rooted,
-		rawReader:          cfg.FS,
-		streamingSupported: cfg.Rooted.SupportsStreaming(),
-		layout:             layout,
-		codec:              mdCodec{rooted: cfg.Rooted, layout: layout},
-		attachKey:          cfg.AttachmentsKey,
-		cacheKey:           cfg.CacheKey,
-		observers:          cfg.Observers,
-		entities:           make(map[string]entityMeta),
-		relations:          make(map[string]relationMeta),
-		attachments:        make(map[string]attachMeta),
-		subscribers:        make(map[int]chan store.Event),
-		echoes:             newEchoTracker(recentHashCapacity),
+	st := &state{
+		rooted:   cfg.Rooted,
+		layout:   layout,
+		codec:    mdCodec{rooted: cfg.Rooted, layout: layout},
+		cacheKey: cfg.CacheKey,
+		attach: &attachmentFiles{
+			rooted:             cfg.Rooted,
+			attachKey:          cfg.AttachmentsKey,
+			streamingSupported: cfg.Rooted.SupportsStreaming(),
+			attachments:        make(map[string]attachMeta),
+		},
+		observers:   cfg.Observers,
+		entities:    make(map[string]entityMeta),
+		relations:   make(map[string]relationMeta),
+		subscribers: make(map[int]chan store.Event),
+		echoes:      newEchoTracker(recentHashCapacity),
 	}
-
-	s.cleanupTempFiles()
-
-	if err := s.syncIndex(); err != nil {
+	if err := (opener{st}).load(); err != nil {
 		return nil, err
 	}
-	if err := applyPendingDeletes(s); err != nil {
-		return nil, err
-	}
-	s.loadAttachmentsIndex()
 
+	w := &externalWatcher{state: st, rawReader: cfg.FS}
 	// Self-echo recording is installed here, not by the caller: the
 	// watcher's correctness depends on it, and a construction site
 	// that forgets is indistinguishable from one that works until the
@@ -376,12 +239,27 @@ func New(cfg Config) (*FSStore, error) {
 	// the caller's FS. An FS without the capability is tolerated at
 	// open (CLI paths never watch) and refused at StartWatching.
 	if obs, ok := cfg.FS.(postWriteObservable); ok {
-		s.unwireEchoes = obs.OnPostWrite(s.recordSelfWrite)
+		w.unwireEchoes = obs.OnPostWrite(w.recordSelfWrite)
 	} else {
-		s.echoWiringErr = ErrWatchNeedsObservableFS
+		w.echoWiringErr = ErrWatchNeedsObservableFS
 	}
 
-	return s, nil
+	return &FSStore{reads: newReads(st, w), externalWatcher: w, writes: writer{st}}, nil
+}
+
+// load fills the index from disk. An interrupted write's leftovers go
+// first, and a soft-deleted family is hidden again once it is indexed.
+func (s opener) load() error {
+	s.cleanupTempFiles()
+
+	if err := s.syncIndex(); err != nil {
+		return err
+	}
+	if err := s.applyPendingDeletes(); err != nil {
+		return err
+	}
+	s.attach.loadAttachmentsIndex()
+	return nil
 }
 
 // recordSelfWrite is the post-write observer New installs. It records
@@ -392,7 +270,7 @@ func New(cfg Config) (*FSStore, error) {
 // over ONE root, would suppress the other store's genuine write as an
 // echo. Two live stores over one root is unsupported regardless —
 // their indexes diverge — but the recorder must not make it quieter.
-func (s *FSStore) recordSelfWrite(path string, data []byte) {
+func (s *externalWatcher) recordSelfWrite(path string, data []byte) {
 	if s.isEntityPath(path) || s.isRelationPath(path) {
 		s.echoes.Recorded(path, data)
 	}
@@ -405,7 +283,7 @@ func (s *FSStore) recordSelfWrite(path string, data []byte) {
 // Size comes from fs.DirEntry.Info() so we never read the file
 // contents during index load. Previously used s.bytes.ReadFile which
 // pulled every attachment into memory on every store open.
-func (s *FSStore) loadAttachmentsIndex() {
+func (s *attachmentFiles) loadAttachmentsIndex() {
 	if s.attachKey == "" {
 		return
 	}
@@ -444,8 +322,7 @@ func (s *FSStore) loadAttachmentsIndex() {
 // leftover of a crash and is removed, by the same rule as
 // cleanupTempFiles. A fresh one may be another process's upload, so it
 // is left alone.
-// Must be called with s.mu held.
-func (s *FSStore) loadPropertyAttachments(entityID, prop string) {
+func (s *attachmentFiles) loadPropertyAttachments(entityID, prop string) {
 	dirKey := path.Join(s.attachKey, entityID, prop)
 	fileEntries, err := s.rooted.ReadDir(dirKey)
 	if err != nil {
@@ -485,7 +362,7 @@ func (s *FSStore) loadPropertyAttachments(entityID, prop string) {
 // files, also folding in the entities/ and relations/ directory mtimes so
 // that deletions (which remove files without touching other files) are
 // still observable.
-func (s *FSStore) LastModified(_ context.Context) (time.Time, error) {
+func (s lifecycle) LastModified(_ context.Context) (time.Time, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -507,7 +384,7 @@ func (s *FSStore) LastModified(_ context.Context) (time.Time, error) {
 // per face, so a state write indexes its own document instead of
 // overwriting the default one. The Step 1 skip that dropped non-default
 // faces here is gone.
-func (s *FSStore) notifyPut(e *entity.Entity) {
+func (s *state) notifyPut(e *entity.Entity) {
 	for _, o := range s.observers {
 		_ = o.EntityPut(e)
 	}
@@ -520,7 +397,7 @@ func (s *FSStore) notifyPut(e *entity.Entity) {
 // face went, while a bare-id observer hears nothing here — it is served
 // by notifyLastFaceDelete once the family is empty, preserving the
 // pre-worlds contract that a bare-id delete means "the entity is gone".
-func (s *FSStore) notifyFaceDelete(id string, p entity.Face) {
+func (s *state) notifyFaceDelete(id string, p entity.Face) {
 	for _, o := range s.observers {
 		if fo, ok := o.(store.FaceObserver); ok {
 			_ = fo.EntityFaceDelete(id, p)
@@ -531,7 +408,7 @@ func (s *FSStore) notifyFaceDelete(id string, p entity.Face) {
 // notifyLastFaceDelete tells the bare-id observers the entity is gone.
 // Face-aware observers are skipped: they already received one
 // notifyFaceDelete per face and would otherwise see the last one twice.
-func (s *FSStore) notifyLastFaceDelete(id string) {
+func (s *state) notifyLastFaceDelete(id string) {
 	for _, o := range s.observers {
 		if _, ok := o.(store.FaceObserver); ok {
 			continue
@@ -543,7 +420,7 @@ func (s *FSStore) notifyLastFaceDelete(id string) {
 // notifyRenamed fans out a rename to all observers. The rename code
 // path emits this INSTEAD OF the EntityDelete(oldID)+EntityPut(renamed)
 // pair — see store.EntityObserver.EntityRenamed.
-func (s *FSStore) notifyRenamed(oldID string, renamed *entity.Entity) {
+func (s *state) notifyRenamed(oldID string, renamed *entity.Entity) {
 	for _, o := range s.observers {
 		_ = o.EntityRenamed(oldID, renamed)
 	}
@@ -554,7 +431,7 @@ func (s *FSStore) notifyRenamed(oldID string, renamed *entity.Entity) {
 // ([storage.IsStaleTemp]). A fresh temp file may belong to another
 // process that shares the project and is between its write and its
 // rename, so it is left alone; a later open removes it once it is old.
-func (s *FSStore) cleanupTempFiles() {
+func (s opener) cleanupTempFiles() {
 	now := time.Now()
 	for _, dirKey := range []string{s.layout.entitiesKey, s.layout.relationsKey} {
 		// coverage-ignore-start: unreachable: cleanupTempFiles runs only from New, which rejects empty

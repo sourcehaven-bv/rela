@@ -119,9 +119,8 @@ type metaView interface {
 }
 
 // newProvisionSeam builds the write-handler provision closure for a. It is a
-// package function, not an App method, deliberately: App sits on the god-object
-// load line, so the seam lives here and is wired as a closure into every write
-// handler instead of adding a method. The returned closure, given the request
+// package function, not an App method, to keep App small: it is wired as a
+// closure into every write handler. The returned closure, given the request
 // ctx, runs [maybeProvision] when the ACL is a *acl.Declarative (NopACL/
 // ReadOnlyACL never provision) and returns the ctx the handler must adopt:
 //

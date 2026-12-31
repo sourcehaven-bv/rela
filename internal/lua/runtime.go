@@ -84,47 +84,6 @@ type secretSet struct {
 // write). A read-only runtime has no mutation bindings (create/update/delete
 // of entities and relations) registered at all; calling those from Lua raises
 // a "attempt to call a nil value" error from the VM itself.
-//
-// TODO(TKT-N0IKN9): Runtime is a god-object (37 methods). Under the 40-method
-// load line now; keep ratcheting this number down as bindings move out.
-//
-// 119 → 120 (TKT-ZF2DTV): reader(), the single choke point every read binding
-// resolves its ACL-bound handle through. One method that makes six call sites
-// unable to skip the gate is a good trade against this line.
-//
-// 120 → 105 (TKT-IG54YO): the seventeen rela.url helpers moved to urlHelpers.
-// They needed nothing from the runtime — no store, no deps, no context, not
-// even the Lua state, since each receives the *lua.LState it is called with —
-// so they were only ever methods by habit. Grouping them in a FILE never
-// helped: the linter counts methods per type, and so does anyone reading this
-// struct's API. The remaining bindings are not free like this; they genuinely
-// use deps and callerCtx, which is what makes them TKT-N0IKN9's job.
-//
-// 105 → 60 (TKT-4WBLG6): the markdown AST cluster moved to mdHelpers (42
-// methods that used nothing but the Lua state) and mdEntityRefs (the one
-// graph-coupled binding, now holding just meta + reader + ctx closure).
-//
-// 60 → 61 (TKT-XWZIOB): mail.send must be a method value: contextcheck follows
-// a registration CLOSURE back to every NewReader/NewWriter call site and demands
-// a context be threaded into runtime construction, which is not a thing that
-// exists. ai.* and http.* register method values for the same reason. See
-// registerMailModule.
-//
-// 61 → 46 (TKT-DOPCTI): the HTTP, cache, and AI clusters moved to
-// httpBindings (stateless), cacheBindings (cacheStore + a scriptPath
-// closure over the runtime's mutable field), and aiBindings (just the
-// provider). The register* wiring seams stay here, as do the caps.AI /
-// caps.HTTP gates in registerBindings.
-//
-// 46 → 38 (TKT-YVREQN): the elevation cluster moved to elevationBindings
-// (the three elevated deps + the callerCtx closure — semantics verbatim),
-// output/write_file/print to outputBindings (stdout, dirs, mode flags —
-// all fixed once options apply), and schema introspection to
-// schemaBindings (just the metamodel); sort_entities became a free
-// function. This puts Runtime UNDER the 40-method load line; the
-// directive stays as the pin that keeps it there.
-//
-//plimsoll:max-methods=38
 type Runtime struct {
 	L             *lua.LState
 	deps          WriteDeps // EntityManager is nil on a reader runtime.
@@ -1224,10 +1183,8 @@ func (r *Runtime) registerContextBindings(rela *lua.LTable) {
 		}
 
 		// List-render bindings. Kept as closures over the provider rather
-		// than *Runtime methods on purpose: Runtime is pinned at the
-		// plimsoll load line (max-methods), and these would push it
-		// over. They are also genuinely per-render state, not runtime
-		// behavior.
+		// than *Runtime methods on purpose: they are per-render state,
+		// not runtime behavior.
 		if r.listRender.Rows != nil {
 			registerListDocumentFields(r.L, docTable, r.listRender)
 		}
@@ -1241,9 +1198,6 @@ func (r *Runtime) registerContextBindings(rela *lua.LTable) {
 //
 // A plain function rather than a *Runtime method because it needs nothing
 // from the Runtime — the LState and the render context are the whole input.
-// (It also keeps Runtime off its plimsoll load line. That is a consequence, not the reason: the fix for a full
-// Runtime is to take fields OFF it — see TKT-N0IKN9 — not to route new
-// methods around the counter.)
 //
 // Rows are materialized ONE AT A TIME. A 5000-row export therefore holds a
 // single Lua entity table at a time rather than 5000 (each of which is a

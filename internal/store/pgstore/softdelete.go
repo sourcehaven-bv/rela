@@ -37,13 +37,13 @@ const (
 )
 
 // SoftDelete implements [store.SoftDeleteProvider].
-func (s *Store) SoftDelete() store.SoftDeleter { return softDeleter{s: s} }
+func (s *Store) SoftDelete() store.SoftDeleter { return softDeleter{s.session} }
 
-type softDeleter struct{ s *Store }
+type softDeleter struct{ *session }
 
 //archplan:sink=write
 func (d softDeleter) MarkDeleted(ctx context.Context, id, by string) (*store.DeleteResult, error) {
-	s := d.s
+	s := d.session
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func (d softDeleter) MarkDeleted(ctx context.Context, id, by string) (*store.Del
 	}
 
 	evs := familyEvents(store.EventEntityDeleted, store.EventRelationDeleted, family, related)
-	if err := s.writeTombstonesForEvents(ctx, tx, evs); err != nil {
+	if err := writeTombstonesForEvents(ctx, tx, evs); err != nil {
 		return nil, err
 	}
 	for _, ev := range evs {
@@ -101,15 +101,15 @@ func (d softDeleter) MarkDeleted(ctx context.Context, id, by string) (*store.Del
 		return nil, err
 	}
 	for _, fe := range family {
-		notifyFaceDelete(s, id, fe.Face)
+		s.notifyFaceDelete(id, fe.Face)
 	}
-	notifyLastFaceDelete(s, id)
+	s.notifyLastFaceDelete(id)
 	s.emitAll(evs)
 	return &store.DeleteResult{DeletedEntities: family, DeletedRelations: related}, nil
 }
 
 func (d softDeleter) Unmark(ctx context.Context, id string) (*store.DeleteResult, error) {
-	s := d.s
+	s := d.session
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -155,7 +155,7 @@ func (d softDeleter) Unmark(ctx context.Context, id string) (*store.DeleteResult
 		if _, err := tx.Exec(ctx, q, id); err != nil {
 			// A derived unique index (rela_derived_uniq__*) may refuse the
 			// row if another entity took its value meanwhile.
-			return nil, s.mapConflict(err)
+			return nil, s.uniqueSpecs.mapConflict(err)
 		}
 	}
 	if _, _, err := fillEntityElements(ctx, tx, entityFamilyScope(id), 0); err != nil {
@@ -180,7 +180,7 @@ func (d softDeleter) Unmark(ctx context.Context, id string) (*store.DeleteResult
 }
 
 func (d softDeleter) ListMarked(ctx context.Context) ([]store.MarkedEntity, error) {
-	rows, err := d.s.db.Query(ctx, `SELECT m.deleted_at, m.deleted_by, e.id, e.type, e.face,
+	rows, err := d.db.Query(ctx, `SELECT m.deleted_at, m.deleted_by, e.id, e.type, e.face,
 		  e.properties, e.content, e.updated_at
 		FROM marked_entities m, jsonb_populate_record(NULL::entities, m.row) e
 		ORDER BY m.deleted_at, m.id, m.face`)
@@ -209,7 +209,7 @@ func (d softDeleter) ListMarked(ctx context.Context) ([]store.MarkedEntity, erro
 }
 
 func (d softDeleter) MarkedFaces(ctx context.Context, ids []string) (map[string][]entity.Face, error) {
-	rows, err := d.s.db.Query(ctx, `SELECT id, face FROM marked_entities WHERE id = ANY($1) ORDER BY id, face`, ids)
+	rows, err := d.db.Query(ctx, `SELECT id, face FROM marked_entities WHERE id = ANY($1) ORDER BY id, face`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (d softDeleter) MarkedFaces(ctx context.Context, ids []string) (map[string]
 }
 
 func (d softDeleter) PurgeMarked(ctx context.Context, id string) (*store.DeleteResult, error) {
-	tx, err := d.s.db.Begin(ctx)
+	tx, err := d.db.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +278,7 @@ func markedIDTaken(ctx context.Context, q DBTX, id, except string) (bool, error)
 
 // revealedRelation returns the hidden edge k when ctx reveals one of its
 // endpoints (see [store.WithRevealed]).
-func revealedRelation(ctx context.Context, s *Store, k entity.RelationKey) (*entity.Relation, error) {
+func revealedRelation(ctx context.Context, s *session, k entity.RelationKey) (*entity.Relation, error) {
 	if !store.RevealedFor(ctx, k.From, k.To) {
 		return nil, pgx.ErrNoRows
 	}
@@ -289,7 +289,7 @@ func revealedRelation(ctx context.Context, s *Store, k entity.RelationKey) (*ent
 
 // revealedRelations returns the hidden relations of the entities ctx reveals
 // that satisfy q, for ListRelations.
-func revealedRelations(ctx context.Context, s *Store, q store.RelationQuery) ([]*entity.Relation, error) {
+func revealedRelations(ctx context.Context, s *session, q store.RelationQuery) ([]*entity.Relation, error) {
 	if !store.Reveals(ctx, q.EntityID) {
 		return nil, nil
 	}

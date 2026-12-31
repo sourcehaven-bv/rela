@@ -13,16 +13,15 @@ import (
 // Same shape and same reduced guarantees as fsstore (see fsstore/tx.go):
 // Tx holds txMu across the callback for mutual exclusion with ordinary
 // writers; no rollback; events/observer notifications emitted inline per
-// write. fn receives a txStore view whose write methods call the
-// unexported cores, skipping txMu — writes on the outer store from
-// inside fn deadlock.
+// write. fn receives a txStore view, which writes through [writer] and so
+// skips txMu — writes on the outer store from inside fn deadlock.
 
 // Tx implements store.Transactor with mutual exclusion only (no
 // rollback; events emitted inline).
 func (m *MemStore) Tx(_ context.Context, fn func(store.Store) error) error {
 	m.txMu.Lock()
 	defer m.txMu.Unlock()
-	return fn(txStore{m})
+	return fn(txStore{reads: m.reads, writer: m.writes})
 }
 
 // lockTx takes the Tx serialization lock and returns its release func,
@@ -38,14 +37,14 @@ func (m *MemStore) lockTx() func() {
 // Returns store.ErrConflict if an entity with the same ID exists.
 func (m *MemStore) CreateEntity(ctx context.Context, e *entity.Entity) error {
 	defer m.lockTx()()
-	return m.createEntity(ctx, e)
+	return m.writes.CreateEntity(ctx, e)
 }
 
 // UpdateEntity implements store.EntityWriter.
 // Returns store.ErrNotFound if the entity does not exist.
 func (m *MemStore) UpdateEntity(ctx context.Context, e *entity.Entity) error {
 	defer m.lockTx()()
-	return m.updateEntity(ctx, e)
+	return m.writes.UpdateEntity(ctx, e)
 }
 
 // UpdateEntityIf implements store.EntityWriter's compare-and-swap write.
@@ -53,21 +52,21 @@ func (m *MemStore) UpdateEntityIf(
 	ctx context.Context, e *entity.Entity, cond store.UpdateCondition,
 ) (store.EntityVersion, error) {
 	defer m.lockTx()()
-	return m.updateEntityIf(ctx, e, cond)
+	return m.writes.UpdateEntityIf(ctx, e, cond)
 }
 
 // DeleteFamily implements store.EntityWriter.
 // Returns store.ErrNotFound if no face of id exists.
 func (m *MemStore) DeleteFamily(ctx context.Context, id string, cascade bool) (*store.DeleteResult, error) {
 	defer m.lockTx()()
-	return m.deleteEntity(ctx, id, cascade)
+	return m.writes.DeleteFamily(ctx, id, cascade)
 }
 
 // DeleteFace implements store.EntityWriter.
 // Returns store.ErrNotFound if that face does not exist.
 func (m *MemStore) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteResult, error) {
 	defer m.lockTx()()
-	return m.deleteFace(ctx, ref)
+	return m.writes.DeleteFace(ctx, ref)
 }
 
 // RenameFamily implements store.EntityWriter.
@@ -75,13 +74,13 @@ func (m *MemStore) DeleteFace(ctx context.Context, ref entity.Ref) (*store.Delet
 // newID exists.
 func (m *MemStore) RenameFamily(ctx context.Context, oldID, newID string) (*store.RenameResult, error) {
 	defer m.lockTx()()
-	return m.renameEntity(ctx, oldID, newID)
+	return m.writes.RenameFamily(ctx, oldID, newID)
 }
 
 // ReplaceEntityFamily implements store.FamilyReplacer.
 func (m *MemStore) ReplaceEntityFamily(ctx context.Context, id string, replacements []store.FamilyReplacement) error {
 	defer m.lockTx()()
-	return replaceEntityFamily(ctx, m, id, replacements)
+	return m.writes.ReplaceEntityFamily(ctx, id, replacements)
 }
 
 // CreateRelation implements store.RelationWriter.
@@ -89,7 +88,7 @@ func (m *MemStore) CreateRelation(
 	ctx context.Context, k entity.RelationKey, data *store.RelationData,
 ) (*entity.Relation, error) {
 	defer m.lockTx()()
-	return m.createRelation(ctx, k, data)
+	return m.writes.CreateRelation(ctx, k, data)
 }
 
 // UpdateRelation implements store.RelationWriter.
@@ -97,91 +96,39 @@ func (m *MemStore) UpdateRelation(
 	ctx context.Context, k entity.RelationKey, data store.RelationData,
 ) (*entity.Relation, error) {
 	defer m.lockTx()()
-	return m.updateRelation(ctx, k, data)
+	return m.writes.UpdateRelation(ctx, k, data)
 }
 
 // DeleteRelation implements store.RelationWriter.
 func (m *MemStore) DeleteRelation(ctx context.Context, k entity.RelationKey) error {
 	defer m.lockTx()()
-	return m.deleteRelation(ctx, k)
+	return m.writes.DeleteRelation(ctx, k)
 }
 
 // AttachFamilyFile implements store.AttachmentManager.
 func (m *MemStore) AttachFamilyFile(ctx context.Context, entityID, property, fileName string, r io.Reader) error {
 	defer m.lockTx()()
-	return m.attachFile(ctx, entityID, property, fileName, r)
+	return m.writes.AttachFamilyFile(ctx, entityID, property, fileName, r)
 }
 
 // DeleteFamilyAttachment implements store.AttachmentManager.
 func (m *MemStore) DeleteFamilyAttachment(ctx context.Context, entityID, property, fileName string) error {
 	defer m.lockTx()()
-	return m.deleteAttachment(ctx, entityID, property, fileName)
+	return m.writes.DeleteFamilyAttachment(ctx, entityID, property, fileName)
 }
 
 // --- transaction view ---
 
-// txStore is the view a Tx callback receives: write methods skip txMu
-// (the Tx already holds it) and call the cores directly; everything
-// else is promoted from the embedded *MemStore. A nested Tx joins the
-// open transaction.
-type txStore struct{ *MemStore }
+// txStore is the view a Tx callback receives: its writes come straight
+// from [writer] and skip txMu, which the Tx already holds. A nested Tx
+// joins the open transaction.
+type txStore struct {
+	reads
+	writer
+}
 
 // interface check: the view must satisfy the full store.Store.
 var _ store.Store = txStore{}
-
-func (t txStore) CreateEntity(ctx context.Context, e *entity.Entity) error {
-	return t.createEntity(ctx, e)
-}
-
-func (t txStore) UpdateEntity(ctx context.Context, e *entity.Entity) error {
-	return t.updateEntity(ctx, e)
-}
-
-func (t txStore) UpdateEntityIf(
-	ctx context.Context, e *entity.Entity, cond store.UpdateCondition,
-) (store.EntityVersion, error) {
-	return t.updateEntityIf(ctx, e, cond)
-}
-
-func (t txStore) DeleteFamily(ctx context.Context, id string, cascade bool) (*store.DeleteResult, error) {
-	return t.deleteEntity(ctx, id, cascade)
-}
-
-func (t txStore) DeleteFace(ctx context.Context, ref entity.Ref) (*store.DeleteResult, error) {
-	return t.deleteFace(ctx, ref)
-}
-
-func (t txStore) RenameFamily(ctx context.Context, oldID, newID string) (*store.RenameResult, error) {
-	return t.renameEntity(ctx, oldID, newID)
-}
-
-func (t txStore) ReplaceEntityFamily(ctx context.Context, id string, replacements []store.FamilyReplacement) error {
-	return replaceEntityFamily(ctx, t.MemStore, id, replacements)
-}
-
-func (t txStore) CreateRelation(
-	ctx context.Context, k entity.RelationKey, data *store.RelationData,
-) (*entity.Relation, error) {
-	return t.createRelation(ctx, k, data)
-}
-
-func (t txStore) UpdateRelation(
-	ctx context.Context, k entity.RelationKey, data store.RelationData,
-) (*entity.Relation, error) {
-	return t.updateRelation(ctx, k, data)
-}
-
-func (t txStore) DeleteRelation(ctx context.Context, k entity.RelationKey) error {
-	return t.deleteRelation(ctx, k)
-}
-
-func (t txStore) AttachFamilyFile(ctx context.Context, entityID, property, fileName string, r io.Reader) error {
-	return t.attachFile(ctx, entityID, property, fileName, r)
-}
-
-func (t txStore) DeleteFamilyAttachment(ctx context.Context, entityID, property, fileName string) error {
-	return t.deleteAttachment(ctx, entityID, property, fileName)
-}
 
 // Tx on the view joins the open transaction.
 func (t txStore) Tx(_ context.Context, fn func(store.Store) error) error {

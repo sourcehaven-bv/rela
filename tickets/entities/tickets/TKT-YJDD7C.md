@@ -10,6 +10,8 @@ tags:
 status: backlog
 ---
 
+Step 1 is done in TKT-JP4TFUB. Step 2 is open.
+
 Sub-ticket of [[TKT-N0IKN9]] — `cli.CLI` (47 exported fields, directive at
 `internal/cli/kong.go:70`). Two steps; step 1 is cheap, step 2 is the real
 design fix.

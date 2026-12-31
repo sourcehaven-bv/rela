@@ -44,6 +44,16 @@ func (s *FSStore) SetSchemas(schemas map[string]store.EntityTypeSchema) error {
 		return err
 	}
 	defer s.lockTx()()
+	return schemaReload{s.writes.state}.apply(declared)
+}
+
+// schemaReload moves the index of an open store to a new set of schemas;
+// see [FSStore.SetSchemas].
+type schemaReload struct{ *state }
+
+// apply publishes declared, which must be normalized, and brings the index
+// in line with it. Caller holds txMu.
+func (s schemaReload) apply(declared map[string]store.EntityTypeSchema) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -66,9 +76,9 @@ func (s *FSStore) SetSchemas(schemas map[string]store.EntityTypeSchema) error {
 	}
 
 	s.layout.schemas.Store(&schemaSet{declared: declared})
-	dropUndeclared(s, declared)
+	s.dropUndeclared(declared)
 	for _, meta := range found {
-		indexAnnounced(s, meta)
+		s.indexAnnounced(meta)
 	}
 	return errors.Join(refused...)
 }
@@ -77,13 +87,13 @@ func (s *FSStore) SetSchemas(schemas map[string]store.EntityTypeSchema) error {
 // scanned, sorted. A type whose plural changed while the store holds
 // entities of it, live or soft-deleted, gets its old plural back in
 // declared and an error in refused. Caller holds s.mu.
-func (s *FSStore) planSchemas(declared map[string]store.EntityTypeSchema) (added []string, refused []error) {
+func (s schemaReload) planSchemas(declared map[string]store.EntityTypeSchema) (added []string, refused []error) {
 	prev := s.layout.schemas.Load().declared
 	held := map[string]bool{}
 	for _, meta := range s.entities {
 		held[meta.Type] = true
 	}
-	for _, meta := range markedEntityMetas(s) {
+	for _, meta := range s.markedEntityMetas() {
 		held[meta.Type] = true
 	}
 	for _, typ := range slices.Sorted(maps.Keys(declared)) {
@@ -109,7 +119,7 @@ func (s *FSStore) planSchemas(declared map[string]store.EntityTypeSchema) (added
 // dropUndeclared removes the entries of types that declared does not hold
 // from the index. Soft-deleted families keep them (see
 // [FSStore.SetSchemas]). Caller holds s.mu.
-func dropUndeclared(s *FSStore, declared map[string]store.EntityTypeSchema) {
+func (s schemaReload) dropUndeclared(declared map[string]store.EntityTypeSchema) {
 	for _, key := range slices.Clone(s.entityOrder) {
 		meta := s.entities[key]
 		if _, ok := declared[meta.Type]; ok {
@@ -129,14 +139,14 @@ func dropUndeclared(s *FSStore, declared map[string]store.EntityTypeSchema) {
 
 // indexAnnounced adds one entry found by SetSchemas to the index and
 // announces it as the watcher announces a new file. Caller holds s.mu.
-func indexAnnounced(s *FSStore, meta entityMeta) {
+func (s schemaReload) indexAnnounced(meta entityMeta) {
 	key := stateKey(meta.ID, meta.Face)
 	if existing, ok := s.entities[key]; ok {
 		slog.Warn("fsstore: skipping entity file whose id is already indexed under another type",
 			"id", key, "type", meta.Type, "indexed_type", existing.Type)
 		return
 	}
-	if markedTaken(s, meta.ID, "") {
+	if s.markedTaken(meta.ID, "") {
 		slog.Warn("fsstore: skipping entity file of a soft-deleted entity", "id", key, "type", meta.Type)
 		return
 	}
@@ -146,7 +156,7 @@ func indexAnnounced(s *FSStore, meta entityMeta) {
 		// Indexed anyway, as the open scan would: reads report the error.
 		slog.Warn("fsstore: cannot read newly declared entity file", "id", key, "error", err)
 	} else {
-		noteMentions(s, e)
+		s.noteMentions(e)
 		s.notifyPut(e)
 	}
 	s.emit(store.Event{Op: store.EventEntityCreated, EntityType: meta.Type, EntityID: meta.ID, Face: meta.Face})

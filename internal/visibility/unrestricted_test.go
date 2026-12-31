@@ -153,7 +153,7 @@ func TestUnrestricted_ExposesOnlyTheReadSurface(t *testing.T) {
 		"FindByExternalRef": true, "SyncReady": true,
 		"MentionedBy": true, "TaggedEntities": true,
 		"ListEntitiesPage": true, "ListRelationsPage": true,
-		"ListEntityPage": true,
+		"ListEntityPage": true, "ResolveIDsStrict": true,
 	}
 
 	typ := reflect.TypeOf(visibility.Unrestricted(seedStore(t)).WithWorld(visibility.WorldOf(store.TrivialScope())))

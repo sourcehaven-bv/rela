@@ -45,8 +45,7 @@ func (h *channelFileRunners) runner() attachment.CommandRunner {
 
 // SetChannelFileRunner installs the runner of channel file scans and
 // transforms for the channel service of s. The data-entry host calls it
-// with the runner its app built. A package function because Services is
-// at its plimsoll cap.
+// with the runner its app built. A package function to keep Services small.
 //
 // Nil: r rejected; without a runner, install nothing.
 func SetChannelFileRunner(s *Services, r attachment.CommandRunner) error {

@@ -2,7 +2,6 @@ package sqlitestore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -12,22 +11,15 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
 
-var _ store.FamilyReplacer = (*Store)(nil)
-
 // ReplaceEntityFamily implements store.FamilyReplacer. Like pgstore it parks
 // every source row on a temporary face first, so a face swap never collides
 // with the family primary key mid-transaction.
-func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements []store.FamilyReplacement) error {
+func (s entityWriter) ReplaceEntityFamily(
+	ctx context.Context, id string, replacements []store.FamilyReplacement,
+) error {
 	if s.conn == nil {
-		return s.Tx(ctx, func(tx store.Store) error {
-			txCtx := store.ContextInTx(ctx)
-			replacer, ok := tx.(store.FamilyReplacer)
-			if !ok {
-				return errors.New("sqlitestore: transaction cannot replace entity families")
-			}
-			return replacer.ReplaceEntityFamily(
-				txCtx, id, replacements,
-			)
+		return s.inTx(ctx, func(ctx context.Context, view *session) error {
+			return newEntityWriter(view).ReplaceEntityFamily(ctx, id, replacements)
 		})
 	}
 	var current []entity.Face
@@ -94,7 +86,7 @@ func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements
 	}
 	// Every replaced row changed face, type or content; the trigger cleared
 	// their elements.
-	if _, _, err := fillEntityElements(ctx, s, entityFamilyScope(id), 0); err != nil {
+	if _, _, err := fillEntityElements(ctx, s.session, entityFamilyScope(id), 0); err != nil {
 		return err
 	}
 	for _, face := range emptied {

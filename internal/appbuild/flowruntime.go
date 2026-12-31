@@ -43,9 +43,9 @@ func readFlowsFile(ctx context.Context, r configReader) ([]byte, error) {
 	return data, nil
 }
 
-// withFlowRuns adds the `_flow-run` type to meta when data declares flows,
+// WithFlowRuns adds the `_flow-run` type to meta when data declares flows,
 // so the ACL injects the engine role when the policy is validated next.
-func withFlowRuns(data []byte, meta *metamodel.Metamodel) (*metamodel.Metamodel, error) {
+func WithFlowRuns(data []byte, meta *metamodel.Metamodel) (*metamodel.Metamodel, error) {
 	if !flowcfg.DeclaresFlows(data) {
 		return meta, nil
 	}
@@ -291,13 +291,13 @@ func (g flowRenameGuard) CheckRename(ctx context.Context, id string) error {
 
 // FlowEdits returns the flow edit ceiling of s, for the data-entry
 // resolver (see httpapi.ResolverFromServices). It is a package function
-// rather than a method because [Services] is at its plimsoll cap.
+// rather than a method to keep Services small.
 //
 // Nil: returned when no flow declares outside_edits.
 func FlowEdits(s *Services) affordances.FlowEditCeiling { return s.flowEdits }
 
 // FlowEngine returns the flow engine of s. It is a package function rather
-// than a method because [Services] is at its plimsoll cap.
+// than a method to keep Services small.
 //
 // Nil: returned when flows.yaml declares no flows.
 func FlowEngine(s *Services) *flowengine.Engine { return s.flowEngine }

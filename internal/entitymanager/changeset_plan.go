@@ -326,7 +326,7 @@ func (p *opPlan) judgeUpdate(
 		return nil, newValidationError(hard)
 	}
 	if err := deps.Transitions.EnforceUpdate(
-		ctx, stored, updated, deps.TransitionGuard, deps.TransitionGraph,
+		ctx, stored, updated, deps.TransitionChecks.Guard, deps.TransitionChecks.Graph,
 	); err != nil {
 		return nil, p.m.mapTransitionError(ctx, acl.NewEntitySubject(updated.Type, updated.ID, updated.Face), err)
 	}

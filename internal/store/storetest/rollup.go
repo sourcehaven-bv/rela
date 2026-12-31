@@ -520,6 +520,8 @@ func RunRollupTests(t *testing.T, f Factory) {
 	t.Run("leaf", func(t *testing.T) { runRollupLeafTests(t, f) })
 	t.Run("cap", func(t *testing.T) { runRollupCapTests(t, f) })
 
+	t.Run("condition_depth", func(t *testing.T) { runRollupConditionDepthTests(t, f) })
+
 	t.Run("invalid_queries_are_refused", func(t *testing.T) {
 		s := f(t)
 		for name, q := range map[string]store.RollupQuery{

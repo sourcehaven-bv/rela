@@ -2448,6 +2448,22 @@ PostgreSQL build whose entity store is not a PostgreSQL store.
 - **Tenants do not share proposals.** On PostgreSQL each tenant schema has its
   own changesets and reserved ids.
 
+### Close a submitted changeset
+
+`POST /api/v1/_changesets/{id}/_close` rejects all remaining pending
+operations in one decision. With a policy, grant the global permission
+`proposals:review` only to people who may close an entire changeset,
+including operations on hidden or erased targets. The caller must have a
+known identity. Read-only deployments and clients in proposal mode cannot
+close changesets.
+
+The response contains only the rejected count, for example
+`{"rejected":2}`. No graph rows change. The audit entry records the reviewer,
+proposer, changeset ID, operation numbers and kinds. The changeset keeps
+its expiry. An active claim blocks closure with HTTP 409. Even after a
+claim lapses, an operation that still has its content requires takeover
+before rejection.
+
 ### Personal data in changesets
 
 A changeset copies entity values as the proposer saw them, and names the

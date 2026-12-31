@@ -106,16 +106,18 @@ func newCopyManager(
 		t.Fatalf("metamodel.Parse: %v", err)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:          st,
-		Meta:           meta,
-		Templater:      nopTemplater{},
-		Audit:          audit.Nop{},
-		ACL:            acl.NopACL{},
-		Transitions:    transitions.NoTransitions(),
-		FieldGate:      entitymanager.AllowAllFieldGate{},
-		CopyVisibility: reader,
-		CopyGuard:      guard,
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		Store:       st,
+		Meta:        meta,
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			Visibility: reader,
+			Guard:      guard,
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)
@@ -266,7 +268,9 @@ copies:
 			Audit: audit.Nop{}, ACL: acl.NopACL{},
 			Transitions: transitions.NoTransitions(),
 			FieldGate:   entitymanager.AllowAllFieldGate{},
-			CopyGuard:   g,
+			Copies: entitymanager.CopyDeps{
+				Guard: g,
+			},
 			AnchorGuard: entitymanager.NopAnchorGuard{},
 		})
 		if err != nil {
@@ -360,13 +364,15 @@ func TestCopy_GuardedFaceIsWritableOnlyViaDefinition(t *testing.T) {
 		Audit: audit.Nop{}, ACL: d,
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		CopyGuard:   allowGuard{allow: true},
-		// The subject here is the GUARD and the write verdict, not the read
-		// gates, so both are opted out explicitly — permissive, so a refusal
-		// below can only come from the mechanism under test (#1437).
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		Copies: entitymanager.CopyDeps{
+			Guard: allowGuard{allow: true},
+			// The subject here is the GUARD and the write verdict, not the read
+			// gates, so both are opted out explicitly — permissive, so a refusal
+			// below can only come from the mechanism under test (#1437).
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if merr != nil {
 		t.Fatalf("entitymanager.New: %v", merr)
@@ -416,12 +422,14 @@ func TestCopy_GuardedFaceIsWritableOnlyViaDefinition(t *testing.T) {
 		Audit: audit.Nop{}, ACL: d,
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		CopyGuard:   allowGuard{allow: false},
-		// Permissive read gates, so the refusal below can only be the
-		// denying guard — the point of case (c) (#1437).
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		Copies: entitymanager.CopyDeps{
+			Guard: allowGuard{allow: false},
+			// Permissive read gates, so the refusal below can only be the
+			// denying guard — the point of case (c) (#1437).
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if derr2 != nil {
 		t.Fatalf("entitymanager.New: %v", derr2)
@@ -469,16 +477,18 @@ func TestCopy_StrangerCannotPromote(t *testing.T) {
 	mgr, merr := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{},
 		Audit: audit.Nop{}, ACL: d,
-		Transitions:  transitions.NoTransitions(),
-		FieldGate:    entitymanager.AllowAllFieldGate{},
-		CopyGuard:    allowGuard{allow: true}, // even a PERMISSIVE guard
-		CopyReadGate: req,
-		// This is a SAME-ENTITY copy, which never consults CopyVisibility
-		// (it reads raw and elevated by design). Opted out explicitly rather
-		// than left nil so the refusal under test can only come from
-		// CopyReadGate above (#1437).
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			Guard:    allowGuard{allow: true}, // even a PERMISSIVE guard
+			ReadGate: req,
+			// This is a SAME-ENTITY copy, which never consults Copies.Visibility
+			// (it reads raw and elevated by design). Opted out explicitly rather
+			// than left nil so the refusal under test can only come from
+			// ReadGate above (#1437).
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if merr != nil {
 		t.Fatalf("entitymanager.New: %v", merr)
@@ -562,7 +572,9 @@ copies:
 		Audit: audit.Nop{}, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		CopyGuard:   allowGuard{allow: true},
+		Copies: entitymanager.CopyDeps{
+			Guard: allowGuard{allow: true},
+		},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {

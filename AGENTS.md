@@ -581,19 +581,15 @@ independent surfaces — the metric that tracks a type accreting into a god-obje
   for internal sprawl: a receiver with dozens of private helpers is one struct
   whose fields they can all reach.
 - **`max-exported-methods` (20)** — exported methods only. The sharper signal,
-  since the public API is the coupling surface consumers bind to. Note these
-  often diverge wildly from the total: `App` is 226 methods but only 13
-  exported; the genuinely-wide _public_ APIs are the store implementations and
-  schema value types (`FSStore`, `MemStore`, `Metamodel`).
+  since the public API is the coupling surface consumers bind to.
 - **`max-fields` (20)** — exported struct fields.
 
-A new type over any line fails CI. Existing offenders are grandfathered with a
-`//plimsoll:max-methods=N` / `max-exported-methods=N` / `max-fields=N` directive
-at the declaration site, pinned to the current count so they can't grow; ratchet
-those down as you decompose (TKT-N0IKN9). A store-implementation's exported
-count is the mandated `store.Store` interface, so its directive is a documented
-"required interface" exception rather than a ratchet target. Prefer splitting
-the type over raising the number.
+A type over any line fails CI, and no type is exempt. Do not add a
+`//plimsoll:max-*` directive: split the type. Give a part its own type that owns
+its fields and the methods on them. When callers need one method set, as with
+`store.Store` implementations, embed the parts: plimsoll counts an embedded
+struct as one field and does not count the methods it promotes. Do not turn
+methods into free functions only to lower the count.
 
 **Comment discipline** (`just comment-lint`, CI job "Comment lint").
 [commentlint](https://github.com/sourcehaven-bv/commentlint) checks comments

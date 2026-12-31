@@ -198,7 +198,7 @@ func TestRemoteMCPDeps_FacedEntitiesResolveThroughTheWorld(t *testing.T) {
 	readers := map[string]interface {
 		Resolve(ctx context.Context, addr string) (*entity.Entity, error)
 	}{
-		"tools store": deps.Store,
+		"tools store": deps.Reads.Store,
 	}
 	for name, r := range readers {
 		t.Run(name+" resolves a bare id", func(t *testing.T) {
@@ -224,14 +224,14 @@ func TestRemoteMCPDeps_FacedEntitiesResolveThroughTheWorld(t *testing.T) {
 
 	t.Run("tools store lists the faced type", func(t *testing.T) {
 		got := listIDs(t, func(yield func(*entity.Entity, error) bool) {
-			deps.Store.ListEntities(ctx, store.EntityQuery{Type: "policy", Faces: store.InWorld(deps.World)})(yield)
+			deps.Reads.Store.ListEntities(ctx, store.EntityQuery{Type: "policy", Faces: store.InWorld(deps.Reads.World)})(yield)
 		})
 		if want := []string{"POL-001@adopted", "POL-002@adopted"}; !slices.Equal(got, want) {
 			t.Errorf("list policy = %v, want %v", got, want)
 		}
 	})
 	searchers := map[string]search.Searcher{
-		"tools searcher": deps.Searcher,
+		"tools searcher": deps.Reads.Searcher,
 	}
 	for name, s := range searchers {
 		t.Run(name+" finds the faced entity and hides the unreadable one", func(t *testing.T) {
@@ -255,17 +255,17 @@ func TestRemoteMCPDeps_FaceRestrictedReaderGetsTheFaceTheyMayRead(t *testing.T) 
 	}
 	carol := boundCtx(t, svc, "carol")
 
-	e, err := deps.Store.Resolve(carol, "POL-002")
+	e, err := deps.Reads.Store.Resolve(carol, "POL-002")
 	if err != nil {
 		t.Fatalf("GetEntity(POL-002) = %v, want the concept face", err)
 	}
 	if e.Face.String() != "concept" {
 		t.Errorf("face = %q, want concept", e.Face)
 	}
-	if _, err := deps.Store.Resolve(carol, "POL-001"); err == nil {
+	if _, err := deps.Reads.Store.Resolve(carol, "POL-001"); err == nil {
 		t.Error("GetEntity(POL-001) succeeded; its only face is adopted, which carol may not read")
 	}
-	if _, err := deps.Store.Resolve(carol, "POL-002@adopted"); err == nil {
+	if _, err := deps.Reads.Store.Resolve(carol, "POL-002@adopted"); err == nil {
 		t.Error("GetEntity(POL-002@adopted) succeeded; carol may not read the adopted face")
 	}
 }
@@ -285,27 +285,27 @@ func TestRemoteMCPDeps_PassesTheHostWorldSelector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RemoteMCPDeps: %v", err)
 	}
-	if deps.Worlds == nil {
+	if deps.Reads.Worlds == nil {
 		t.Fatal("RemoteMCPDeps left Worlds nil; the world argument would be refused remotely")
 	}
-	scope, err := deps.Worlds.SelectWorld(aliceCtx(t, svc), "current")
+	scope, err := deps.Reads.Worlds.SelectWorld(aliceCtx(t, svc), "current")
 	if err != nil || scope.IsTrivial() {
 		t.Fatalf("SelectWorld(current) = %+v, %v; want the compiled world", scope, err)
 	}
-	if ok, _ := deps.Worlds.WorldReadable(context.Background(), "current"); !ok {
+	if ok, _ := deps.Reads.Worlds.WorldReadable(context.Background(), "current"); !ok {
 		t.Error("WorldReadable did not reach the host")
 	}
-	if got := deps.Worlds.DefaultWorld(); got != "current" {
+	if got := deps.Reads.Worlds.DefaultWorld(); got != "current" {
 		t.Errorf("DefaultWorld = %q, want current", got)
 	}
 
 	// The trivial world selects no named face, so a bare id of a type whose
 	// rows are all faced resolves to nothing there.
 	trivial := visibility.WithReadWorld(aliceCtx(t, svc), visibility.WorldOf(store.TrivialScope()))
-	if _, err := deps.Store.Resolve(trivial, "POL-001"); err == nil {
+	if _, err := deps.Reads.Store.Resolve(trivial, "POL-001"); err == nil {
 		t.Error("Resolve(POL-001) in the trivial world found a face; the ctx world was ignored")
 	}
-	if _, err := deps.Store.Resolve(visibility.WithReadWorld(aliceCtx(t, svc), visibility.WorldOf(scope)), "POL-001"); err != nil {
+	if _, err := deps.Reads.Store.Resolve(visibility.WithReadWorld(aliceCtx(t, svc), visibility.WorldOf(scope)), "POL-001"); err != nil {
 		t.Errorf("Resolve(POL-001) in current = %v", err)
 	}
 }

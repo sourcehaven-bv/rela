@@ -134,8 +134,7 @@ type listOrderRequest struct {
 // neighbor that is not among them is the uniform 404, whether it is
 // hidden, missing, or in another list.
 //
-// A package function rather than an App method: App is at its plimsoll
-// method line.
+// A package function rather than an App method, to keep App small.
 //
 //archplan:auth=required
 func handleV1ListOrder(a *App, w http.ResponseWriter, r *http.Request) {

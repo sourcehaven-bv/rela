@@ -101,7 +101,7 @@ func scheduledMailOptions(ctx context.Context, w *SchedulerWorkspace) mailrender
 
 // servicesNow reads the clock of the base s was assembled from ([WithClock]),
 // or the wall clock for a bundle built without one. A function rather than a
-// method: Services is at its plimsoll method line.
+// method, to keep Services small.
 func servicesNow(s *Services) time.Time {
 	if s.base == nil {
 		return time.Now()

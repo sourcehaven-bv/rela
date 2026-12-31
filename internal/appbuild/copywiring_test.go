@@ -39,8 +39,8 @@ copies:
 //
 // # What was broken
 //
-// `buildEntityManager` set `TransitionGuard` but none of `CopyGuard`,
-// `CopyReadGate` or `CopyVisibility` — those three were assigned only in
+// `buildEntityManager` set the transition guard but none of the three
+// [entitymanager.CopyDeps] fields — those three were assigned only in
 // entitymanager's own tests. Compose that with two rules that are individually
 // correct:
 //
@@ -95,9 +95,9 @@ func TestCopyDepsAreWired(t *testing.T) {
 		t.Fatalf("a guarded copy must be RUNNABLE on a composition-root-built "+
 			"manager. Before item 5 this returned \"requires permission ... but "+
 			"no guard is wired\" in every deployment, because appbuild set no "+
-			"Copy* deps at all — a feature that could not work anywhere. "+
-			"Check buildEntityManager still sets CopyGuard / CopyReadGate / "+
-			"CopyVisibility.\ngot: %v", err)
+			"copy deps at all — a feature that could not work anywhere. "+
+			"Check buildEntityManager still sets Copies.Guard, Copies.ReadGate "+
+			"and Copies.Visibility.\ngot: %v", err)
 	}
 	if res == nil || res.Entity == nil {
 		t.Fatal("a successful copy must report the face it wrote")

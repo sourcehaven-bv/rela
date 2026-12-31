@@ -57,8 +57,8 @@ func newManagerWithStoreAndAudit(
 		if err != nil {
 			t.Fatalf("autocascade.New: %v", err)
 		}
-		deps.Automations = engine
-		deps.Cascade = runner
+		deps.Automation.Engine = engine
+		deps.Automation.Cascade = runner
 	}
 	mgr, err := entitymanager.New(deps)
 	if err != nil {

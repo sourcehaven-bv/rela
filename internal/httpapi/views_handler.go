@@ -977,14 +977,16 @@ func ownerRows(entry *entityPkg.Entity, sections []SectionData) []*entityPkg.Ent
 // the resolved owners of the rows of `related` sections (see [ownerRows]).
 func viewSectionToV1(sec SectionData, owner map[string]*v1.EntityOwner) v1.ViewSection {
 	v1Sec := v1.ViewSection{
-		Heading:       sec.Heading,
-		SectionID:     sec.SectionID,
-		Display:       sec.Display,
-		IsEmpty:       sec.IsEmpty,
-		EmptyMessage:  sec.EmptyMessage,
-		IsGrouped:     sec.IsGrouped,
-		Content:       sec.Content,
-		HasContent:    sec.HasContent,
+		Heading:      sec.Heading,
+		SectionID:    sec.SectionID,
+		Display:      sec.Display,
+		IsEmpty:      sec.IsEmpty,
+		EmptyMessage: sec.EmptyMessage,
+		SectionContent: v1.SectionContent{
+			IsGrouped:  sec.IsGrouped,
+			Content:    sec.Content,
+			HasContent: sec.HasContent,
+		},
 		RelationOrder: sec.RelationOrder,
 		Hide:          sec.hide,
 	}
@@ -1290,21 +1292,33 @@ func findListByEntityType(s *Schema, entries []NavigationEntry, entityType strin
 func (h *viewsHandler) resolveRelationColumns(
 	ctx context.Context, s *Schema, columns []dataentryconfig.ListColumn, rows []*entityPkg.Entity,
 ) map[string]map[int][]string {
+	return h.columnValues(ctx, s, columns, rows, nil)
+}
+
+func (h *viewsHandler) columnValues(
+	ctx context.Context, s *Schema, columns []ListColumn, rows []*entityPkg.Entity,
+	paths map[int]*dataentryconfig.TablePath,
+) map[string]map[int][]string {
 	svc := h.services()
 	targets, targetIDs := h.relationColumnTargets(ctx, svc, s, columns, rows)
 	if len(targetIDs) == 0 {
 		return targets
 	}
 
-	titles := h.visibleTitles(ctx, svc, targetIDs)
+	headers := visibleHeaders(ctx, h.viewReader, svc, targetIDs)
+	related := pathValues(ctx, h, s, svc, paths, targets, headers)
 	out := make(map[string]map[int][]string, len(targets))
 	for rowID, cols := range targets {
 		out[rowID] = make(map[int][]string, len(cols))
 		for ci, ids := range cols {
+			if paths[ci] != nil {
+				out[rowID][ci] = related[ci][rowID]
+				continue
+			}
 			vals := make([]string, 0, len(ids))
 			for _, id := range ids {
-				if title, ok := titles[id]; ok {
-					vals = append(vals, title)
+				if hd, ok := headers[id]; ok {
+					vals = append(vals, svc.Meta.DisplayTitle(hd.ID, hd.Type, hd.Properties))
 				}
 			}
 			out[rowID][ci] = vals
@@ -1363,33 +1377,15 @@ func (h *viewsHandler) relationColumnTargets(
 	return targets, targetIDs
 }
 
-// idResolver is the batch bare-id read visibleTitles prefers: per id, the
+// idResolver is the batch bare-id read visibleHeaders prefers: per id, the
 // redacted header of the face the world serves among the faces the principal
 // may read ([visibility.PolicyReader.ResolveIDs]).
 type idResolver interface {
 	ResolveIDs(ctx context.Context, w visibility.World, ids []string) map[string]store.EntityHeader
 }
 
-// visibleTitles resolves ids to display titles for the ids the principal may
-// read, in one header batch gated through the viewReader; ids the gate drops
-// (or the store no longer has) are absent from the result.
-//
-// When the viewReader can resolve bare ids, the ACL trims each id's faces
-// before the request's world ranks them, so a denied prime falls through to
-// a readable face. Otherwise the world picks the row first and the gate
-// checks that row's face.
-func (h *viewsHandler) visibleTitles(ctx context.Context, svc Services, ids []string) map[string]string {
-	served := visibleHeaders(ctx, h.viewReader, svc, ids)
-	titles := make(map[string]string, len(served))
-	for id, hd := range served {
-		titles[id] = svc.Meta.DisplayTitle(hd.ID, hd.Type, hd.Properties)
-	}
-	return titles
-}
-
-// visibleHeaders is [viewsHandler.visibleTitles] returning the redacted
-// headers, read through vr, for a caller that needs more of the target than
-// its title.
+// visibleHeaders resolves and redacts targets in one batch. The world-aware
+// reader ranks readable faces. The fallback gates the world's chosen face.
 func visibleHeaders(
 	ctx context.Context, vr visibility.Reader, svc Services, ids []string,
 ) map[string]store.EntityHeader {

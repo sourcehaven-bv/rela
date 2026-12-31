@@ -37,8 +37,8 @@ type HolderQuery struct {
 // redaction: a row whose property `visible:` hides from the caller is
 // neither returned nor counted.
 //
-// It is its own type rather than a reader method because the script
-// readers are at the plimsoll method cap. Realtime asks it for holders
+// It is its own type rather than a reader method, so the script readers'
+// public API stays the read surface scripts use. Realtime asks it for holders
 // (TKT-ZZ4PNX) and ingest for its find ([HolderLookup.FirstEqual]).
 type HolderLookup struct {
 	// sr is the gated reader; nil is the unrestricted or refusing mode.

@@ -427,6 +427,9 @@ func compareProperties(r *ShapeReport, owner string, from, to map[string]Propert
 		case added.Computed != "" && subjectFn == nil:
 			r.add(TierDrift, "computed_property_added", subject(pname),
 				fmt.Sprintf("computed property %s added: existing records must be materialized", subject(pname)))
+		case added.Sequence != nil && subjectFn == nil:
+			r.add(TierDrift, "sequence_property_added", subject(pname),
+				fmt.Sprintf("sequence property %s added: existing records have no number until assigned", subject(pname)))
 		case added.Required:
 			r.add(TierDrift, "required_property_added", subject(pname),
 				fmt.Sprintf("required property %s added: existing records lack it (soft warnings) until backfilled", subject(pname)))
@@ -484,6 +487,13 @@ func comparePropertyShape(r *ShapeReport, subject string, from, to PropertyShape
 		r.add(TierDrift, "property_computed_changed", subject,
 			fmt.Sprintf("property %s computed expression changed: stored values must be recomputed", subject))
 	}
+	if from.Sequence == nil && to.Sequence != nil {
+		r.add(TierDrift, "sequence_property_added", subject,
+			fmt.Sprintf("property %s became a sequence: records without a value have no number until assigned", subject))
+	} else if fromSeq, toSeq := sequenceText(from.Sequence), sequenceText(to.Sequence); fromSeq != toSeq {
+		r.add(TierAdditive, "property_sequence_changed", subject,
+			fmt.Sprintf("property %s sequence changed %q → %q (future creates only)", subject, fromSeq, toSeq))
+	}
 	compareValueList(r, subject, from.Values, to.Values)
 	compareRowsShape(r, subject, from.Rows, to.Rows)
 }
@@ -526,6 +536,15 @@ func compareRowsShape(r *ShapeReport, subject string, from, to *RowsShape) {
 			r.add(TierAdditive, "property_rows_field_added", field, fmt.Sprintf("rows field %s added", field))
 		}
 	}
+}
+
+// sequenceText renders a sequence declaration for a report. Nil: accepted,
+// for a property that is no sequence.
+func sequenceText(d *SequenceDef) string {
+	if d == nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.Join([]string{d.Format, d.Reset, d.TimeZone}, " "))
 }
 
 // compareValueList classifies an enum value-list change: additions widen,

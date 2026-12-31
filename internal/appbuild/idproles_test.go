@@ -44,12 +44,12 @@ func idpRolesFixture(t *testing.T, principalProperty string) *Services {
 	} {
 		require.NoError(t, roles.Set(ctx, rec.subject, "org_1", rec.entity, []string{rec.claim}))
 	}
-	return &Services{store: st, idpRoles: roles, audit: audit.NewMemory(), aclPolicy: &acl.Policy{
+	return &Services{store: st, idpRoles: roles, auditTrail: auditTrail{audit: audit.NewMemory()}, accessPolicy: accessPolicy{aclPolicy: &acl.Policy{
 		UserEntityType:    "person",
 		PrincipalProperty: principalProperty,
 		Roles:             map[string]acl.RoleDef{"cpo": {Read: []string{"*"}}, "other": {}},
 		AssertedRoles:     map[string]acl.RoleList{"idp-cpo": {"cpo"}, "idp-other": {"other"}},
-	}}
+	}}}
 }
 
 // TestScheduledForEachPrincipal_StoredRoles pins TKT-IZL6NX8: a for_each

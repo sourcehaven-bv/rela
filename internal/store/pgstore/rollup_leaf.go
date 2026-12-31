@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
 // A roll-up leaf of a Where tree (design gap 3.5, step 2) renders as one
@@ -64,24 +65,17 @@ func (cb *condBuilder) rollupLeaf(c *store.RollupCond) string {
 		return cb.b.fail(err)
 	}
 	q := c.Query
+	if err := graphquerynaive.CheckRollupShape(q); err != nil {
+		return cb.b.fail(err)
+	}
 	var with []string
 	var overCap, reached string
 	switch {
 	case q.Siblings != nil:
-		for _, nodes := range []map[string]store.AlongNode{q.Siblings.Parents, q.Siblings.Siblings} {
-			if err := checkLeafGates(nodes); err != nil {
-				return cb.b.fail(err)
-			}
-		}
 		with, overCap = siblingsWalkSQL(cb.b, q, leafSeed)
 		reached = "EXISTS (SELECT 1 FROM sj j WHERE EXISTS (SELECT 1 FROM sf m WHERE m.parent = j.parent AND " +
 			siblingBefore + "))"
 	default:
-		for _, seg := range q.Along.Segments {
-			if err := checkLeafGates(seg.Through); err != nil {
-				return cb.b.fail(err)
-			}
-		}
 		levels := store.AlongLevels(q.Along)
 		if len(levels) == 0 {
 			return sqlBit(!c.Holds)
@@ -98,16 +92,6 @@ func (cb *condBuilder) rollupLeaf(c *store.RollupCond) string {
 	}
 	return "(" + withClause(with) + "SELECT CASE WHEN " + overCap + " THEN NULL WHEN " + reached +
 		" THEN 1 ELSE 0 END)"
-}
-
-// checkLeafGates refuses a gate shape every backend refuses.
-func checkLeafGates(nodes map[string]store.AlongNode) error {
-	for _, node := range nodes {
-		if err := checkGraphQueryScope(node.Gate); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func sqlBit(v bool) string {

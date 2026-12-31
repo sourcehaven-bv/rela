@@ -68,3 +68,28 @@ func TestTx_ReadsViaOuterHandleDoNotDeadlock(t *testing.T) {
 			"readers have taken txMu, which breaks authorize-inside-Tx")
 	}
 }
+
+// TestTx_ViewOffersNothingThatTakesTxMu pins that the view of a Tx lacks the
+// store's formatting and schema reload, which take txMu and would deadlock
+// under the open Tx, and its watcher controls.
+func TestTx_ViewOffersNothingThatTakesTxMu(t *testing.T) {
+	s, _ := newTestStore(t)
+
+	err := s.Tx(context.Background(), func(tx store.Store) error {
+		if _, ok := tx.(store.Formatter); ok {
+			t.Error("the view implements store.Formatter")
+		}
+		if _, ok := tx.(interface {
+			SetSchemas(schemas map[string]store.EntityTypeSchema) error
+		}); ok {
+			t.Error("the view offers SetSchemas")
+		}
+		if _, ok := tx.(interface{ StartWatching() error }); ok {
+			t.Error("the view offers StartWatching")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Tx: %v", err)
+	}
+}

@@ -15,16 +15,21 @@ import (
 // new route with a writing method is refused until someone adds it to
 // [computesOnly]. A read method whose handler runs a script is covered below
 // this layer: the script's write bindings and the entity manager refuse.
-//
-//archplan:guard=authz reason="refuses every write of a client in proposal mode"
 func refuseLiveWrites(next http.Handler, a *App) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if writemode.From(r.Context()) == writemode.Live || readsOnly(r.Method) || computesOnly(a, r) {
-			next.ServeHTTP(w, r)
+		if !writeModeAdmits(a, r) {
+			writeModeRefused(w, r, a.auditSink)
 			return
 		}
-		writeModeRefused(w, r, a.auditSink)
+		next.ServeHTTP(w, r)
 	})
+}
+
+// writeModeAdmits reports whether the caller's write mode lets r through.
+//
+//archplan:guard=authz reason="refuses every write of a client in proposal mode"
+func writeModeAdmits(a *App, r *http.Request) bool {
+	return writemode.From(r.Context()) == writemode.Live || readsOnly(r.Method) || computesOnly(a, r)
 }
 
 // readsOnly reports whether method only reads, the CalDAV read methods

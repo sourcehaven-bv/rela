@@ -555,26 +555,32 @@ func (s *Service) CheckRule(
 		}
 	}()
 
-	for _, e := range candidates {
+	evaluate := func(e *entity.Entity) entityResult {
 		var traversal predicate.TraversalFunc
 		if bound, ok := traversals[e.Type]; ok {
 			traversal = bound(e.ID)
 		}
-		entityResult := s.checkEntityAgainstRule(ctx, e, rule, whenFilters, thenFilters, luaCtx, traversal)
-		if entityResult.unreadRelation != "" {
-			return relationsUnread(rule.Name, entityResult.unreadRelation, locked)
+		return s.checkEntityAgainstRule(ctx, e, rule, whenFilters, thenFilters, luaCtx, traversal)
+	}
+	if batch, ok := s.graph.(candidateGraph); ok && len(rule.Relations) > 0 && len(candidates) > 1 && !hasLua {
+		return s.checkBatch(ctx, rule, batch, candidates, locked, evaluate, result)
+	}
+	for _, e := range candidates {
+		out := evaluate(e)
+		if out.checkRelations {
+			out = s.checkRelations(ctx, s.graph, e, rule, out)
 		}
-		result.Violations = append(result.Violations, entityResult.Violations...)
-		result.addScriptErrors(rule.Name, entityResult.ScriptErrors...)
-		result.LoadErrors = append(result.LoadErrors, entityResult.LoadErrors...)
-		result.nilSelector = result.nilSelector || entityResult.nilSelector
+		if out.unreadRelation != "" {
+			return relationsUnread(rule.Name, out.unreadRelation, locked)
+		}
+		result.addEntityResult(rule.Name, out)
 
 		// If Lua errored on this entity, the runtime may be in an
 		// undefined state (partial coroutines, half-mutated globals).
 		// Close it and rebuild a fresh one for the next entity so the
 		// next rule invocation cannot observe leaked state. Cost is
 		// bounded — only paid when errors actually occur.
-		if hasLua && luaCtx != nil && len(entityResult.ScriptErrors) > 0 {
+		if hasLua && luaCtx != nil && len(out.ScriptErrors) > 0 {
 			luaCtx.runtime.Close()
 			luaCtx = nil
 			rebuilt, loadErr := s.buildLuaRuleContext(ctx, rule)
@@ -593,6 +599,43 @@ func (s *Service) CheckRule(
 		}
 	}
 	return result
+}
+
+// checkBatch collects exactly the rows that reach relation checks after
+// selectors and assertions. Replay in candidate order so issues and failures
+// retain their order. Lua rules stay serial to preserve script execution order.
+func (s *Service) checkBatch(ctx context.Context, rule metamodel.ValidationRule, batch candidateGraph,
+	candidates, locked []*entity.Entity, evaluate func(*entity.Entity) entityResult, result Result) Result {
+	pending := make([]entityResult, len(candidates))
+	var selected []*entity.Entity
+	for i, e := range candidates {
+		pending[i] = evaluate(e)
+		if pending[i].checkRelations {
+			selected = append(selected, e)
+		}
+	}
+	if len(selected) > 0 {
+		graph := batch.ForCandidates(selected)
+		for i, out := range pending {
+			if out.checkRelations {
+				pending[i] = s.checkRelations(ctx, graph, candidates[i], rule, out)
+				if rel := pending[i].unreadRelation; rel != "" {
+					return relationsUnread(rule.Name, rel, locked)
+				}
+			}
+		}
+	}
+	for _, out := range pending {
+		result.addEntityResult(rule.Name, out)
+	}
+	return result
+}
+
+func (r *Result) addEntityResult(name string, out entityResult) {
+	r.Violations = append(r.Violations, out.Violations...)
+	r.addScriptErrors(name, out.ScriptErrors...)
+	r.LoadErrors = append(r.LoadErrors, out.LoadErrors...)
+	r.nilSelector = r.nilSelector || out.nilSelector
 }
 
 // filterCandidates filters entities by scope and entity type. A locked
@@ -637,6 +680,7 @@ type entityResult struct {
 	ScriptErrors   []*lua.ScriptError
 	LoadErrors     []LoadError
 	unreadRelation string
+	checkRelations bool
 	nilSelector    bool
 }
 
@@ -763,13 +807,15 @@ func (s *Service) checkEntityAgainstRule(
 		out.Violations = append(out.Violations, v)
 	}
 
-	// Check relation-cardinality constraints. Each keyed constraint counts
-	// the entity's outgoing relations of that type to targets matching the
-	// constraint's `where` filters, and flags a violation when the count
-	// falls outside [min, max]. Keys are sorted so violation order is
-	// stable across runs (Go map iteration is not).
+	out.checkRelations = len(rule.Relations) > 0
+	return out
+}
+
+func (s *Service) checkRelations(
+	ctx context.Context, graph Graph, e *entity.Entity, rule metamodel.ValidationRule, out entityResult,
+) entityResult {
 	for _, relType := range slices.Sorted(maps.Keys(rule.Relations)) {
-		detail, ok, err := s.checkRelationConstraint(ctx, e, relType, rule.Relations[relType])
+		detail, ok, err := s.checkRelationConstraint(ctx, graph, e, relType, rule.Relations[relType])
 		switch {
 		case errors.Is(err, errRelationsUnread):
 			return entityResult{unreadRelation: relType}
@@ -808,7 +854,7 @@ func (s *Service) checkEntityAgainstRule(
 // Counting is per EDGE of the judged row, not per distinct target. An outgoing
 // edge of another face does not count. See [Related] and [Graph].
 func (s *Service) checkRelationConstraint(
-	ctx context.Context,
+	ctx context.Context, graph Graph,
 	e *entity.Entity,
 	relType string,
 	c metamodel.RelationConstraint,
@@ -819,7 +865,7 @@ func (s *Service) checkRelationConstraint(
 	// A missing graph is a wiring error, not a reason to pass. Denying a
 	// read and satisfying a validation gate are opposite outcomes, so this
 	// reports instead (same reasoning as RR-X9NVHI's nil-reader denial).
-	if s.graph == nil {
+	if graph == nil {
 		return "", false, errors.New("no graph wired")
 	}
 
@@ -840,7 +886,7 @@ func (s *Service) checkRelationConstraint(
 	// bare `min:`/`max:` with no filters counts edges, and resolving each
 	// far end anyway would be a per-row lookup on a whole-graph scan.
 	resolveFar := len(whereFilters) > 0 || c.TargetType != ""
-	related, err := s.graph.RelatedEntities(ctx, e.Ref(), relType, dir, resolveFar)
+	related, err := graph.RelatedEntities(ctx, e.Ref(), relType, dir, resolveFar)
 	if err != nil {
 		slog.WarnContext(ctx, "validation: relations could not be read; the rule is not checked",
 			"relation", relType, "entity", e.ID, "err", err)

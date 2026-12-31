@@ -42,7 +42,7 @@ func (m *Manager) recordDeleteVersion(ctx context.Context, e *entity.Entity) {
 // caller-supplied field — so a version row cannot carry a forged principal.
 // Failure is logged, never propagated: versioning must not block a write.
 func recordVersion(ctx context.Context, m *Manager, rec store.VersionInput, e *entity.Entity) {
-	if m.deps.VersionRecorder == nil {
+	if m.deps.Observers.Versions == nil {
 		return
 	}
 	op := rec.Op
@@ -66,7 +66,7 @@ func recordVersion(ctx context.Context, m *Manager, rec store.VersionInput, e *e
 	rec.PrincipalUser, rec.PrincipalTool = p.User, p.Tool
 	rec.TriggeredBy = audit.TriggeredByFrom(ctx)
 	rec.Proposal = storeProposal(ctx)
-	if err := m.deps.VersionRecorder.RecordVersion(ctx, rec); err != nil {
+	if err := m.deps.Observers.Versions.RecordVersion(ctx, rec); err != nil {
 		slog.Error("version.record_failed", "op", op, "id", e.ID, "error", err)
 	}
 }
@@ -128,7 +128,7 @@ func (m *Manager) recordRelationVersion(
 	ctx context.Context, op store.VersionOp, r *entity.Relation, recordID int64,
 	prevFrom, prevTo, triggeredBy string,
 ) {
-	if m.deps.RelationVersionRecorder == nil {
+	if m.deps.Observers.RelationVersions == nil {
 		return
 	}
 	// PER-TAIL (TKT-JAROC3): the skip is gone. The tail travels on the record
@@ -168,7 +168,7 @@ func (m *Manager) recordRelationVersion(
 		Proposal:      storeProposal(ctx),
 		RecordID:      recordID,
 	}
-	if err := m.deps.RelationVersionRecorder.RecordRelationVersion(ctx, rec); err != nil {
+	if err := m.deps.Observers.RelationVersions.RecordRelationVersion(ctx, rec); err != nil {
 		slog.Error("relation_version.record_failed",
 			"op", op, "from", r.From, "type", r.Type, "to", r.To, "error", err)
 	}

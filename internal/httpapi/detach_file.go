@@ -27,8 +27,7 @@ const opDetachFile = "detach_file"
 // and deletes the bytes only when no other face references them. The
 // entitymanager records the property write, as for the delete route.
 //
-// A type of its own rather than App methods: App is at its plimsoll method
-// cap.
+// A type of its own rather than App methods, to keep App small.
 type fileDetacher struct {
 	a *App
 }

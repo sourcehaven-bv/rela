@@ -10,10 +10,10 @@ import "maps"
 func (c *Config) AppSection() AppConfig { return c.App }
 
 // AccountSection is the `account:` block. Nil: when the file has none.
-func (c *Config) AccountSection() *AccountConfig { return c.Account }
+func (p *PersonalConfig) AccountSection() *AccountConfig { return p.Account }
 
 // PaletteSection is the `palette:` block. Nil: when the file has none.
-func (c *Config) PaletteSection() *PaletteConfig { return c.Palette }
+func (b *Branding) PaletteSection() *PaletteConfig { return b.Palette }
 
 // UISection is the raw `ui.<name>:` block when name is the UI this build
 // links, whose validator checked it; zero otherwise.
@@ -56,9 +56,9 @@ func (c *Config) ViewEntityType(kind, id string) (string, bool) {
 
 // ActionKeys maps each action id to its keyboard key; an action without a
 // key maps to "".
-func (c *Config) ActionKeys() map[string]string {
-	out := make(map[string]string, len(c.Actions))
-	for id, a := range maps.All(c.Actions) {
+func (o *Operations) ActionKeys() map[string]string {
+	out := make(map[string]string, len(o.Actions))
+	for id, a := range maps.All(o.Actions) {
 		out[id] = a.Key
 	}
 	return out

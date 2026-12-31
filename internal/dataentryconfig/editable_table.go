@@ -187,6 +187,8 @@ func uneditableInCell(pd metamodel.PropertyDef) string {
 		return "is computed"
 	case pd.Rollup != nil:
 		return "is a roll-up"
+	case pd.Sequence != nil:
+		return "is a sequence, assigned on create"
 	case pd.Type == metamodel.PropertyTypeExternalRef:
 		return "is an external reference, written only by scripts and imports"
 	}

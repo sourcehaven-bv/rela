@@ -112,14 +112,16 @@ func newFacedFixture(t *testing.T) facedFixture {
 	}
 	st := memstore.New()
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:            st,
-		Meta:             meta,
-		Templater:        nopTemplater{},
-		Audit:            audit.Nop{},
-		ACL:              acl.NopACL{},
-		Transitions:      transitions.NoTransitions(),
-		FieldGate:        entitymanager.AllowAllFieldGate{},
-		CopyGuard:        allowCopies{},
+		Store:       st,
+		Meta:        meta,
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Copies: entitymanager.CopyDeps{
+			Guard: allowCopies{},
+		},
 		AttachmentLocker: lock.NewMemoryLocker(),
 		AnchorGuard:      entitymanager.NopAnchorGuard{},
 	})

@@ -167,6 +167,7 @@ Initialize a new rela project.
 ```bash
 rela init
 rela init -p /path/to/project
+rela init --template tasks
 ```
 
 Creates:
@@ -175,6 +176,42 @@ Creates:
 - `entities/` - Entity storage directory
 - `relations/` - Relation storage directory
 - `.rela/` - Cache directory (added to `.gitignore` if present)
+
+Choose a bundled schema with `--template`. The default is `architecture`. Use
+`tasks` for projects and tasks, `crm` for companies and contacts, `inventory`
+for locations and assets, `knowledge-base` for topics and articles, or `isms`
+for risks and controls. These starters define two linked types and a draft,
+active and archived lifecycle. They create no records. Choose `blank` for one
+editable item type. Existing projects are preserved.
+
+Each of these six alternatives to `architecture` includes `app.yaml` with
+forms and lists, a `START_HERE.md` guide and an isolated example. From the
+project directory run `rela doctor` and
+`rela test --require-tests tests/starter.test.lua`. The test leaves no
+records behind. Initialization stops if a starter file already exists.
+
+---
+
+### rela doctor
+
+Check the local configuration without opening the data store.
+
+```bash
+rela doctor
+rela doctor -o json
+```
+
+The report covers the schema and its expressions, app, access policy, workflows,
+scheduled mail, connections, subscriptions, remotes, imports and transform read
+paths. Doctor compiles schema transitions, flows, triggers and save hooks. It
+checks step actions and forms without executing them or reading stored entities.
+
+Each JSON entry has a `name`, a `status` of `ok`, `error` or `skipped`, and an
+optional `detail` with the diagnostic. Workflow warnings appear in `detail`
+without failing the check. An absent optional file is skipped.
+Fix schema and access policy errors first and rerun to evaluate dependent checks.
+A failed check exits with code 1. Use `rela validate --check all` for additional
+checks including stored data.
 
 ---
 
@@ -2140,8 +2177,56 @@ rela config blame app.yaml:navigation.0
 rela config blame entities.ticket
 ```
 
-All three accept `-o json`. A file that cannot be diffed, such as one that
-uses YAML anchors, is reported as a problem; it still loads as before.
+All three accept `-o json`. A file that cannot be diffed, such as one that uses
+YAML anchors, is reported as a problem; it still loads as before.
+
+### rela config references
+
+Find direct uses of a declared property across the loaded configuration.
+
+```bash
+rela config references task.status
+rela config references task.status -o json
+```
+
+Paths are sorted and use zero-based sequence indexes. The report checks list
+columns, sorts, groups, filters and controls, form and wizard fields, kanban
+columns, swimlanes, filters, controls, card fields and column summaries.
+It includes view section fields, columns and grouping, field grants, trigger
+inputs and the properties assigned or removed by a trigger's `set` output.
+
+The index also reads typed conditions on lists, boards, view traversal steps,
+queries and marks, detail actions, role grants and triggers. An expression
+that cannot be compiled or that uses a whole record appears in `unknown`.
+Only direct field reads count as confirmed dependencies.
+
+JSON includes the target, scope, paths and a `locations` map keyed by path.
+Lines and columns start at one in the configuration read by the command.
+Locations point to the scalar containing a condition or to a property key for
+a trigger assignment. A path can lack a location, for example when it came
+from a YAML alias or an in-memory migration.
+
+### rela config impact
+
+Inspect all declared properties of one type in a single pass through the
+configuration. The JSON `fields` array is sorted by property name. The scope
+and any unresolved conditions apply to the entire report.
+
+```bash
+rela config impact task -o json
+```
+
+### rela config unused
+
+List only properties without a confirmed reference in that same index.
+
+```bash
+rela config unused task
+```
+
+Treat this as a review list. Before removing a property, inspect any unresolved
+expressions, other trigger outputs, scripts, tests, schema rules, indirect
+references, stored data and external consumers.
 
 ### rela gc
 

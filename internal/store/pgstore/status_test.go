@@ -32,7 +32,7 @@ func TestStatusFreshSchema(t *testing.T) {
 	current, target, err := pgstore.Status(ctx, pool)
 	require.NoError(t, err)
 	require.Equal(t, 0, current, "un-migrated schema is version 0")
-	require.Equal(t, 63, target, "binary embeds migrations through 0063_changeset_ref_states.sql")
+	require.Equal(t, 64, target, "binary embeds migrations through 0064_sequence_counters.sql")
 }
 
 // TestStatusAfterMigrate verifies Status reports current==target once Migrate

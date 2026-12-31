@@ -3,7 +3,6 @@ package sqlitestore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,33 +37,22 @@ const (
 
 // SoftDelete implements [store.SoftDeleteProvider]. On a transaction view the
 // methods join that transaction.
-func (s *Store) SoftDelete() store.SoftDeleter { return softDeleter{s: s} }
+func (s *Store) SoftDelete() store.SoftDeleter { return softDeleter{s.session} }
 
-type softDeleter struct{ s *Store }
-
-// inTx runs fn on a transaction view, joining an open one.
-func (d softDeleter) inTx(ctx context.Context, fn func(*Store) error) error {
-	return d.s.Tx(ctx, func(tx store.Store) error {
-		view, ok := tx.(*Store)
-		if !ok { // unreachable: Tx always hands back our own view type
-			return errors.New("sqlitestore: unexpected transaction view type")
-		}
-		return fn(view)
-	})
-}
+type softDeleter struct{ *session }
 
 //archplan:sink=write
 func (d softDeleter) MarkDeleted(ctx context.Context, id, by string) (*store.DeleteResult, error) {
 	var result *store.DeleteResult
-	err := d.inTx(ctx, func(v *Store) error {
-		family, err := v.stateFamily(ctx, id)
+	err := d.inTx(ctx, func(ctx context.Context, v *session) error {
+		family, err := stateFamily(ctx, v.q(), id)
 		if err != nil {
 			return err
 		}
 		if len(family) == 0 {
 			return fmt.Errorf("sqlitestore: soft delete %s: %w", id, store.ErrNotFound)
 		}
-		incident, err := v.incidentRelations(ctx, id)
+		incident, err := incidentRelations(ctx, v.q(), id)
 		if err != nil {
 			return err
 		}
@@ -101,7 +89,7 @@ func (d softDeleter) MarkDeleted(ctx context.Context, id, by string) (*store.Del
 
 func (d softDeleter) Unmark(ctx context.Context, id string) (*store.DeleteResult, error) {
 	var result *store.DeleteResult
-	err := d.inTx(ctx, func(v *Store) error {
+	err := d.inTx(ctx, func(ctx context.Context, v *session) error {
 		family, err := markedFamily(ctx, v, id)
 		if err != nil {
 			return err
@@ -117,7 +105,7 @@ func (d softDeleter) Unmark(ctx context.Context, id string) (*store.DeleteResult
 			id, id, id, id); err != nil {
 			return fmt.Errorf("sqlitestore: restore %s: %w", id, err)
 		}
-		back, err := v.scanRelationKeys(ctx, `SELECT from_id, from_face, rel_type, to_id
+		back, err := scanRelationKeys(ctx, v.q(), `SELECT from_id, from_face, rel_type, to_id
 			FROM marked_relations WHERE owner_id = ? ORDER BY from_id, from_face, rel_type, to_id`, id)
 		if err != nil {
 			return err
@@ -168,7 +156,7 @@ func (d softDeleter) Unmark(ctx context.Context, id string) (*store.DeleteResult
 }
 
 func (d softDeleter) ListMarked(ctx context.Context) ([]store.MarkedEntity, error) {
-	rows, err := d.s.q().QueryContext(ctx, `SELECT deleted_at, deleted_by, `+entityColumns+`
+	rows, err := d.q().QueryContext(ctx, `SELECT deleted_at, deleted_by, `+entityColumns+`
 		FROM marked_entities ORDER BY deleted_at, id, face`)
 	if err != nil {
 		return nil, fmt.Errorf("sqlitestore: list marked: %w", err)
@@ -206,7 +194,7 @@ func (d softDeleter) MarkedFaces(ctx context.Context, ids []string) (map[string]
 			args[i] = id
 		}
 		in := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := d.s.q().QueryContext(ctx,
+		rows, err := d.q().QueryContext(ctx,
 			`SELECT id, face FROM marked_entities WHERE id IN (`+in+`) ORDER BY id, face`, args...)
 		if err != nil {
 			return nil, fmt.Errorf("sqlitestore: marked faces: %w", err)
@@ -233,7 +221,7 @@ func appendFaces(faces map[string][]entity.Face, rows *sql.Rows) error {
 
 func (d softDeleter) PurgeMarked(ctx context.Context, id string) (*store.DeleteResult, error) {
 	var result *store.DeleteResult
-	err := d.inTx(ctx, func(v *Store) error {
+	err := d.inTx(ctx, func(ctx context.Context, v *session) error {
 		family, err := markedFamily(ctx, v, id)
 		if err != nil {
 			return err
@@ -269,7 +257,7 @@ func (d softDeleter) PurgeMarked(ctx context.Context, id string) (*store.DeleteR
 }
 
 // markedFamily loads the marked faces of id, default face first.
-func markedFamily(ctx context.Context, s *Store, id string) ([]*entity.Entity, error) {
+func markedFamily(ctx context.Context, s *session, id string) ([]*entity.Entity, error) {
 	rows, err := s.q().QueryContext(ctx,
 		`SELECT `+entityColumns+` FROM marked_entities WHERE id = ? ORDER BY face`, id)
 	if err != nil {
@@ -292,7 +280,7 @@ func markedFamily(ctx context.Context, s *Store, id string) ([]*entity.Entity, e
 
 // markedIDTaken reports whether a marked entity holds id, case-folded.
 // except skips one id, for a rename that only changes casing.
-func markedIDTaken(ctx context.Context, s *Store, id, except string) (bool, error) {
+func markedIDTaken(ctx context.Context, s *session, id, except string) (bool, error) {
 	var n int
 	err := s.q().QueryRowContext(ctx, `SELECT count(*) FROM marked_entities
 		WHERE lower(id) = lower(?) AND lower(id) <> lower(?)`, id, except).Scan(&n)
@@ -301,7 +289,7 @@ func markedIDTaken(ctx context.Context, s *Store, id, except string) (bool, erro
 
 // revealedRelation returns the hidden edge k when ctx reveals one of its
 // endpoints (see [store.WithRevealed]).
-func revealedRelation(ctx context.Context, s *Store, k entity.RelationKey) (*entity.Relation, error) {
+func revealedRelation(ctx context.Context, s *session, k entity.RelationKey) (*entity.Relation, error) {
 	if !store.RevealedFor(ctx, k.From, k.To) {
 		return nil, sql.ErrNoRows
 	}
@@ -314,7 +302,7 @@ func revealedRelation(ctx context.Context, s *Store, k entity.RelationKey) (*ent
 
 // revealedRelations returns the hidden relations of the entities ctx reveals
 // that satisfy q, for ListRelations.
-func revealedRelations(ctx context.Context, s *Store, q store.RelationQuery) ([]*entity.Relation, error) {
+func revealedRelations(ctx context.Context, s *session, q store.RelationQuery) ([]*entity.Relation, error) {
 	if !store.Reveals(ctx, q.EntityID) {
 		return nil, nil
 	}
@@ -346,7 +334,7 @@ func revealedOwners(ctx context.Context) (placeholders string, args []any) {
 }
 
 // scanRelationRows runs a query selecting [relationColumns].
-func scanRelationRows(ctx context.Context, s *Store, query string, args ...any) ([]*entity.Relation, error) {
+func scanRelationRows(ctx context.Context, s *session, query string, args ...any) ([]*entity.Relation, error) {
 	rows, err := s.q().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("sqlitestore: scan relations: %w", err)
@@ -366,13 +354,13 @@ func scanRelationRows(ctx context.Context, s *Store, query string, args ...any) 
 	return out, nil
 }
 
-func emitEntities(s *Store, op store.EventOp, family []*entity.Entity) {
+func emitEntities(s *session, op store.EventOp, family []*entity.Entity) {
 	for _, e := range family {
 		s.emit(store.Event{Op: op, EntityID: e.ID, EntityType: e.Type, Face: e.Face})
 	}
 }
 
-func emitRelations(s *Store, op store.EventOp, rels []*entity.Relation) {
+func emitRelations(s *session, op store.EventOp, rels []*entity.Relation) {
 	for _, r := range rels {
 		s.emit(store.Event{Op: op, RelationType: r.Type, From: r.From, To: r.To, Face: r.FromFace})
 	}

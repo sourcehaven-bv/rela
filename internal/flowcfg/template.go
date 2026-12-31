@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/flow"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -140,16 +141,27 @@ func splitTemplate(s string) (parts []templatePart, reason string) {
 // placeholder, or a reference of another type, may write.
 var textTypes = []string{"string", "markdown", "text"}
 
-// compileTemplate compiles one output property value written to target,
+// templateCompiler compiles templates against the schema and the visible:
+// grants of acl.yaml. It returns a reason instead of reporting a problem.
+type templateCompiler struct {
+	meta   *metamodel.Metamodel
+	policy *acl.Policy
+}
+
+func (l *loader) templates() templateCompiler {
+	return templateCompiler{meta: l.meta, policy: l.policy}
+}
+
+// compile compiles one output property value written to target,
 // the property name. A literal must pass the property's validation.
 // Subject references resolve against subjectType. The returned reason is
 // non-empty when the value cannot be compiled.
-func (l *loader) compileTemplate(
+func (t templateCompiler) compile(
 	name string, value any, target metamodel.PropertyDef, subjectType string,
 ) (tpl Template, reason string) {
 	s, isString := value.(string)
 	if !isString || !strings.Contains(s, "{{") {
-		if err := metamodel.NewValidator(l.meta).ValidatePropertyValue(name, &target, value); err != nil {
+		if err := metamodel.NewValidator(t.meta).ValidatePropertyValue(name, &target, value); err != nil {
 			return Template{}, err.Error()
 		}
 		return Template{literal: value, isLit: true}, ""
@@ -163,12 +175,12 @@ func (l *loader) compileTemplate(
 		if p.ref == "" {
 			continue
 		}
-		refType, reason := l.refType(p.ref, subjectType)
+		refType, reason := t.refType(p.ref, subjectType)
 		if reason != "" {
 			return Template{}, reason
 		}
 		if whole && refType != "" && refType == target.Type {
-			if reason := sameValues(p.ref, l.subjectProp(p.ref, subjectType), target); reason != "" {
+			if reason := sameValues(p.ref, t.subjectProp(p.ref, subjectType), target); reason != "" {
 				return Template{}, reason
 			}
 			continue
@@ -186,7 +198,7 @@ func (l *loader) compileTemplate(
 // roll-up, or a subject property acl.yaml restricts. A roll-up is folded
 // per reader, so a run would copy an aggregate over rows its readers may
 // not see.
-func (l *loader) refType(ref, subjectType string) (typ, reason string) {
+func (t templateCompiler) refType(ref, subjectType string) (typ, reason string) {
 	switch ref {
 	case RefSubjectID, RefRunID:
 		return "", ""
@@ -200,7 +212,7 @@ func (l *loader) refType(ref, subjectType string) (typ, reason string) {
 		return "", fmt.Sprintf("names {{%s}}; a template may read subject.id, subject.<property>, run.id, now "+
 			"and today", ref)
 	}
-	def, _ := l.meta.GetEntityDef(subjectType)
+	def, _ := t.meta.GetEntityDef(subjectType)
 	pd, ok := def.Properties[name]
 	if !ok {
 		return "", fmt.Sprintf("names {{%s}}, but %s has no property %q", ref, subjectType, name)
@@ -208,7 +220,7 @@ func (l *loader) refType(ref, subjectType string) (typ, reason string) {
 	if pd.Rollup != nil {
 		return "", fmt.Sprintf("names {{%s}}, a roll-up; its value depends on who reads it", ref)
 	}
-	if l.policy != nil && l.policy.FieldRestricted(subjectType, name) {
+	if t.policy != nil && t.policy.FieldRestricted(subjectType, name) {
 		return "", fmt.Sprintf("names {{%s}}, which a visible: grant in acl.yaml restricts; the output would "+
 			"copy its value where its readers may not see it. A template may read it once every role's "+
 			"visible: block for %s lists it without a when: and no client baseline hides it", ref, subjectType)
@@ -218,12 +230,12 @@ func (l *loader) refType(ref, subjectType string) (typ, reason string) {
 
 // subjectProp returns the subject property ref names, or nil for any
 // other reference.
-func (l *loader) subjectProp(ref, subjectType string) *metamodel.PropertyDef {
+func (t templateCompiler) subjectProp(ref, subjectType string) *metamodel.PropertyDef {
 	name, ok := strings.CutPrefix(ref, refSubjectProp)
 	if !ok {
 		return nil
 	}
-	def, _ := l.meta.GetEntityDef(subjectType)
+	def, _ := t.meta.GetEntityDef(subjectType)
 	pd, ok := def.Properties[name]
 	if !ok {
 		return nil

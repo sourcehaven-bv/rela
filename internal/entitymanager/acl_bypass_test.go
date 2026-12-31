@@ -129,17 +129,19 @@ func TestManager_Elevated_DoesNotLeakIntoNestedCascade(t *testing.T) {
 		t.Fatalf("autocascade.New: %v", err)
 	}
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store:        cs,
-		Meta:         parseMeta(t),
-		Templater:    nopTemplater{},
-		Audit:        audit.Nop{},
-		ACL:          acl.ReadOnlyACL{}, // deny-all, so a gated write is refused
-		Transitions:  transitions.NoTransitions(),
-		FieldGate:    entitymanager.AllowAllFieldGate{},
-		Automations:  engine,
-		Cascade:      runner,
-		ScriptRunner: scripts,
-		AnchorGuard:  entitymanager.NopAnchorGuard{},
+		Store:       cs,
+		Meta:        parseMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.ReadOnlyACL{}, // deny-all, so a gated write is refused
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		Automation: entitymanager.AutomationDeps{
+			Engine:  engine,
+			Cascade: runner,
+			Scripts: scripts,
+		},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

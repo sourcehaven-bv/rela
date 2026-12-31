@@ -705,19 +705,23 @@ func watchPolicyServer(t *testing.T) (*mcpgo.ClientSession, store.Store) {
 	t.Cleanup(func() { _ = svc.Close() })
 	reads := svc.GatedReads()
 	deps := Deps{
-		Store:         reads.Reader,
-		Related:       RelatedReads{Conditions: reads.Conditions},
-		Meta:          meta,
-		Tracer:        reads.Tracer,
-		Searcher:      reads.Searcher,
-		Validator:     reads.Validator,
-		EntityManager: svc.EntityManager(),
-		Config:        svc.Config(),
-		Watcher:       nopWatcher{},
-		Watch:         WatchDeps{Changes: st, Rebind: reads.Rebind},
-		Attachments:   testAttachmentDeps(t, svc, meta),
-		World:         store.TrivialScope(),
-		Families:      store.TrivialScope(),
+		Reads: ReadDeps{
+			Store:     reads.Reader,
+			Related:   RelatedReads{Conditions: reads.Conditions},
+			Tracer:    reads.Tracer,
+			Searcher:  reads.Searcher,
+			Validator: reads.Validator,
+			World:     store.TrivialScope(),
+			Families:  store.TrivialScope(),
+		},
+		Meta: meta,
+		Writes: WriteDeps{
+			EntityManager: svc.EntityManager(),
+		},
+		Config:      svc.Config(),
+		Watcher:     nopWatcher{},
+		Watch:       WatchDeps{Changes: st, Rebind: reads.Rebind},
+		Attachments: testAttachmentDeps(t, svc, meta),
 	}
 	alice := principal.Principal{User: "alice", Tool: principal.ToolMCP}
 	srv, err := NewServer(deps, "test", WithPrincipal(alice))

@@ -42,6 +42,7 @@
 // steps do not answer the change it crosses. Neither can be recomputed from
 // the live schema once a later migration has run. Steps are declarative
 // (rename_property, map_values, convert, set_default, recompute_computed,
+// assign_sequence,
 // drop_*) with a Lua escape hatch that is a PURE TRANSFORM: the script returns
 // a patch, the runner applies it — Lua never holds a write handle, so no
 // entitymanager validation, automations, or state machines run mid-migration.

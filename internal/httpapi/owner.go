@@ -44,7 +44,7 @@ func newOwnerResolver(
 }
 
 // appOwners is the resolver for a request served by a. A function rather
-// than an App method: App is at its plimsoll method load line.
+// than an App method, to keep App small.
 func appOwners(a *App) ownerResolver {
 	return newOwnerResolver(a.Meta(), a.Services().Store, a.visibleReader, appRedactor(a))
 }

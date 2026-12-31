@@ -67,7 +67,7 @@ func TestMCPServices_ReloadedTypeIsStoredInItsDirectory(t *testing.T) {
 	_, err = svc.current().Store().GetEntity(ctx, entity.Ref{ID: "RSK-9"})
 	require.NoError(t, err, "a file in the new type's directory must join the index on reload")
 
-	res, err := deps.EntityManager.CreateEntity(ctx,
+	res, err := deps.Writes.EntityManager.CreateEntity(ctx,
 		&entity.Entity{Type: "risk", Properties: map[string]any{"title": "Supplier outage"}},
 		entity.CreateOptions{})
 	require.NoError(t, err)

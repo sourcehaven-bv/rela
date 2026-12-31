@@ -141,7 +141,9 @@ func TestCheckTenantMode_EveryCommandIsGated(t *testing.T) {
 	walk(parser.Model.Node)
 
 	assert.Equal(t, map[string]bool{
+		"package": true,
 		"version": true, "init": true, "completion": true, "apps": true, "migrate": true, "validate": true,
+		"doctor": true,
 	}, free, "only these commands may run in tenant mode without a tenant; "+
 		"a command that reads or writes data must be gated")
 	for name := range tenantFreeCommands {

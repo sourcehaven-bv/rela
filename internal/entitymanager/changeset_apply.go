@@ -235,8 +235,8 @@ func (c *Changesets) applyOnce(ctx context.Context, m *Manager, req ApplyRequest
 // decides each permission once.
 func newApplyRun(m *Manager, req ApplyRequest) *applyRun {
 	deps := m.deps
-	if deps.TransitionGuard != nil {
-		deps.TransitionGuard = &judgedGuard{inner: deps.TransitionGuard, held: map[[2]string]bool{}}
+	if deps.TransitionChecks.Guard != nil {
+		deps.TransitionChecks.Guard = &judgedGuard{inner: deps.TransitionChecks.Guard, held: map[[2]string]bool{}}
 	}
 	return &applyRun{
 		m: &Manager{deps: deps, fieldGate: m.fieldGate}, req: req,

@@ -71,19 +71,23 @@ func facedGatedServer(t *testing.T, read []string, extra ...*entity.Entity) (*Se
 	reads := svc.GatedReads()
 	srv := &Server{logger: slog.New(slog.DiscardHandler)}
 	setDeps(srv, Deps{
-		Store:         reads.Reader,
-		Related:       RelatedReads{Conditions: reads.Conditions},
-		Meta:          meta,
-		Tracer:        reads.Tracer,
-		Searcher:      reads.Searcher,
-		Validator:     reads.Validator,
-		EntityManager: svc.EntityManager(),
-		Config:        svc.Config(),
-		Lua:           LuaDeps{WriteDeps: lua.WriteDeps{ReadDeps: reads.LuaReads, EntityManager: svc.EntityManager()}, ProjectRoot: t.TempDir()},
-		Watcher:       nopWatcher{},
-		Attachments:   testAttachmentDeps(t, svc, meta),
-		World:         store.TrivialScope(),
-		Families:      store.TrivialScope(),
+		Reads: ReadDeps{
+			Store:     reads.Reader,
+			Related:   RelatedReads{Conditions: reads.Conditions},
+			Tracer:    reads.Tracer,
+			Searcher:  reads.Searcher,
+			Validator: reads.Validator,
+			World:     store.TrivialScope(),
+			Families:  store.TrivialScope(),
+		},
+		Meta: meta,
+		Writes: WriteDeps{
+			EntityManager: svc.EntityManager(),
+		},
+		Config:      svc.Config(),
+		Lua:         LuaDeps{WriteDeps: lua.WriteDeps{ReadDeps: reads.LuaReads, EntityManager: svc.EntityManager()}, ProjectRoot: t.TempDir()},
+		Watcher:     nopWatcher{},
+		Attachments: testAttachmentDeps(t, svc, meta),
 	})
 	return srv, acltest.Bind(principal.With(ctx, principal.Principal{User: "alice", Tool: principal.ToolMCP}), t, d)
 }
@@ -351,8 +355,7 @@ func TestAnalyzeProperties_SkipsHiddenFields(t *testing.T) {
 	t.Cleanup(func() { _ = svc.Close() })
 	reads := svc.GatedReads()
 	s := &Server{logger: slog.New(slog.DiscardHandler)}
-	setDeps(s, Deps{Store: reads.Reader, Meta: meta, Validator: reads.Validator,
-		World: store.TrivialScope(), Families: store.TrivialScope()})
+	setDeps(s, Deps{Reads: ReadDeps{Store: reads.Reader, Validator: reads.Validator, World: store.TrivialScope(), Families: store.TrivialScope()}, Meta: meta})
 	ctx = acltest.Bind(principal.With(ctx, principal.Principal{User: "alice", Tool: principal.ToolMCP}), t, d)
 
 	res, err := s.handleAnalyze(ctx, makeToolRequest(map[string]any{"check": checkProperties}))

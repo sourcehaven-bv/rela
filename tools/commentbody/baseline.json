@@ -365,7 +365,7 @@
   "internal/entitymanager/errors.go": 1,
   "internal/entitymanager/joinedreplace.go": 1,
   "internal/entitymanager/linked.go": 7,
-  "internal/entitymanager/manager.go": 100,
+  "internal/entitymanager/manager.go": 9,
   "internal/entitymanager/manager_order.go": 3,
   "internal/entitymanager/order.go": 2,
   "internal/entitymanager/owning.go": 10,

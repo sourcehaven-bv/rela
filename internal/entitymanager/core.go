@@ -141,6 +141,9 @@ func createCore(
 			opts.mintSpread = min(1<<attempt, maxMintSpread)
 			continue
 		}
+		if isSequenceConflict(deps.Meta, entityType, err) && attempt < idMintAttempts {
+			continue
+		}
 		return e, warnings, err
 	}
 }
@@ -197,15 +200,23 @@ func createCoreOnce(
 	if watchesCreate(deps, e.Type) {
 		txCheck = func(context.Context) error { return nil }
 	}
-	err = writeChecked(ctx, deps, e, "", txCheck, func(ctx context.Context, st store.Store) error {
+	renumbered, err := writeNumbered(ctx, deps, e, txCheck, func(
+		ctx context.Context, st store.Store, numbers assignedSequences,
+	) error {
 		if cErr := st.CreateEntity(ctx, e); cErr != nil {
 			return cErr
+		}
+		if nErr := numbers.advance(ctx, st); nErr != nil {
+			return nErr
 		}
 		if rErr := opts.record(ctx, st, e); rErr != nil {
 			return rErr
 		}
 		return runCreateHook(ctx, deps, st, e)
 	})
+	if renumbered != nil {
+		warnings = *renumbered
+	}
 	if isCreateHookError(err) {
 		return e, warnings, err
 	}

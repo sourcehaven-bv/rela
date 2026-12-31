@@ -314,3 +314,28 @@ func TestRelatedEntities_GateFaultIsAnError(t *testing.T) {
 		t.Fatalf("err = %v, want the gate fault", err)
 	}
 }
+
+type failedHeaders struct{ validationgraph.Reader }
+
+func (failedHeaders) ResolveIDsStrict(context.Context, []string) (map[string]store.EntityHeader, error) {
+	return nil, errGate
+}
+func TestRuleGraphStrictFaults(t *testing.T) {
+	st := memstore.New()
+	_, err := st.CreateRelation(t.Context(), entity.RelationKey{From: "A", Type: "link", To: "B"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := visibility.Unrestricted(st).WithWorld(visibility.WorldOf(store.TrivialScope()))
+	for _, r := range []validationgraph.Reader{failedHeaders{reader}, failedHeaders{faultingReader{}}} {
+		g, err := validationgraph.New(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch := g.ForCandidates([]*entity.Entity{{ID: "A"}, {ID: "B"}})
+		_, err = batch.RelatedEntities(t.Context(), entity.Ref{ID: "A"}, "link", validation.DirectionOutgoing, true)
+		if !errors.Is(err, errGate) {
+			t.Fatalf("expected strict gate error, got %v", err)
+		}
+	}
+}

@@ -1298,8 +1298,34 @@ Each entry in `relations:` configures a relation picker:
 | `help`         | string | Help text shown below the picker (Markdown; see [Help texts](#help-texts)) |
 | `hint`         | string | Longer help behind an info button next to the label (Markdown) |
 | `required`     | bool   | At least one relation must be selected                         |
+| `default`      | string | Entity that a new item starts with: an entity id, or `$user` (see below) |
 | `widget`       | string | `"select"`, `"multi-select"`, `"cards"`, or `"search"` (auto-detected) |
 | `properties`   | list   | Editable properties on the relation (only with `cards` widget) |
+
+**Default:** `default: $user` starts a new item with a link to the signed-in
+user's entity. An entity id starts it with that entity. The user can change or
+remove the link before saving.
+
+```yaml
+relations:
+  - relation: has_owner
+    default: $user
+```
+
+`$user` needs `user_entity_type` in `acl.yaml`. Without it the field starts
+empty. The field also starts empty when:
+
+- the user has no entity;
+- the entity does not exist, or the user may not read it;
+- the entity's type does not fit the field;
+- the default could not be looked up. The form then shows a warning.
+
+A value from a template, from a list's `assign` or from the link that opened the
+form wins over the default. Editing an existing item never applies the default,
+and saving checks the user's rights as always.
+
+Loading fails when an incoming relation has a default, when two fields of a form
+set one for the same relation, or when the id names a face.
 
 **Relation widget types:**
 
@@ -2884,8 +2910,10 @@ Rules:
   fail-closed on — and let a config typo hide for months.
 - An ordered filter (`lt`, `lte`, `gt`, `gte`) on a `date` in the default
   format reads only a stored day, `YYYY-MM-DD`. A row whose date holds a
-  timestamp, such as `2026-01-15T10:00`, never matches it; the
-  `canonicalize_dates` migration step rewrites such values. A bound that is a
+  timestamp, such as `2026-01-15T10:00:00Z`, never matches it; the
+  `canonicalize_dates` migration step rewrites such values. The step leaves a
+  value it cannot read as a date, such as `2026-01-15T10:00` without seconds,
+  as it is and reports it in a note. A bound that is a
   day, such as `2026-01-15` or `$today`, lets the store apply the filter in
   its query and page the list itself, unless something else in the request
   needs the slower path (a search text, a page scope, or a condition the
@@ -3901,6 +3929,34 @@ A relation field is valid only in a `source: entry` section with
 `display: properties`. The relation must start at the entry type, or end at
 it with `direction: incoming`. Set `property` or `relation`, not both.
 `widget` does not apply. Entities the reader may not read are left out.
+
+### Related properties in a view table
+
+In a table section with one row type, use an outgoing relation and a property
+name separated by a dot. For example, each task can display the name of its
+project without copying it into the task.
+
+```yaml
+sections:
+  - source: tasks
+    display: table
+    columns:
+      - property: title
+      - property: belongs-to.name
+        label: Project
+```
+
+Follow several steps with `belongs-to.customer.name` to show the name of
+the project's customer. Every relation in the path must be outgoing, declare
+`max_outgoing: 1` and have exactly one target type. The final type must
+declare the property. At each step a local property matching the remaining
+dotted name takes precedence. If both a bare and a namespaced outgoing
+relation match the same prefix, the configuration is ambiguous and rejected.
+
+The cell is empty when a step is missing, any intermediate or final row is
+unreadable, or the property is hidden. Each step reads a batch of visible
+targets. Use this syntax for read-only `columns` on a flat view table.
+Sorting, filtering, editing and nested tables are unsupported.
 
 ### Per-type fields and columns
 
@@ -8715,25 +8771,60 @@ exist, or a relation that does not start at the item type.
 
 ### Quick entry (`ui.deck.quick_entry`)
 
-`ui.deck.quick_entry` opens one create form from anywhere. Use it to capture
-a new item without leaving what you are doing.
+`ui.deck.quick_entry` lets users create items from anywhere with one line of
+text. Name one or more targets. Each target is a create form with a prefix:
 
 ```yaml
 ui:
   deck:
     quick_entry:
-      form: todo-form            # a create form
-      list: inbox                # optional: the list whose assign fills the form
+      targets:
+        - prefix: task             # letters, digits, - and _; case does not count
+          form: create_task_quick  # a create form
+          list: inbox              # optional: the list whose assign fills the form
+        - prefix: idea
+          form: create_idea_quick
       shortcut: CmdOrCtrl+Shift+Space   # optional, desktop app only
 ```
 
-- In the browser, press `q` on any page, or open `/quick`. After a save the
-  form shows a message and opens empty again.
+A project with one target can also put `form:` and `list:` directly under
+`quick_entry:`, without `targets:`. That target has no prefix, so use `q`,
+`/quick` or its "New" entry.
+
+- In the command palette (`Cmd+K` or `Ctrl+K`), `task: buy milk` and Enter
+  create a task named "buy milk". Shift+Enter opens the filled form instead.
+- Press `q`, or open `/quick`, to start directly in create mode. `q` does
+  nothing while a text field has the focus or a dialog is open. Text without a
+  prefix goes to the first target the user may create. The arrow keys choose
+  another.
 - In the desktop app, the shortcut works even when another application is in
-  front. It opens a small window on the active project. The window closes
-  after a save. Pressing the shortcut again brings an open window to the
-  front. When you switch projects, the shortcut moves to the new project and
-  an open window closes.
+  front. It opens a small window on the active project, in create mode, for all
+  targets. The window closes after a save, unless there is a warning to read.
+  Pressing the shortcut again brings an open window to the front. When you
+  switch projects, the shortcut moves to the new project and an open window
+  closes.
+
+The text goes to the title property of the type, or else to the first plain text
+field of the form. Enter opens the form instead of saving when:
+
+- no text was typed;
+- a required field is still empty, or the user must type the id;
+- the defaults cannot be loaded, or a relation default gives nothing;
+- the server refuses the item.
+
+A user without an entity is the exception to a default that gives nothing. The
+item is then saved with that relation empty, and a message names the field.
+
+A target is not shown when the user may not create its type, or when the
+workspace is read-only.
+
+The palette also offers a "New" entry per target, which opens the form. While
+the user types, it finds matching lists and pages from their sidebar, and the
+`toolbar_actions` of those lists that they may run.
+
+Loading fails when `targets:` is empty or stands next to `form:` or `list:`,
+when a prefix is missing, invalid or used twice, or when a form or list does not
+exist.
 
 When `list:` is set, the form is filled in with that list's `assign`, so a new
 item lands in the list. The list must have an `assign` block and the same
@@ -9367,6 +9458,28 @@ to another entity is dropped.
 **From an MCP client.** `run_action` returns the proposal as
 `{proposal: {entity, set, relate, create}}`. Apply the changes you accept with
 `update_entity`, `create_entity` and `create_relation`.
+
+#### Queueing proposals (`apply: queue`)
+
+Set `apply: queue` inside `llm:` to submit field changes (`outputs.set`),
+links to existing records (`outputs.relate`) or linked new records
+(`outputs.create`) for later review. The action returns a changeset ID and
+leaves the live graph untouched. The default `apply: propose` still opens
+the interactive review dialog.
+
+The server checks the proposal store and the caller's queue capacity
+before calling the provider. A linked record needs two operations in the
+same changeset, one to create it and one to add the link. Both require
+permission. Queued creation requires generated IDs and a single-record
+action. A planning failure discards the entire submission, including
+earlier field changes. Batch runs skip ineligible rows and report the number
+skipped. An invalid reply for any included row fails the batch.
+
+The caller can list their own submissions at
+`GET /api/v1/_changesets/llm` and inspect operation metadata at
+`GET /api/v1/_changesets/llm/{id}`. These routes omit property values.
+This experimental queue stores proposals. It does not apply them automatically.
+Submitted changes count against proposal limits until they expire.
 
 #### Applying without review (`apply: auto`)
 

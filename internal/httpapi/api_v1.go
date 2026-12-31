@@ -99,6 +99,7 @@ func toV1PropertyDef(meta *metamodel.Metamodel, propDef metamodel.PropertyDef) v
 		Max:         propDef.Max,
 		Scale:       propDef.Scale,
 		System:      propDef.System,
+		IsSequence:  propDef.Sequence != nil,
 	}
 	if r := propDef.Rows; r != nil {
 		pd.Rows = &v1.RowsDef{Max: r.Max, Fields: make(map[string]v1.PropertyDef, len(r.Fields))}
@@ -196,6 +197,9 @@ func (a *App) registerAPIV1Routes(mux *http.ServeMux) {
 		a.changesets.handleV1Changesets(w, r)
 	})
 	mux.HandleFunc(changesetsPath+"/", func(w http.ResponseWriter, r *http.Request) {
+		if a.serveCloseChangeset(w, r) {
+			return
+		}
 		a.changesets.handleV1Changesets(w, r)
 	})
 	mux.HandleFunc(inboxPath, func(w http.ResponseWriter, r *http.Request) {
@@ -1394,7 +1398,7 @@ func (a *App) handleV1Documents(w http.ResponseWriter, r *http.Request) {
 // resolveAnchoredDocument about why the cache must not move into it.
 //
 // A plain function taking *App for the same reason handleV1StandaloneDocument
-// is one: App sits on its plimsoll load line.
+// is one: to keep App small.
 func handleV1AnchoredDocument(a *App, w http.ResponseWriter, r *http.Request, docName, entityID string) {
 	resolved, ok := resolveAnchoredDocument(a, w, r, docName, entityID)
 	if !ok {

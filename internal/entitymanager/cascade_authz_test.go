@@ -66,11 +66,13 @@ func cascadeManagerWith(t *testing.T, st store.Store, guard entitymanager.Anchor
 		ACL:         d,
 		Transitions: transitions.NoTransitions(),
 		FieldGate:   entitymanager.AllowAllFieldGate{},
-		// Not a copy test: opt out of the copy read gates explicitly, which is
-		// what New requires of a policy-backed Deps (#1437).
-		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
-		CopyVisibility: allowAllCopyVisibility(t, st),
-		AnchorGuard:    guard,
+		Copies: entitymanager.CopyDeps{
+			// Not a copy test: opt out of the copy read gates explicitly, which is
+			// what New requires of a policy-backed Deps (#1437).
+			ReadGate:   entitymanager.AllowAllCopyReadGate{},
+			Visibility: allowAllCopyVisibility(t, st),
+		},
+		AnchorGuard: guard,
 	})
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)

@@ -25,7 +25,7 @@ import (
 // COALESCE, not GREATEST-of-two-subqueries: an empty table yields NULL, and
 // GREATEST(NULL, 5) is NULL in PostgreSQL — which would silently report 0 for a
 // type whose entities all still exist but which has never had a deletion.
-func (s *Store) EntityTypeWatermark(ctx context.Context, entityType string) (int64, error) {
+func (s entityReader) EntityTypeWatermark(ctx context.Context, entityType string) (int64, error) {
 	const q = `
 		SELECT COALESCE(MAX(seq), 0) FROM (
 			SELECT seq FROM entities  WHERE type = $1

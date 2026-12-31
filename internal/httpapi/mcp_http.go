@@ -76,8 +76,7 @@ type MCPHandlerFactory func(host MCPHost) (http.Handler, error)
 
 // MCPHost is what the App lends the remote MCP server so its attachment tools
 // apply the same upload policy as the web path (TKT-R6U15C). Passed to the
-// factory rather than exposed as App methods, since App is over its method
-// load line.
+// factory rather than exposed as App methods, to keep App small.
 type MCPHost struct {
 	// AttachmentPolicy returns the current metamodel and the effective
 	// per-attachment byte limit, from ONE schema snapshot. It is a function,
@@ -258,8 +257,7 @@ func (a *App) SetRemoteMCP(factory MCPHandlerFactory) error {
 // (absent, not 403).
 //
 // A plain function rather than a method on App: it needs one handler, not the
-// aggregate, and App is already over its god-object load line
-// (TKT-N0IKN9). Taking the dependency as a parameter keeps it off the count.
+// aggregate.
 func registerMCPRoute(mux *http.ServeMux, h http.Handler) {
 	if h == nil {
 		return

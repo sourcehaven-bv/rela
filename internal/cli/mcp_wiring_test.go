@@ -101,12 +101,12 @@ func TestNewMCPServices_Succeeds(t *testing.T) {
 	t.Cleanup(func() { _ = svc.Close() })
 
 	deps := svc.Deps()
-	assert.NotNil(t, deps.Store)
+	assert.NotNil(t, deps.Reads.Store)
 	assert.NotNil(t, deps.Meta)
-	assert.NotNil(t, deps.Tracer)
-	assert.NotNil(t, deps.Searcher)
-	assert.NotNil(t, deps.Validator)
-	assert.NotNil(t, deps.EntityManager)
+	assert.NotNil(t, deps.Reads.Tracer)
+	assert.NotNil(t, deps.Reads.Searcher)
+	assert.NotNil(t, deps.Reads.Validator)
+	assert.NotNil(t, deps.Writes.EntityManager)
 	assert.NotNil(t, deps.Config)
 	assert.NotNil(t, deps.Lua.Cache)
 	assert.NotNil(t, deps.Watcher)
@@ -130,7 +130,7 @@ func TestNewMCPServices_WritesReachSearchIndex(t *testing.T) {
 	}))
 
 	hits := make([]string, 0, 1)
-	for hit, hitErr := range deps.Searcher.Search(ctx, search.Query{Text: "Synchronous", World: store.TrivialScope()}) {
+	for hit, hitErr := range deps.Reads.Searcher.Search(ctx, search.Query{Text: "Synchronous", World: store.TrivialScope()}) {
 		require.NoError(t, hitErr)
 		hits = append(hits, hit.ID)
 	}
@@ -257,7 +257,7 @@ func TestMCPServices_ReloadPicksUpNewType(t *testing.T) {
 
 	// The write path must move too — it holds its own metamodel, so a reload
 	// that refreshed only Deps.Meta would leave creates failing on the new type.
-	_, err = deps.EntityManager.CreateEntity(context.Background(),
+	_, err = deps.Writes.EntityManager.CreateEntity(context.Background(),
 		&entity.Entity{Type: "risk", Properties: map[string]any{"title": "Supplier outage"}},
 		entity.CreateOptions{})
 	assert.NoError(t, err, "entitymanager should accept the newly declared type after reload")
@@ -293,7 +293,7 @@ func TestMCPServices_ReloadReusesStoreAndSearcher(t *testing.T) {
 
 	// And the search index is the same one, still holding the pre-reload write.
 	hits := make([]string, 0, 1)
-	for hit, hitErr := range deps.Searcher.Search(ctx, search.Query{Text: "Written", World: store.TrivialScope()}) {
+	for hit, hitErr := range deps.Reads.Searcher.Search(ctx, search.Query{Text: "Written", World: store.TrivialScope()}) {
 		require.NoError(t, hitErr)
 		hits = append(hits, hit.ID)
 	}
@@ -348,7 +348,7 @@ func TestMCPServices_ReloadRejectedKeepsPrevious(t *testing.T) {
 	assert.Same(t, good, svc.svc, "a rejected bundle must leave the previous services current")
 
 	// The previous assembly still serves: its job queue and workers run.
-	_, err = svc.Deps().EntityManager.CreateEntity(context.Background(),
+	_, err = svc.Deps().Writes.EntityManager.CreateEntity(context.Background(),
 		&entity.Entity{Type: "item", Properties: map[string]any{"title": "after a rejected reload"}},
 		entity.CreateOptions{})
 	assert.NoError(t, err, "the previous services must still accept writes")

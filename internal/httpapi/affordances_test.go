@@ -781,7 +781,7 @@ func TestRedactedPropertyNames_MatchesStrippedProperties(t *testing.T) {
 		Type:       "ticket",
 		Properties: map[string]any{"title": "T", "priority": "high"},
 	}
-	result := v1.Entity{Properties: map[string]any{"title": "T", "priority": "high"}}
+	result := v1.Entity{EntityData: v1.EntityData{Properties: map[string]any{"title": "T", "priority": "high"}}}
 	svc.stripHiddenProperties(context.Background(), e, &result)
 
 	stripped := svc.hiddenProperties(context.Background(), e)

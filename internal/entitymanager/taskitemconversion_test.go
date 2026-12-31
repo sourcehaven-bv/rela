@@ -225,7 +225,7 @@ func newTaskItemFixture(t *testing.T, opts taskItemOptions) taskItemFixture {
 	deps := entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.NewMemory(), ACL: gate,
 		Transitions: transitions, FieldGate: fields,
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: visibility,
+		Copies:      entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: visibility},
 		AnchorGuard: entitymanager.NopAnchorGuard{}, ValidationMode: opts.mode,
 	}
 	auditor := deps.Audit.(*audit.Memory)
@@ -233,7 +233,7 @@ func newTaskItemFixture(t *testing.T, opts taskItemOptions) taskItemFixture {
 		engine := triggers.NewEngine(opts.autos)
 		runner, rErr := autocascade.New(autocascade.Deps{Engine: engine})
 		require.NoError(t, rErr)
-		deps.Automations, deps.Cascade = engine, runner
+		deps.Automation.Engine, deps.Automation.Cascade = engine, runner
 	}
 	mgr, err := entitymanager.New(deps)
 	require.NoError(t, err)
@@ -675,7 +675,7 @@ task_item_conversions:
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: audit.Nop{}, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, st),
+		Copies:      entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: allowAllCopyVisibility(t, st)},
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	require.NoError(t, err)

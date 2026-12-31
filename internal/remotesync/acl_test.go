@@ -56,7 +56,7 @@ func aclTarget(t *testing.T, policy string) (*target, *audit.Memory, context.Con
 	tg.mgr, err = entitymanager.New(entitymanager.Deps{
 		Store: tg.st, Meta: tg.meta, Templater: nopTemplater{}, Audit: sink, ACL: d,
 		Transitions: transitions.NoTransitions(), FieldGate: entitymanager.AllowAllFieldGate{},
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: copyVis,
+		Copies:           entitymanager.CopyDeps{ReadGate: entitymanager.AllowAllCopyReadGate{}, Visibility: copyVis},
 		AttachmentLocker: lock.NewMemoryLocker(), AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	if err != nil {
