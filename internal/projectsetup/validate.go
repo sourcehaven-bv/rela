@@ -31,6 +31,13 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 )
 
+// SchedulerBlocks records which checks stopped before reaching their input.
+// Errors in independent checks leave both fields false.
+type SchedulerBlocks struct {
+	SchedulesBlockedByMail          bool
+	SubscriptionsBlockedBySchedules bool
+}
+
 // ValidateResult contains the outcome of validating project configuration.
 type ValidateResult struct {
 	ProjectRoot          string
@@ -43,6 +50,7 @@ type ValidateResult struct {
 	MailTemplatesError   error
 	MailTemplatesPresent bool
 	SchedulesError       error
+	SchedulerBlocks      SchedulerBlocks
 	// ConnectionsError is why connections.yaml does not parse or validate.
 	// Nil when the file is valid or absent.
 	ConnectionsError error
@@ -116,10 +124,12 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 			result.DataEntryValid = true
 		}
 	}
-	result.MailTemplatesError, result.SchedulesError = validateScheduledMail(proj.Root, mm, fs)
+	result.SchedulerBlocks.SchedulesBlockedByMail, result.MailTemplatesError, result.SchedulesError =
+		validateScheduledMail(proj.Root, mm, fs)
 	result.MailTemplatesPresent, _ = fileExists(filepath.Join(proj.Root, mailtemplate.ConfigFile), fs)
 	result.ConnectionsError = validateConnections(proj.Root, fs)
-	result.SubscriptionsError = validateSubscriptions(ctx, proj.Root, mm, fs)
+	result.SchedulerBlocks.SubscriptionsBlockedBySchedules, result.SubscriptionsError =
+		validateSubscriptions(ctx, proj.Root, mm, fs)
 	result.RemotesError = validateRemotes(ctx, proj.Root, mm, fs)
 	result.ImportsError = validateImports(ctx, proj.Root, mm, fs)
 	result.TransformsError = validateTransformReadPaths(proj.Root, result.Metamodel)
@@ -184,15 +194,17 @@ func validateConnections(root string, fs storage.FS) error {
 // against (the schema error is reported on its own). An invalid
 // schedules.yaml stops the loader before it reaches subscriptions; that error
 // is reported as SchedulesError.
-func validateSubscriptions(ctx context.Context, root string, mm *metamodel.Metamodel, fs storage.FS) error {
+func validateSubscriptions(
+	ctx context.Context, root string, mm *metamodel.Metamodel, fs storage.FS,
+) (blocked bool, problem error) {
 	if exists, _ := fileExists(filepath.Join(root, subscription.FileName), fs); !exists || mm == nil {
-		return nil
+		return false, nil
 	}
-	_, err := scheduler.LoadConfig(ctx, config.NewFSLoader(fs, root), mm)
+	cfg, err := scheduler.LoadConfig(ctx, config.NewFSLoader(fs, root), mm)
 	if errors.Is(err, scheduler.ErrSubscriptions) {
-		return err
+		return false, err
 	}
-	return nil
+	return cfg == nil && err != nil, nil
 }
 
 // validateRemotes checks remotes.yaml with the scheduler's own remote loader. It
@@ -242,38 +254,40 @@ func validateImports(ctx context.Context, root string, mm *metamodel.Metamodel, 
 	return errors.Join(errs...)
 }
 
-func validateScheduledMail(root string, mm *metamodel.Metamodel, fs storage.FS) (mailErr, schedulesErr error) {
+func validateScheduledMail(
+	root string, mm *metamodel.Metamodel, fs storage.FS,
+) (blocked bool, mailErr, schedulesErr error) {
 	if mm == nil {
-		return nil, nil
+		return false, nil, nil
 	}
 	var templates *mailtemplate.Config
 	mailPath := filepath.Join(root, mailtemplate.ConfigFile)
 	if exists, _ := fileExists(mailPath, fs); exists {
 		data, err := fs.ReadFile(mailPath)
 		if err != nil {
-			return err, nil
+			return true, err, nil
 		}
 		templates, mailErr = mailtemplate.Parse(data, mm)
 	}
 	schedulePath := filepath.Join(root, scheduler.ConfigFile)
 	if exists, _ := fileExists(schedulePath, fs); !exists {
-		return mailErr, nil
+		return false, mailErr, nil
 	}
 	data, err := fs.ReadFile(schedulePath)
 	if err != nil {
-		return mailErr, err
+		return false, mailErr, err
 	}
 	schedules, err := scheduler.ParseConfig(data)
 	if err != nil {
-		return mailErr, err
+		return false, mailErr, err
 	}
 	if err := schedules.ValidateMetamodel(mm); err != nil {
-		return mailErr, err
+		return false, mailErr, err
 	}
 	if templates == nil {
 		templates = &mailtemplate.Config{}
 	}
-	return mailErr, validateTemplateReferences(schedules, templates, mm)
+	return false, mailErr, validateTemplateReferences(schedules, templates, mm)
 }
 
 func validateTemplateReferences(

@@ -22,6 +22,8 @@ func TestDoctorStarters(t *testing.T) {
 			require.NoError(t, err)
 			for _, check := range configurationHealth(t.Context(), report) {
 				require.NotEqual(t, "error", check.Status, check)
+				require.Empty(t, check.Hint)
+				require.Empty(t, check.BlockedBy)
 			}
 			_, err = projectsetup.InitializeStarter(dir, "tasks")
 			require.ErrorContains(t, err, "already initialized")
@@ -55,9 +57,23 @@ func TestDoctorCLI(t *testing.T) {
 				found = true
 				require.Equal(t, "error", check.Status)
 				require.NotEmpty(t, check.Detail)
+				require.Contains(t, check.Hint, file+".yaml")
 			}
 		}
 		require.True(t, found)
+		stdout, stderr, code = runCLIProcess(t, env, "doctor", "--quiet")
+		require.Equal(t, 1, code, stderr)
+		require.Contains(t, stdout, "Check ")
+		require.Contains(t, stdout, file+".yaml")
+		require.NotContains(t, stdout, "skipped")
+		if file == "schema" {
+			stdout, stderr, code = runCLIProcess(t, env, "doctor")
+			require.Equal(t, 1, code, stderr)
+			require.Contains(t, stdout, "Fix schema first and rerun rela doctor.")
+		}
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, "broken: [", string(data))
 		require.NoError(t, os.Remove(path))
 	}
 }
@@ -72,7 +88,7 @@ func TestDoctorBlockedSubscriptions(t *testing.T) {
 	report, err := projectsetup.Validate(t.Context(), dir)
 	require.NoError(t, err)
 	require.Error(t, report.SchedulesError)
-	require.Contains(t, configurationHealth(t.Context(), report), healthCheck{Name: "subscriptions", Status: "skipped"})
+	require.Contains(t, configurationHealth(t.Context(), report), healthCheck{Name: "subscriptions", Status: "skipped", BlockedBy: "schedules"})
 }
 
 func TestTasksQuickStart(t *testing.T) {
@@ -125,7 +141,9 @@ func TestDoctorWorkflows(t *testing.T) {
 	require.Contains(t, check().Detail, "id prefix")
 	writeProjectFile(t, root, "flows.yaml", bad)
 	writeProjectFile(t, root, "acl.yaml", "broken: [")
-	require.Equal(t, "skipped", check().Status)
+	require.Equal(t, healthCheck{Name: "flows", Status: "skipped", BlockedBy: "acl"}, check())
+	require.NoError(t, os.Remove(filepath.Join(root, "flows.yaml")))
+	require.Equal(t, healthCheck{Name: "flows", Status: "skipped"}, check())
 }
 
 func TestDoctorHookWarning(t *testing.T) {
@@ -153,4 +171,25 @@ func TestDoctorHookWarning(t *testing.T) {
 		}
 	}
 	t.Fatal("missing flows check")
+}
+
+func TestDoctorIndependentScheduledChecks(t *testing.T) {
+	dir := t.TempDir()
+	_, err := projectsetup.InitializeStarter(dir, "tasks")
+	require.NoError(t, err)
+	writeProjectFile(t, dir, "mail-templates.yaml", "broken: [")
+	writeProjectFile(t, dir, "subscriptions.yaml", "subscriptions: {}")
+	writeProjectFile(t, dir, "schedules.yaml", "tasks: []")
+	report, err := projectsetup.Validate(t.Context(), dir)
+	require.NoError(t, err)
+	require.Error(t, report.MailTemplatesError)
+	checks := configurationHealth(t.Context(), report)
+	for _, name := range []string{"schedules", "subscriptions"} {
+		require.Contains(t, checks, healthCheck{Name: name, Status: "ok"})
+	}
+	writeProjectFile(t, dir, "schedules.yaml", "tasks:\n  - name: digest\n    template: missing\n    every: day\n    for_each: {entity_type: task}\n")
+	report, err = projectsetup.Validate(t.Context(), dir)
+	require.NoError(t, err)
+	require.ErrorContains(t, report.SchedulesError, "unknown mail template")
+	require.Contains(t, configurationHealth(t.Context(), report), healthCheck{Name: "subscriptions", Status: "ok"})
 }
