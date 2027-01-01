@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	ygws "github.com/Sourcehaven-BV/rela/third_party/ygows"
 	"github.com/reearth/ygo/crdt"
 	"github.com/reearth/ygo/encoding"
-	ygws "github.com/Sourcehaven-BV/rela/third_party/ygows"
 	ygsync "github.com/reearth/ygo/sync"
 )
 
@@ -276,4 +276,28 @@ func TestInteg_CloseRoomForce_DropsBufferedInput(t *testing.T) {
 
 	require.NoError(t, recv(t, done, "CloseRoom to return"))
 	assert.Equal(t, int64(1), h.updates.Load(), "only the update read before the close may reach the room")
+}
+
+func TestUnit_CloseRoomContext_CancelsPeerReadWait(t *testing.T) {
+	h := newCloseHarness(t, true)
+	h.srv.CancelRoomCloseWaits = true
+	conn := dial(t, h.ts, "room")
+	recv(t, h.cancels, "the request")
+	drainHandshake(t, conn, crdt.New())
+	_, err := conn.UnderlyingConn().Write(updateFrames(1))
+	require.NoError(t, err)
+	recv(t, h.first, "the first update")
+	doc := h.srv.GetDoc("room")
+	require.NotNil(t, doc)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- h.srv.CloseRoomContext(ctx, "room", true) }()
+	awaitServerClose(t, conn)
+	cancel()
+	require.ErrorIs(t, recv(t, done, "the close to stop waiting for the peer"), context.Canceled)
+	require.Same(t, doc, h.srv.GetDoc("room"))
+	h.releaseFirst()
+	h.awaitLeft(t)
 }

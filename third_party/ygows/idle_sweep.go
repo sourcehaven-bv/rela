@@ -15,7 +15,7 @@ const defaultIdleSweepCap = 30 * time.Second
 // fast-path on every subsequent call and a complete no-op in eager-evict mode
 // (RoomIdleTimeout == 0), so calling it on every room creation is safe. The
 // goroutine runs until Shutdown closes s.shutdownCh, then closes s.sweeperDone.
-func (s *Server) ensureIdleSweeper() {
+func (s *roomLifecycle) ensureIdleSweeper() {
 	if s.RoomIdleTimeout <= 0 {
 		return
 	}
@@ -29,7 +29,7 @@ func (s *Server) ensureIdleSweeper() {
 // s.idleSweepInterval for a short deterministic period; otherwise it is derived
 // from RoomIdleTimeout (half the timeout, clamped to [1s, defaultIdleSweepCap])
 // so eviction latency stays bounded without polling needlessly often.
-func (s *Server) idleSweepIntervalDur() time.Duration {
+func (s *roomLifecycle) idleSweepIntervalDur() time.Duration {
 	if s.idleSweepInterval > 0 {
 		return s.idleSweepInterval
 	}
@@ -46,7 +46,7 @@ func (s *Server) idleSweepIntervalDur() time.Duration {
 // idleSweepLoop is the sweeper goroutine body. It ticks at idleSweepIntervalDur
 // and evicts expired / over-cap idle rooms each tick until Shutdown fires. It
 // closes s.sweeperDone on exit so Shutdown / tests can observe a clean stop.
-func (s *Server) idleSweepLoop() {
+func (s *roomLifecycle) idleSweepLoop() {
 	defer close(s.sweeperDone)
 	ticker := time.NewTicker(s.idleSweepIntervalDur())
 	defer ticker.Stop()
@@ -74,7 +74,7 @@ type idleCandidate struct {
 // (LRU). Each eviction goes through evictIdleRoom, which re-checks emptiness
 // under rm.mu and performs the v1.37.0 flush-before-evict teardown. s.rmu is
 // never held across a flush or eviction.
-func (s *Server) sweepIdleRooms(now time.Time) {
+func (s *roomLifecycle) sweepIdleRooms(now time.Time) {
 	timeout := s.RoomIdleTimeout
 	if timeout <= 0 {
 		return
@@ -156,7 +156,7 @@ func (s *Server) sweepIdleRooms(now time.Time) {
 // On flush failure the room + worker are kept alive (matching handleDisconnect):
 // the retained batch is retried on the next sweep / teardown, and a reconnect
 // meanwhile finds the warm in-memory doc rather than reloading a stale store.
-func (s *Server) evictIdleRoom(name string, rm *room, expectIdle time.Time) bool {
+func (s *roomLifecycle) evictIdleRoom(name string, rm *room, expectIdle time.Time) bool {
 	// Each pass flushes again when a caller left or a peer joined during the
 	// last flush, since what it committed may have missed that flush.
 	for range maxEvictFlushes {
@@ -173,7 +173,7 @@ func (s *Server) evictIdleRoom(name string, rm *room, expectIdle time.Time) bool
 
 // deferEagerReap hands a room an eager eviction could not finish to its next
 // caller out, or to a fresh reap when nobody is inside.
-func (s *Server) deferEagerReap(name string, rm *room) {
+func (s *roomLifecycle) deferEagerReap(name string, rm *room) {
 	rm.mu.Lock()
 	idle := len(rm.peers) == 0
 	if idle { // a peer's join would clear it; its leave evicts the room
@@ -201,7 +201,7 @@ const maxEvictFlushes = 4
 
 // evictIdleRoomOnce is one flush-and-evict pass of evictIdleRoom; retry means
 // a caller left or a peer joined during its flush.
-func (s *Server) evictIdleRoomOnce(name string, rm *room, expectIdle time.Time) (evicted, retry bool) {
+func (s *roomLifecycle) evictIdleRoomOnce(name string, rm *room, expectIdle time.Time) (evicted, retry bool) {
 	// A rejected join must not flush a room that still has peers or callers.
 	rm.mu.Lock()
 	eligible := len(rm.peers) == 0 && rm.inflight == 0 && rm.lastPeerHooks == 0 &&

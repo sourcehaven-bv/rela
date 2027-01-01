@@ -1,7 +1,7 @@
 # ygows
 
 A fork of the WebSocket relay in
-[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.65.0, with
+[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.67.0, with
 the internal packages it needs (`relaylane`, `roomname`, `updatecheck`). The
 upstream `crdt`, `sync`, `awareness`, `encoding`, `persistence` and `cluster`
 packages are still imported from `github.com/reearth/ygo`. The code is under
@@ -13,8 +13,13 @@ needs to decide what each connection may put in its awareness state
 
 ## Hocuspocus sync status
 
-With `Server.HocuspocusFraming` set, the server answers every SyncStep2 or
-Update the client sends under Sync (tag 0) or SyncReply (tag 4) with one
+Rela leaves `StoredAck` and `AwarenessWhileReadOnly` disabled. A positive
+acknowledgement reports application to the room, without a durability
+guarantee. Read-only viewers cannot publish presence.
+
+With `Server.HocuspocusFraming` set and `StoredAck` off, the server answers
+every SyncStep2 or Update the client sends under Sync (tag 0) or
+SyncReply (tag 4) with one
 SyncStatus (tag 8) frame, in the order the frames arrived, so the
 `@hocuspocus/provider` unsynced-changes count drops for each update the room
 applied:
@@ -34,15 +39,15 @@ applied:
 
 ## Changes from upstream
 
-- The embedded `roomRegistry` groups the room maps, their lock and retirement
-  methods so the server stays within rela’s existing lint limits.
-- For the same reason, `Server` embeds its options in groups: `Hooks`,
-  `MessageLimits`, `WriteQueueOptions`, `IdleOptions`, `PersistenceOptions`
-  and `AwarenessLimits`. The embedded `relayOutbound` holds the attached relay
-  and the outbound lanes. Fields and methods keep their upstream names, so
-  `srv.OnInject` still works, but a composite literal must name the group.
-  A new upstream option goes into the group that fits. A new upstream method
-  that needs only one group gets that group as its receiver.
+- The server embeds `roomLifecycle` for room eviction and closure. It holds
+  the room maps and lock in `roomRegistry`, the relay lanes in `relayOutbound`,
+  and the logger, hooks and idle options. Use `NewServer()` and assign
+  promoted fields such as `srv.Logger` and `srv.OnInject` after construction.
+- The other server options are grouped in `MessageLimits`, `WriteQueueOptions`,
+  `PersistenceOptions` and `AwarenessLimits`. Keep new upstream options and
+  methods with the group that owns the state.
+- Each peer embeds an `ackQueue` for pending SyncStatus answers and their
+  deadline timer. The queue uses the peer's existing write lock for backpressure.
 
 - `ConnectionConfig.StampAwareness` rewrites every non-null awareness state
   a connection sends, before the room applies or forwards it
@@ -59,7 +64,9 @@ applied:
 - A read-only connection may not send a BroadcastStateless frame to other
   peers. The awareness echo test therefore queries the room from the other
   peer after the sender gets its reply. A broadcast marker from a read-only
-  sender would itself be dropped.
+  sender would itself be dropped. The viewer tests from v1.67.0 wait for
+  the viewer's reply and use a separate writable peer for the marker.
+  They also check that the viewer cannot replace the editor's presence.
 - An in-band auth frame (`OnTokenAuth`) may replace a connection's stamp but
   never remove it.
 - Import paths point at this directory. Upstream's Redis cluster test is
