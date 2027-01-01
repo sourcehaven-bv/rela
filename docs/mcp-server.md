@@ -1100,7 +1100,7 @@ changes are about rows you cannot read.
   "id": "CS-7K2M9Q",
   "status": "submitted",
   "created": "2026-12-16T09:30:00Z",
-  "expires": "2026-12-23T09:30:00Z",
+  "expires": "2027-01-15T09:30:00Z",
   "changes": 2,
   "ops": [
     {"seq": 1, "kind": "patch", "type": "ticket", "target": "TKT-001",

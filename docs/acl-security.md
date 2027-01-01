@@ -2463,8 +2463,13 @@ before rejection.
 A changeset copies entity values as the proposer saw them, and names the
 proposer. It stays in the same database and tenant schema as the entities.
 
-- **Retention is bounded.** A changeset that waits for review expires after
-  at most 7 days, and every changeset after at most 366 days.
+- **Retention is bounded.** By default an open changeset expires after 7
+  days, and one that waits for review after 30 days. The schema can change
+  both, up to 366 days (see
+  [Proposal lifetimes](schema.md#proposal-lifetimes)). A withdrawn or stale
+  changeset expires at most 7 days later. Submitting and deciding set a new
+  expiry, never more than 366 days ahead, so the time counts from the last
+  of these steps.
 - **Erasure follows the entities.** Purging an entity, or deleting it on a
   project without soft delete, erases its values from changesets. A soft
   delete leaves them until the purge. `rela proposals forget-user` removes
@@ -2475,10 +2480,12 @@ proposer. It stays in the same database and tenant schema as the entities.
   changesets with their values and proposer names. What is erased later
   stays in an export file made earlier.
 
-rela as the vendor needs no separate DPIA for changesets: they hold the same
-data as the entities, in the same place, with bounded retention. An operator
-who lets AI clients write proposals about personal data should cover those
-writers and their changesets in their own DPIA and processing record.
+When assessing changeset retention, use the configured lifetimes for both
+open and submitted changesets. A proposal submitted for review can remain
+in the database after the original open period would have ended. Include
+the proposer, copied values and any exports in the assessment. Operators
+using AI writers with personal data should include those writers and their
+changesets in their processing record and DPIA.
 
 ## Reconcile
 
