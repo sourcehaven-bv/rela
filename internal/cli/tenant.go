@@ -96,7 +96,7 @@ func openProjectForCommand(
 		// password), never the DSN itself.
 		return nil, nil, fmt.Errorf("open tenant %q: %w", choice.tenant.OrgID, err)
 	}
-	stop, err := watchTenant(choice.tenant.OrgID)
+	stop, err := watchTenant(context.Background(), choice.tenant.OrgID)
 	if err != nil {
 		_ = opened.Close()
 		return nil, nil, err
@@ -179,8 +179,8 @@ var tenantRefused = func(org string, err error) {
 // watchTenant makes a long-running process such as `rela --tenant X
 // scheduler` or stdio MCP stop when X is suspended or erased, as a server
 // closes it. The returned stop ends the watcher.
-func watchTenant(org string) (func(), error) {
-	return tenant.WatchDeployment(context.Background(), os.Getenv, org, tenantWatchInterval,
+func watchTenant(ctx context.Context, org string) (func(), error) {
+	return tenant.WatchDeployment(ctx, os.Getenv, org, tenantWatchInterval,
 		func(err error) { tenantRefused(org, err) })
 }
 
@@ -215,11 +215,17 @@ type tenantChoice struct {
 // needs a connection, so [openProject] and resolveDSN check it when they
 // open the store.
 func selectTenant(startDir, org string, getenv func(string) string) (tenantChoice, error) {
+	return selectTenantContext(context.Background(), startDir, org, getenv)
+}
+
+func selectTenantContext(
+	ctx context.Context, startDir, org string, getenv func(string) string,
+) (tenantChoice, error) {
 	root, err := appbuild.DiscoverRoot(startDir)
 	if err != nil {
 		return tenantChoice{}, err
 	}
-	t, ok, err := tenant.Choose(context.Background(), root, org, getenv)
+	t, ok, err := tenant.Choose(ctx, root, org, getenv)
 	if err != nil {
 		return tenantChoice{}, err
 	}
