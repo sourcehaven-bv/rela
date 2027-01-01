@@ -4,7 +4,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -33,6 +36,9 @@ func TestAnalyzeRelationBudgetPostgres(t *testing.T) {
 			}
 		}
 		ctx = gateCtxFor(ctx, t, d)
+		budget := analysisSQLBudget(n)
+		assertColdAnalysis(ctx, t, app, n, budget["request"])
+		delete(budget, "request")
 		svc := app.analyzeAPI.svc
 		measure := func(
 			name string, stage func(context.Context, *metamodel.Metamodel) AnalysisSection, m *metamodel.Metamodel,
@@ -42,12 +48,14 @@ func TestAnalyzeRelationBudgetPostgres(t *testing.T) {
 			result := stage(q, m)
 			t.Logf("n=%d %s SQL=%d DB=%v elapsed=%v issues=%d",
 				n, name, stats.Queries(), stats.Duration(), time.Since(start), len(result.Issues))
+			limit, ok := budget[name]
+			require.True(t, ok, "unexpected stage %q", name)
+			delete(budget, name)
+			require.LessOrEqual(t, stats.Queries(), limit, "n=%d %s", n, name)
+			if limit > 0 {
+				require.Positive(t, stats.Queries(), "unmeasured stage %s", name)
+			}
 			if name == "ticket-feature" {
-				budget := 16
-				if n == 850 {
-					budget = 30
-				}
-				require.LessOrEqual(t, stats.Queries(), int64(budget))
 				assertFeatureIssues(t, result, n)
 			}
 		}
@@ -61,5 +69,41 @@ func TestAnalyzeRelationBudgetPostgres(t *testing.T) {
 		measure("orphans", svc.analyzeOrphans, meta)
 		measure("duplicates", svc.analyzeDuplicates, meta)
 		measure("gaps", svc.analyzeGaps, meta)
+		require.Empty(t, budget, "unmeasured stages")
 	}
+}
+
+func analysisSQLBudget(n int) map[string]int64 {
+	if n == 850 {
+		return map[string]int64{
+			"request": 120, "properties": 18, "cardinality": 0,
+			"ticket-done": 20, "ticket-feature": 30, "orphans": 23, "duplicates": 18, "gaps": 18,
+		}
+	}
+	return map[string]int64{
+		"request": 40, "properties": 4, "cardinality": 0,
+		"ticket-done": 10, "ticket-feature": 16, "orphans": 2, "duplicates": 4, "gaps": 4,
+	}
+}
+
+func assertColdAnalysis(ctx context.Context, t *testing.T, app *App, n int, limit int64) {
+	t.Helper()
+	q, stats := store.WithQueryStats(ctx)
+	req := httptest.NewRequestWithContext(q, http.MethodGet, "/api/v1/_analyze", http.NoBody)
+	rec := httptest.NewRecorder()
+	app.analyzeAPI.handleV1Analyze(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got APIAnalysisResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	t.Logf("request n=%d SQL=%d checks=%v truncated=%v", n, stats.Queries(), got.ByCheck, got.TruncatedChecks)
+
+	require.Positive(t, stats.Queries())
+	require.LessOrEqual(t, stats.Queries(), limit, "n=%d request", n)
+	if n == 850 {
+		require.Equal(t, map[string]int{"Validations": maxSectionIssues, "Orphans": maxSectionIssues}, got.ByCheck)
+		require.ElementsMatch(t, []string{"Validations", "Orphans"}, got.TruncatedChecks)
+		return
+	}
+	require.Equal(t, map[string]int{"Validations": n/2 + n - n/5}, got.ByCheck)
+	require.Empty(t, got.TruncatedChecks)
 }
