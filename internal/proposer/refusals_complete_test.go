@@ -78,6 +78,8 @@ var otherErrors = map[string]string{
 	"ErrTaskItemSourceChanged":     "no conversion is planned",
 	"ErrUnknownCopy":               "no copy is planned",
 	"ErrCopySourceMissing":         "no copy is planned",
+	"ErrProjection":                "no copy is planned",
+	"ErrSnapshotConflict":          "no copy is planned",
 	"ErrCopyFileReference":         "no copy is planned",
 	"ErrCopyTargetRequired":        "no copy is planned",
 	"ErrCopyTargetNotAllowed":      "no copy is planned",

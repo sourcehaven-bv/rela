@@ -164,7 +164,18 @@ func (hb historyBindings) luaHistory(ls *lua.LState) int {
 func (hb historyBindings) luaGetVersion(ls *lua.LState) int {
 	const binding = "rela.get_version"
 	addr := ls.CheckString(1)
-	num := ls.CheckNumber(2)
+	var num lua.LNumber
+	if ls.GetTop() == 1 {
+		v, err := entity.ParseVersionRef(addr)
+		if err != nil {
+			ls.RaiseError("%s: expected a version reference", binding)
+			return 0
+		}
+		addr = v.Ref.String()
+		num = lua.LNumber(v.Version)
+	} else {
+		num = ls.CheckNumber(2)
+	}
 	// Capped at the int32 maximum, the range a version column holds, so a
 	// huge number is refused here rather than by the database.
 	n := int(num)

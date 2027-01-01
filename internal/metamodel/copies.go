@@ -118,6 +118,18 @@ func validateCopy(m *Metamodel, name string, def CopyDef) []string {
 	errs = append(errs, validateCopyEndpoint(m, name, "to", to)...)
 
 	sameEntity := !to.IsNew && from.Type == to.Type
+	if snap := def.Snapshot; snap != nil {
+		checkProjection(m, def, to, bad)
+		if !sameEntity || from.Face == to.Face || to.Face == "" {
+			bad("snapshot requires distinct faces of the same entity")
+		}
+		if model, ok := m.Entities[to.Type]; ok && snap.Sequence != "" {
+			prop, ok := model.Properties[snap.Sequence]
+			if !ok || prop.Type != "integer" {
+				bad("snapshot sequence must name an integer property")
+			}
+		}
+	}
 	if !sameEntity && def.AllFields {
 		// The load error the whole cross-entity half turns on. A cross-entity
 		// copy reads through the CALLER'S visibility gate, so `fields: all`
@@ -466,3 +478,18 @@ func FaceLabel(m *Metamodel, entityType, stored string) string {
 	}
 	return declared
 }
+
+// CopySnapshot requests immediate history capture in the target write transaction.
+type CopySnapshot struct {
+	Stage      SnapshotStage   `yaml:"stage,omitempty"`
+	Projection *CopyProjection `yaml:"projection,omitempty"`
+	Sequence   string          `yaml:"sequence,omitempty"`
+}
+
+type SnapshotStage string
+
+const (
+	SnapshotCapture SnapshotStage = "capture"
+	SnapshotVerify  SnapshotStage = "verify"
+	SnapshotRender  SnapshotStage = "render"
+)

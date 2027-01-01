@@ -363,3 +363,26 @@ var (
 	_ store.VersionTaggerProvider = (*VersionStore)(nil)
 	_ store.VersionTagLookup      = (*VersionStore)(nil)
 )
+
+// CaptureSnapshot records the exact target in the transaction that wrote it.
+func (s *Store) CaptureSnapshot(ctx context.Context, req store.SnapshotRequest) (int, error) {
+	ref, p := req.Target, req.Projection
+	q := s.conn
+	if q == nil {
+		return 0, errors.New("snapshot requires transaction")
+	}
+	c, err := scanCandidate(q.QueryRowContext(ctx, candidateSelect+` WHERE c.id = ? AND c.face = ?`, ref.ID, string(ref.Face)))
+	if err != nil {
+		return 0, err
+	}
+	rows, err := listLineage(ctx, q, ref)
+	if err != nil {
+		return 0, err
+	}
+	t := versionTagger{projection: p}
+	seq, added, err := t.currentVersion(ctx, q, c, rows)
+	if err != nil {
+		return 0, err
+	}
+	return storeutil.SnapshotOrdinal(rows, seq, added)
+}

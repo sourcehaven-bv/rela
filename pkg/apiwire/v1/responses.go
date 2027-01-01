@@ -2501,6 +2501,10 @@ type CopyLanding struct {
 
 // CopyResult reports what an invoked copy produced.
 type CopyResult struct {
+	Reference string `json:"reference,omitempty"`
+	Preview   string `json:"preview,omitempty"`
+	Version   int    `json:"version,omitempty"`
+	Sequence  int    `json:"sequence,omitempty"`
 	// Definition is the name that was invoked.
 	Definition string `json:"definition"`
 	// EntityID is the entity whose face was written.

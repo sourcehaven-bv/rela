@@ -404,3 +404,33 @@ var (
 	_ store.VersionTaggerProvider = (*VersionStore)(nil)
 	_ store.VersionTagLookup      = (*VersionStore)(nil)
 )
+
+// CaptureSnapshot records the exact target in the transaction that wrote it.
+func (s *Store) CaptureSnapshot(ctx context.Context, req store.SnapshotRequest) (int, error) {
+	ref, p := req.Target, req.Projection
+	q, ok := s.db.(pgx.Tx)
+	if !ok {
+		return 0, errors.New("snapshot requires transaction")
+	}
+	var locked bool
+	if err := q.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1::int, hashtext(current_schema()))", sweepAdvisoryLockKey).Scan(&locked); err != nil {
+		return 0, err
+	}
+	if !locked {
+		return 0, store.ErrConflict
+	}
+	c, err := scanCandidate(q.QueryRow(ctx, candidateSelect+` WHERE e.id = $1 AND e.face = $2 FOR SHARE OF e`, ref.ID, string(ref.Face)))
+	if err != nil {
+		return 0, err
+	}
+	rows, err := listLineage(ctx, q, ref)
+	if err != nil {
+		return 0, err
+	}
+	t := versionTagger{projection: p}
+	seq, added, err := t.currentVersion(ctx, q, c, rows)
+	if err != nil {
+		return 0, err
+	}
+	return storeutil.SnapshotOrdinal(rows, seq, added)
+}

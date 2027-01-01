@@ -1236,6 +1236,7 @@ func (t TransformStep) Kind() string {
 //     read carry. An elevated cross-entity copy would launder unreadable
 //     fields into an entity with a different audience.
 type CopyDef struct {
+	Snapshot *CopySnapshot `yaml:"snapshot,omitempty"`
 	// From and To address a face as `type` or `type@face`. A bare type on
 	// both sides with `to` prefixed `new ` is the cross-entity form.
 	From string `yaml:"from"`
@@ -1422,6 +1423,7 @@ func (c *CopyDef) UnmarshalYAML(unmarshal func(any) error) error {
 	// compares the two by reflection so the next added field fails loudly
 	// instead.
 	type raw struct {
+		Snapshot  *CopySnapshot     `yaml:"snapshot,omitempty"`
 		From      string            `yaml:"from"`
 		To        string            `yaml:"to"`
 		Label     string            `yaml:"label,omitempty"`
@@ -1436,6 +1438,7 @@ func (c *CopyDef) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&r); err != nil {
 		return err
 	}
+	c.Snapshot = r.Snapshot
 	c.From, c.To, c.Label, c.Relations, c.Guard = r.From, r.To, r.Label, r.Relations, r.Guard
 	c.OnSuccess, c.Keep, c.Set = r.OnSuccess, r.Keep, r.Set
 	switch f := r.Fields.(type) {

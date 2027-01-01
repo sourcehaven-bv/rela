@@ -261,9 +261,8 @@ func (h *entityReadHandler) serveTypeRows(
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
 		return
 	}
-	reach, rerr := h.namedQueryReach(r.Context(), state, asked)
-	if rerr != nil {
-		writeListPipelineError(w, r, rerr)
+	reach, valid := h.listReach(w, r, state, asked)
+	if !valid {
 		return
 	}
 	grouped, err := h.listRows(r.Context(), state, typeName, query, reach, page, perPage)
@@ -1086,4 +1085,33 @@ func (h *entityReadHandler) listRows(
 	groups, total := groupsWire(res, req.spec)
 	return listResult{rows: res.rows, total: total, groups: groups, truncated: res.page.Truncated,
 		perPage: req.spec.PerGroup}, nil
+}
+
+func (h *entityReadHandler) listReach(
+	w http.ResponseWriter, r *http.Request, state *Schema, asked url.Values,
+) (map[string]bool, bool) {
+	reach, rerr := h.namedQueryReach(r.Context(), state, asked)
+	if rerr != nil {
+		writeListPipelineError(w, r, rerr)
+		return nil, false
+	}
+	if asked.Has("only_ids") {
+		ids := strings.Split(asked.Get("only_ids"), ",")
+		if len(ids) > 100 {
+			writeV1Error(w, r, http.StatusBadRequest, "invalid_ids", "Select at most 100 records", "")
+			return nil, false
+		}
+		selected := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			if entityPkg.ValidateID(id) != nil {
+				writeV1Error(w, r, http.StatusBadRequest, "invalid_ids", "Invalid entity ID", "")
+				return nil, false
+			}
+			if reach == nil || reach[id] {
+				selected[id] = true
+			}
+		}
+		reach = selected
+	}
+	return reach, true
 }

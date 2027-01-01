@@ -46,6 +46,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -157,6 +158,7 @@ const (
 	// heading rather than from user content — so it survives edits to the
 	// entity body.
 	AnchorSection AnchorKind = "section"
+	AnchorVersion AnchorKind = "version"
 
 	// AnchorText attaches a comment to a RANGE of the entity body (stage 2).
 	//
@@ -228,6 +230,12 @@ type Anchor struct {
 // surfaces as a warning on read (DEC-HWZHA).
 func (a Anchor) Validate() error {
 	switch a.Kind {
+	case AnchorVersion:
+		raw, property, ok := strings.Cut(a.Ref, "/")
+		version, err := strconv.Atoi(raw)
+		if !ok || version < 1 || err != nil || strconv.Itoa(version) != raw || strings.TrimSpace(property) == "" {
+			return fmt.Errorf("%w: expected version/property", ErrInvalidAnchor)
+		}
 	case AnchorProperty, AnchorSection:
 		if strings.TrimSpace(a.Ref) == "" {
 			return fmt.Errorf("%w: ref must not be empty", ErrInvalidAnchor)

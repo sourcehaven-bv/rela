@@ -142,6 +142,11 @@ var (
 // could describe an arbitrary copy could describe one whose guard is
 // convenient.
 type CopyRequest struct {
+	ExpectedProjection string
+	RefreshSnapshots   bool
+	Preview            bool
+	ExpectedPayload    *string
+	ExpectedSequence   *int
 	// Definition is the key in the metamodel's `copies:` block.
 	Definition string
 
@@ -157,6 +162,9 @@ type CopyRequest struct {
 // CopyResult reports what a copy produced, in the vocabulary a UI would
 // need without deciding anything about presentation.
 type CopyResult struct {
+	Preview  string
+	Version  int
+	Sequence int
 	// Definition is the name that was invoked.
 	Definition string
 	// Entity is the resulting target face, as stored.
@@ -228,6 +236,9 @@ type CopyResult struct {
 // `must_hold_in` is TKT-9KZGJO's declared seam and shipping half of it here
 // would fork it. That is a boundary, not an omission.
 func (ce *copyEngine) copyState(ctx context.Context, req CopyRequest) (*CopyResult, error) {
+	if req.Preview {
+		return ce.preview(ctx, req)
+	}
 	ctx = withStoreAttribution(ctx)
 	plan, autoResult, result, err := ce.writeCopy(ctx, req)
 	if err != nil {
@@ -291,6 +302,12 @@ func (ce *copyEngine) writeCopy(
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if req.ExpectedPayload != nil && !plan.matches(*req.ExpectedPayload) {
+		return nil, nil, nil, ErrSnapshotConflict
+	}
+	if projectErr := ce.project(ctx, plan); projectErr != nil {
+		return nil, nil, nil, projectErr
+	}
 	if checkErr := ce.runCopyChecks(ctx, plan); checkErr != nil {
 		return nil, nil, nil, checkErr
 	}
@@ -319,6 +336,9 @@ func (ce *copyEngine) writeCopy(
 	var result CopyResult
 	var refused error
 	err = auditTx(writeCtx, ce.m.deps, true, func(txCtx context.Context, view store.Store) error {
+		if checkErr := plan.checkSnapshot(txCtx, view); checkErr != nil {
+			return checkErr
+		}
 		if plan.fieldRecheck != nil {
 			refused = plan.fieldRecheck(txCtx)
 			if refused != nil {
@@ -326,10 +346,16 @@ func (ce *copyEngine) writeCopy(
 			}
 		}
 		res, cerr := ce.applyNumberedCopy(txCtx, view, plan)
+		if plan.def.Snapshot != nil && errors.Is(cerr, store.ErrConflict) {
+			return ErrSnapshotConflict
+		}
 		if cerr != nil {
 			return cerr
 		}
 		result = *res
+		if captureErr := plan.capture(txCtx, view, ce.m.deps.Meta, &result); captureErr != nil {
+			return captureErr
+		}
 		return ce.recordCopyAudit(txCtx, view, plan, result)
 	})
 	if refused != nil {
@@ -380,12 +406,16 @@ func (ce *copyEngine) lockCopyTarget(ctx context.Context, req CopyRequest, def m
 // Producing it is where every read, guard and authorization happens, so the
 // transaction body stays a pure write.
 type copyPlan struct {
-	name     string
-	def      metamodel.CopyDef
-	from     metamodel.CopyTarget
-	to       metamodel.CopyTarget
-	sourceID string
-	targetID string
+	request    CopyRequest
+	projection *projectionSet
+	expected   *int
+	sequence   int
+	name       string
+	def        metamodel.CopyDef
+	from       metamodel.CopyTarget
+	to         metamodel.CopyTarget
+	sourceID   string
+	targetID   string
 
 	// sourceTail and targetTail are the faces this copy reads and writes.
 	// A face's declared name IS its stored coordinate (BUG-HC6I2T removed
@@ -462,7 +492,9 @@ func (ce *copyEngine) planCopy(
 	}
 
 	plan := &copyPlan{
-		name: req.Definition, def: def, from: from, to: to,
+		request:  req,
+		expected: req.ExpectedSequence,
+		name:     req.Definition, def: def, from: from, to: to,
 		sourceID: req.SourceID, targetID: req.SourceID,
 		sourceTail: entity.Face(from.Face),
 		targetTail: entity.Face(to.Face),
@@ -791,6 +823,9 @@ func (ce *copyEngine) buildCopyTarget(
 		}
 	}
 	keepTargetValues(plan, target, plan.def.Keep)
+	if err := plan.assignSnapshot(src, target); err != nil {
+		return err
+	}
 	if err := ce.confineFileValues(plan, src, target); err != nil {
 		return err
 	}
@@ -984,6 +1019,9 @@ func (ce *copyEngine) planCopyEdges(ctx context.Context, plan *copyPlan) error {
 	if err != nil {
 		return fmt.Errorf("entitymanager: copy %q: read source edges: %w", plan.name, err)
 	}
+	if plan.projection != nil {
+		candidates = plan.projection.candidates(plan, candidates)
+	}
 	var existing []*entity.Relation
 	if !plan.created {
 		if existing, err = ce.namedEdges(ctx, plan, plan.targetID, plan.targetTail, "replace"); err != nil {
@@ -1001,22 +1039,8 @@ func (ce *copyEngine) planCopyEdges(ctx context.Context, plan *copyPlan) error {
 	}
 
 	creatable := map[string]bool{}
-	for _, rel := range candidates {
-		if !readable[rel.To] {
-			continue
-		}
-		ok, seen := creatable[rel.Type]
-		if !seen {
-			if ok, err = ce.edgeTypeAllowed(ctx, plan, rel.Type, acl.OpCreate); err != nil {
-				return err
-			}
-			creatable[rel.Type] = ok
-		}
-		if ok {
-			plan.edges = append(plan.edges, copyEdge{
-				relType: rel.Type, to: rel.To, replace: plan.def.Relations[rel.Type] == "replace",
-			})
-		}
+	if createErr := ce.planEdgeCreates(ctx, plan, candidates, readable, creatable); createErr != nil {
+		return createErr
 	}
 
 	// A `replace` type makes the target's edges equal the source's, so a
@@ -1146,4 +1170,35 @@ func copyFaceLabel(id string, t metamodel.CopyTarget) string {
 //archplan:guard=authz reason="gates the source read, the copy guard and the target create"
 func (m *Manager) CopyState(ctx context.Context, req CopyRequest) (*CopyResult, error) {
 	return (&copyEngine{m: m, edges: ungatedCopyEdges{}}).copyState(ctx, req)
+}
+
+func (ce *copyEngine) planEdgeCreates(
+	ctx context.Context, plan *copyPlan, candidates []*entity.Relation, readable, creatable map[string]bool,
+) error {
+	var err error
+	for _, rel := range candidates {
+		if !readable[rel.To] {
+			if plan.projection != nil {
+				return ErrProjection
+			}
+			continue
+		}
+		ok, seen := creatable[rel.Type]
+		if !seen {
+			if ok, err = ce.edgeTypeAllowed(ctx, plan, rel.Type, acl.OpCreate); err != nil {
+				return err
+			}
+			creatable[rel.Type] = ok
+		}
+		if !ok && plan.projection != nil {
+			return ErrProjection
+		}
+		if ok {
+			plan.edges = append(plan.edges, copyEdge{
+				relType: rel.Type, to: rel.To, replace: plan.def.Relations[rel.Type] == "replace",
+			})
+		}
+	}
+
+	return nil
 }

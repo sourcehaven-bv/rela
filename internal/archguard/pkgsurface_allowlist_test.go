@@ -48,6 +48,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 		types: []string{
 			"ACLBypass", "AbstractDef", "AttachmentsConfig", "Capabilities", "CheckerDef", "ChecklistRule",
 			"CommentsConfig", "ContentRule", "ConversionDef", "CopyDef", "CopyGuard", "CopyLanding",
+			"CopySnapshot", "CopyProjection", "ProjectionField", "ProjectionLink", "SnapshotStage",
 			"CopyOnSuccess", "CustomType", "EntityDef", "ExternalRefOptions",
 			"FaceDef", "FaceMessages", "FileOptions", "HeaderCheck",
 			"ImageStep", "InverseDef", "LedgerDef", "Metamodel", "OrderableMode", "Otherwise", "PileDecl",

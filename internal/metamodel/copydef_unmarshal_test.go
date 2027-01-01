@@ -61,6 +61,7 @@ copies:
     from: page@draft
     to: page@published
     label: Publish It
+    snapshot: {}
     fields:
       title: "{{new.title}}"
     relations:
@@ -98,6 +99,7 @@ worlds:
 	// Each yaml field, asserted non-zero. A field the shadow struct forgets
 	// arrives as its zero value, which is exactly what this catches.
 	checks := map[string]bool{
+		"Snapshot":  def.Snapshot != nil,
 		"From":      def.From == "page@draft",
 		"To":        def.To == "page@published",
 		"Label":     def.Label == "Publish It",
