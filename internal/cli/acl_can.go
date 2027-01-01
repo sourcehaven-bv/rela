@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"fmt"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/aclmap"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/errors"
-	"github.com/Sourcehaven-BV/rela/internal/output"
 )
 
 // ACLCanCmd implements `rela acl can <principal> <verb> <entity>`. It is
@@ -36,6 +34,7 @@ import (
 // data-entry-transport access — CLI/MCP/scheduler writes authorize against
 // the raw principal. See internal/acl/declarative.go.
 type ACLCanCmd struct {
+	Compare   string `help:"Compare with a project-relative policy file. Exit status still follows acl.yaml."`
 	Principal string `arg:"" help:"Principal to check (a user entity ID, or the raw identifier — email/UPN — when principal_property is set)."`
 	Verb      string `arg:"" help:"Access verb to check: read|create|update|delete|convert." enum:"read,create,update,delete,convert"`
 	Entity    string `arg:"" help:"Entity ID to check access against (e.g. INC-042). The answer is per entity, so a faced entity takes its bare id, not ID@face."`
@@ -43,9 +42,9 @@ type ACLCanCmd struct {
 
 // Run executes `rela acl can`.
 func (c *ACLCanCmd) Run(ctx context.Context, svc *readServices) error {
-	engine, err := buildACLEngine(svc)
+	engine, err := buildACLEngine(ctx, svc)
 	if err != nil {
-		if stderrors.Is(err, errNoACLPolicy) {
+		if c.Compare == "" && stderrors.Is(err, errNoACLPolicy) {
 			return c.runNoPolicy(ctx, svc)
 		}
 		return err
@@ -59,18 +58,9 @@ func (c *ACLCanCmd) Run(ctx context.Context, svc *readServices) error {
 		return err
 	}
 
-	if out.Format == output.FormatJSON {
-		enc := json.NewEncoder(out.Out)
-		enc.SetIndent("", "  ")
-		if encErr := enc.Encode(result); encErr != nil {
-			return encErr
-		}
-	} else {
-		writeCanText(result)
+	if err := c.printDecision(ctx, svc, result); err != nil {
+		return err
 	}
-
-	// Non-zero exit on deny so the command is scriptable. The JSON/text
-	// output is already written, so the exit code carries no message.
 	if !result.Allowed {
 		return errors.NewExitError(1)
 	}

@@ -158,6 +158,17 @@ The `acl can` and `acl who-can` reports answer per entity, so they take the
 bare ID of a faced entity and refuse `ID@face`. `acl can-relation --from`
 accepts `ID@face` for the tail of a content-scoped edge.
 
+To preview an access change, run
+`rela acl can PERS-ALICE read INC-042 --compare candidate.yaml`.
+The command checks the same principal, verb and entity against the project's
+`acl.yaml` and a candidate path relative to the project root. Both policies
+must load and pass project validation. Neither file changes.
+
+Use `-o json` for `current` and `candidate` decisions with their grant routes.
+The `change` field reports `gained`, `lost` or `unchanged` for the verdict.
+Routes can differ even when the verdict stays the same. Exit status follows
+the current policy. A current denial or a comparison error exits nonzero.
+
 ## Commands
 
 ### rela init

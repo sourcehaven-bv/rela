@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	stderrors "errors"
 	"os"
@@ -68,7 +69,7 @@ roles:
 	if err == nil || !strings.Contains(err.Error(), `roles.editor.update: "policy" names a type that declares faces`) {
 		t.Errorf("audit: want the faced-grant load error, got %v", err)
 	}
-	if _, err := buildACLEngine(svc); err == nil || !strings.Contains(err.Error(), `"policy@draft"`) {
+	if _, err := buildACLEngine(context.Background(), svc); err == nil || !strings.Contains(err.Error(), `"policy@draft"`) {
 		t.Errorf("who-can: want the faced-grant load error, got %v", err)
 	}
 }

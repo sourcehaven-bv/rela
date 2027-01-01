@@ -82,7 +82,7 @@ relations:
 func hookServices(t *testing.T, policy string) *readServices {
 	t.Helper()
 	svc := aclTestServices(t, hookMeta(), policy)
-	svc.Config = loaderWith(t, hookDataEntry)
+	overlayACLConfig(t, svc, loaderWith(t, hookDataEntry))
 	return svc
 }
 
@@ -366,7 +366,7 @@ webhooks:
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := aclTestServices(t, hookMeta(), hookBaselinePolicy+"    redact:\n      incident: [host]\n")
-			svc.Config = loaderWith(t, tc.dataEntry)
+			overlayACLConfig(t, svc, loaderWith(t, tc.dataEntry))
 			buf := withOutput(t, output.FormatTable)
 
 			if code := exitCode((&ACLMapCmd{Webhook: "icinga-alert"}).Run(context.Background(), svc)); code != 1 {
@@ -433,7 +433,7 @@ func TestACLAudit_UnreadableDataEntry(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := aclTestServices(t, hookMeta(), hookRolesPolicy)
-			svc.Config = loaderWith(t, "webhooks: [not, a, map\n")
+			overlayACLConfig(t, svc, loaderWith(t, "webhooks: [not, a, map\n"))
 			buf := withOutput(t, output.FormatTable)
 			err := (&ACLAuditCmd{NoClassification: true, FailOn: tc.failOn}).Run(svc)
 			if (err != nil) != tc.wantErr {

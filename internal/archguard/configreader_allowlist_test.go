@@ -11,8 +11,6 @@ var configReaderAllowlist = map[string]allowed{
 	"internal/appbuild/projectfiles_sqlite.go": {1, "copies the host's schema files into the " +
 		"database; it must read the host's own files, not a pipeline result"},
 	"internal/cli/acl.go": {1, "acl audit reads the policy from disk; moves to readServices.Config"},
-	"internal/cli/acl_whocan.go": {1, "acl who-can/can/map read the policy from disk; moves to " +
-		"readServices.Config"},
 	"internal/cli/classification.go": {1, "classification reads the schema before services exist; " +
 		"moves to the config loader"},
 	"internal/cli/migrate_diff.go": {1, "migrate diff loads a schema from a git tree, a historic " +

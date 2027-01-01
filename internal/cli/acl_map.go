@@ -144,7 +144,7 @@ func (c *ACLMapCmd) Run(ctx context.Context, svc *readServices) error {
 		return err
 	}
 
-	engine, policy, err := buildACLEngineWithPolicy(svc)
+	engine, policy, err := buildACLEngineWithPolicy(ctx, svc)
 	if err != nil {
 		if stderrors.Is(err, errNoACLPolicy) {
 			if expectation != nil {

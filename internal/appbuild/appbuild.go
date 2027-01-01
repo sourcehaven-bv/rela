@@ -1652,6 +1652,16 @@ func loadACLPolicy(cfg Config) (*acl.Policy, error) {
 	return policy, nil
 }
 
+// CheckACLPolicy compiles a proposed policy with the runtime row and field
+// rules without installing it. A missing policy is not a candidate.
+func CheckACLPolicy(policy *acl.Policy, meta *metamodel.Metamodel, st store.Store) error {
+	if policy == nil || meta == nil || st == nil {
+		return errors.New("appbuild: policy, metamodel and store are required")
+	}
+	_, err := compileDeclarative(policy, meta, st, nil)
+	return err
+}
+
 // ValidateACLPolicy enforces the schema-dependent invariants of an ACL policy
 // ([acl.Policy.ValidateAgainstMetamodel]): identity keys, declared relation
 // types, faced write grants, and the identity structure the resolver walks.

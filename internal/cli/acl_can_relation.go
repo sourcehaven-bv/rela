@@ -47,7 +47,7 @@ func (c *ACLCanRelationCmd) Run(ctx context.Context, svc *readServices) error {
 		}
 	}
 
-	engine, err := buildACLEngine(svc)
+	engine, err := buildACLEngine(ctx, svc)
 	if err != nil {
 		if stderrors.Is(err, errNoACLPolicy) {
 			return c.runNoPolicy(ctx, svc)
