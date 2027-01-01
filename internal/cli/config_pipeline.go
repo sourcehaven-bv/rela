@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -27,6 +28,7 @@ type ConfigStepsCmd struct{}
 
 // ConfigDiffCmd is `rela config diff <step>`.
 type ConfigDiffCmd struct {
+	Ref   string `help:"Compare host configuration with this Git revision and report schema compatibility."`
 	Step  string `arg:"" help:"Step name, as 'rela config steps' lists it."`
 	File  string `help:"Only changes in this file (e.g. app.yaml)."`
 	Class string `help:"Only changes of this class." enum:",editable,locked,protective" default:""`
@@ -108,22 +110,37 @@ func (c *ConfigDiffCmd) Run(ctx context.Context, svc *readServices) error {
 	if !ok {
 		return fmt.Errorf("no step %q; steps: %s", c.Step, strings.Join(res.StepNames(), ", "))
 	}
-	var changes []configtree.Change
-	for _, ch := range step.Changes {
-		if (c.File == "" || string(ch.File) == c.File) && (c.Class == "" || string(ch.Class) == c.Class) {
-			changes = append(changes, ch)
+	if c.Ref != "" {
+		if c.Step != configpipe.HostStepName {
+			return errors.New("--ref requires the host step")
 		}
+		return c.revisionDiff(ctx, svc, res.Files)
 	}
+	changes := c.filterChanges(step.Changes)
 	if out.Format == output.FormatJSON {
 		return writeConfigJSON(changes)
 	}
-	for _, ch := range changes {
-		out.WriteMessage("%-10s %-9s %s:%s", ch.Class, ch.Kind, ch.File, ch.Ref)
-	}
+	writeConfigChanges(changes)
 	for _, p := range step.Problems {
 		out.WriteWarning("%s", p)
 	}
 	return nil
+}
+
+func (c *ConfigDiffCmd) filterChanges(all []configtree.Change) []configtree.Change {
+	var changes []configtree.Change
+	for _, ch := range all {
+		if (c.File == "" || string(ch.File) == c.File) && (c.Class == "" || string(ch.Class) == c.Class) {
+			changes = append(changes, ch)
+		}
+	}
+	return changes
+}
+
+func writeConfigChanges(changes []configtree.Change) {
+	for _, ch := range changes {
+		out.WriteMessage("%-10s %-9s %s:%s", ch.Class, ch.Kind, ch.File, ch.Ref)
+	}
 }
 
 // Run executes `rela config blame`.
