@@ -42,6 +42,34 @@ var starters embed.FS
 
 // InitializeStarter selects a bundled schema before creating any files.
 func InitializeStarter(targetDir, name string) (*InitResult, error) {
+	return initializeStarter(targetDir, name, false)
+}
+
+// Playground owns a fresh private directory until the sample writes succeed.
+// It never discovers an existing project or reuses a caller-provided directory.
+func Playground(name string, seed func(string, StarterExample) error) (string, error) {
+	sample, ok := examples[name]
+	if !ok {
+		return "", fmt.Errorf("unknown playground template %q", name)
+	}
+	if seed == nil {
+		return "", errors.New("playground needs a seed function")
+	}
+	dir, err := os.MkdirTemp("", "rela-playground-")
+	if err != nil {
+		return "", err
+	}
+	result, err := initializeStarter(dir, name, true)
+	if err == nil {
+		err = seed(result.Root, sample)
+	}
+	if err != nil {
+		return "", errors.Join(err, os.RemoveAll(dir))
+	}
+	return result.Root, nil
+}
+
+func initializeStarter(targetDir, name string, seeded bool) (*InitResult, error) {
 	switch name {
 	case "", "architecture":
 		return Initialize(targetDir)
@@ -54,7 +82,7 @@ func InitializeStarter(targetDir, name string) (*InitResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		files, err := spec.render()
+		files, err := spec.render(seeded)
 		if err != nil {
 			return nil, err
 		}
@@ -140,13 +168,14 @@ func initializeSchema(targetDir string, fs storage.FS, schema []byte, files ...s
 	return result, nil
 }
 
-type example struct {
+// StarterExample supplies the same sample values to the starter guide, tests and playground.
+type StarterExample struct {
 	Kind, Title, Property, Value string
 	Relation, Other, Name        string
 	Multiple                     bool
 }
 
-var examples = map[string]example{
+var examples = map[string]StarterExample{
 	"blank":          {Kind: "item", Title: "First item"},
 	"tasks":          {"task", "Build the landing page", "due_date", "2027-01-10", "belongs-to", "project", "Website relaunch", false},
 	"crm":            {"contact", "Sam Lee", "email", "sam@example.com", "works-at", "company", "Example Studio", false},
@@ -160,10 +189,14 @@ type starterFile struct {
 	data []byte
 }
 
-func (e example) render() ([]starterFile, error) {
+func (e StarterExample) render(seeded bool) ([]starterFile, error) {
 	var files []starterFile
 	for _, name := range []string{"app.yaml", "START_HERE.md", "tests/starter.test.lua"} {
-		src, err := starters.ReadFile("starters/" + path.Base(name) + ".tmpl")
+		file := path.Base(name)
+		if seeded && file == "START_HERE.md" {
+			file = "PLAYGROUND.md"
+		}
+		src, err := starters.ReadFile("starters/" + file + ".tmpl")
 		if err != nil {
 			return nil, err
 		}
