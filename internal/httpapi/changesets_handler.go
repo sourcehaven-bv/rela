@@ -16,9 +16,8 @@ import (
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
-// changesetsPath is the root of the changeset routes. Only the proposer's own
-// routes under `mine` exist yet; the reviewer routes come with their
-// permission gate (TKT-OBC57KU).
+// changesetsPath is the root of the changeset routes. The mine and llm routes
+// show the proposer view. Reviewers use the changeset ID directly.
 const (
 	changesetsPath     = "/api/v1/_changesets"
 	ownChangesetsPath  = changesetsPath + "/mine"
@@ -121,18 +120,24 @@ func (h *changesetsHandler) describe(w http.ResponseWriter, r *http.Request, sou
 		writeChangesetsError(w, r, err)
 		return
 	}
-	out := v1.Changeset{ChangesetSummary: changesetSummaryWire(sum), Ops: make([]v1.ChangesetOp, len(changes))}
+	writeV1JSON(w, http.StatusOK, v1.Changeset{
+		ChangesetSummary: changesetSummaryWire(sum), Ops: changeMetadata(changes),
+	})
+}
+
+func changeMetadata(changes []proposer.Change) []v1.ChangesetOp {
+	ops := make([]v1.ChangesetOp, len(changes))
 	for i, c := range changes {
 		props := c.PropertyNames
 		if props == nil {
 			props = []string{}
 		}
-		out.Ops[i] = v1.ChangesetOp{
+		ops[i] = v1.ChangesetOp{
 			Seq: c.Op, Kind: c.Kind, Type: c.Type, Target: c.Target, Properties: props, Body: c.ChangesBody,
 			State: string(c.State),
 		}
 	}
-	writeV1JSON(w, http.StatusOK, out)
+	return ops
 }
 
 func changesetSummaryWire(s proposer.Summary) v1.ChangesetSummary {

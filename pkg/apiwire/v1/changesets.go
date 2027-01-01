@@ -43,3 +43,11 @@ type ChangesetOp struct {
 	Body  bool   `json:"body,omitempty"`
 	State string `json:"state,omitempty"`
 }
+
+// ChangesetReview exposes metadata for visible operations only. The count
+// combines unavailable, erased and hidden operations without their states.
+type ChangesetReview struct {
+	ID     string        `json:"id"`
+	Ops    []ChangesetOp `json:"ops"`
+	Hidden int           `json:"hidden_ops"`
+}

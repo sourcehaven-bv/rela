@@ -2448,6 +2448,28 @@ PostgreSQL build whose entity store is not a PostgreSQL store.
 - **Tenants do not share proposals.** On PostgreSQL each tenant schema has its
   own changesets and reserved ids.
 
+### Review changeset metadata
+
+`GET /api/v1/_changesets/{id}` returns the changeset ID, visible operations
+in `ops` and one `hidden_ops` count. Reviewers see operation numbers,
+kinds, targets, body-change flags and states. The `properties` array is
+always empty. Schema names are public, but which fields changed on a
+specific record is information about that record. Reviewers receive no
+values, notes, version hashes or claim tokens. The proposer routes under
+`/mine` and `/llm` retain their ownership checks and changed field names.
+
+With a policy, reviewers need the global `proposals:review` permission.
+The reviewer must be able to read each stored target, including both ends
+of a relation. A bare ID resolves through the request world. An explicit
+`ID@face` selects that face in any world the reviewer can access, provided
+the reviewer can read the face. For a proposed create and its dependent
+operations, the world must admit the candidate face and the reviewer
+must have create permission and unconditional read access for that type
+and face.
+This conservatively hides proposed rows where access depends on their
+values. Open, withdrawn and entirely hidden changesets return the same
+404 as a missing ID.
+
 ### Close a submitted changeset
 
 `POST /api/v1/_changesets/{id}/_close` rejects all remaining pending

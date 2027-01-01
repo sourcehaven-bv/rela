@@ -197,7 +197,7 @@ func (a *App) registerAPIV1Routes(mux *http.ServeMux) {
 		a.changesets.handleV1Changesets(w, r)
 	})
 	mux.HandleFunc(changesetsPath+"/", func(w http.ResponseWriter, r *http.Request) {
-		if a.serveCloseChangeset(w, r) {
+		if a.serveCloseChangeset(w, r) || serveReviewSummary(a, w, r) {
 			return
 		}
 		a.changesets.handleV1Changesets(w, r)
