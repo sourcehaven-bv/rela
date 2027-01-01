@@ -631,6 +631,9 @@ deps:
       - audit
       - dataentrywire
       - desktopnotify
+      # Stable ID replication uses the same validated write path as history restore.
+      - entitymanager
+      - metamodel
       - fsimport
       - hostconfig
       - httpapi

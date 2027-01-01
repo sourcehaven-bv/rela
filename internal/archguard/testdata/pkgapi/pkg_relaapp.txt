@@ -16,12 +16,14 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain interface{Delete(servic
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalHistory interface{TagCurrent(ctx context.Context, id string, tag string, expected map[string]string) error; VersionByTag(ctx context.Context, id string, tag string) (map[string]string, error)}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption func(*github.com/Sourcehaven-BV/rela/pkg/relaapp.localOptions)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{scratch string; p github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend; base context.Context; cancel context.CancelFunc; mu sync.Mutex; closed bool; spent bool; inflight sync.WaitGroup; tasks sync.WaitGroup; handler net/http.Handler; bgStop context.CancelFunc; bgDone <-chan struct{}; closeOnce sync.Once; closeErr error}
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).ApplyReplicaRow(ctx context.Context, shape string, row github.com/Sourcehaven-BV/rela/pkg/relaapp.ReplicaRow, remove bool) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Close() error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Handler(ui github.com/Sourcehaven-BV/rela/pkg/uihost.Builder) (net/http.Handler, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Name() string
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).NeedsSetup() bool
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Notices(ctx context.Context, sink github.com/Sourcehaven-BV/rela/pkg/relaapp.NoticeSink) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Opened() string
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).ReplicaRows(ctx context.Context) (github.com/Sourcehaven-BV/rela/pkg/relaapp.ReplicaSnapshot, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Root() string
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Schema() github.com/Sourcehaven-BV/rela/pkg/uihost.SchemaSummary
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Settings(ctx context.Context) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings, error)
@@ -42,6 +44,8 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.Preview struct{Repository string
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.PreviewIncludes(data []byte) ([]string, error)
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.PreviewYAML(name string, data []byte) ([]byte, error)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.ProjectInfo struct{App []byte; Preview *github.com/Sourcehaven-BV/rela/pkg/relaapp.Preview}
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.ReplicaRow struct{ID string "json:\"id\""; Type string "json:\"type\""; To string "json:\"to,omitempty\""; Version string "json:\"version,omitempty\""; Properties map[string]encoding/json.RawMessage "json:\"properties,omitempty\""; Content string "json:\"content,omitempty\""}
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.ReplicaSnapshot struct{Shape string "json:\"shape\""; Rows []github.com/Sourcehaven-BV/rela/pkg/relaapp.ReplicaRow "json:\"rows\""}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings struct{l *github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject; s github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsBackend}
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteSecret(name string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteToken(ctx context.Context, name string) error
